@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -130,11 +131,14 @@ func TestAPhoneListsALivePhotoOnce(t *testing.T) {
 func TestALivePhotoTakesADateWhole(t *testing.T) {
 	l := newTrashing(t)
 	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
-	still, video := l.add("ron/2024/05/IMG_1.HEIC", "the still"), l.add("ron/2024/05/IMG_1.MOV", "the video")
-	for k, when := range map[Key]time.Time{still: at, video: at.Add(2 * time.Second)} {
-		if _, err := l.c.db.Exec(`UPDATE library_photos SET origin = 'camera', taken = ? WHERE hash = ?`, when.Unix(), k.Hash); err != nil {
+	var still, video Key
+	for k, f := range map[*Key]Photo{&still: {Path: "ron/2024/05/IMG_1.HEIC", Taken: at}, &video: {Path: "ron/2024/05/IMG_1.MOV", Taken: at.Add(2 * time.Second)}} {
+		write(t, l.root, f.Path, []byte(f.Path))
+		f.Hash, f.Profile, f.Name, f.Origin = mustHash(t, under(l.root, f.Path)), "ron", path.Base(f.Path), OriginCamera
+		if err := l.c.Put(f); err != nil {
 			t.Fatal(err)
 		}
+		*k = f.Key()
 	}
 	when := time.Date(2020, 3, 1, 9, 0, 0, 0, time.UTC)
 	if n, err := GiveDates(l.root, l.c, []Key{still}, when); err != nil || n != 1 {
@@ -184,6 +188,49 @@ func BenchmarkPageWithLive(b *testing.B) {
 		photos, err := c.Page(Filter{Grid: true})
 		if err != nil || len(photos) != 95_000 {
 			b.Fatal(len(photos), err)
+		}
+	}
+}
+
+// A catalog of an older program has its pairs found once, as it is opened;
+// what an older program then writes keeps them, by the catalog's triggers.
+func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	olderAt(t, path, negativesSince, schema+marksSchema+editsSchema+extraSchema+negativesSchema+`
+		INSERT INTO library_photos (hash, profile, path, name, bytes, taken, source, kind, origin) VALUES
+		('still', 'ron', 'ron/2024/05/IMG_1.HEIC', 'IMG_1.HEIC', 1, 1714557600, '', '', 'camera'),
+		('video', 'ron', 'ron/2024/05/IMG_1.MOV', 'IMG_1.MOV', 1, 1714557601, '', '', 'camera')`)
+	shown := func(want int) {
+		t.Helper()
+		c, err := OpenCatalog(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		page, err := c.Page(Filter{Grid: true})
+		if err != nil || len(page) != want || want == 1 && page[0].Live != "video" {
+			t.Errorf("%+v %v, want %d", page, err, want)
+		}
+	}
+	shown(1)
+	// An older program archives the video alone: two photos; and back, one.
+	for _, step := range []struct{ archived, want int }{{1, 2}, {0, 1}} {
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE library_photos SET archived = ? WHERE hash = 'video'`, step.archived); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		c, err := OpenCatalog(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := c.Count(Filter{})
+		c.Close()
+		if err != nil || n != step.want {
+			t.Errorf("archived %d: %d photos %v, want %d", step.archived, n, err, step.want)
 		}
 	}
 }

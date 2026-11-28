@@ -37,6 +37,8 @@ const (
 	copiesSince = 8
 	// The bounds of the negatives printed are kept.
 	negativesSince = 9
+	// Live Photos' pairs are kept (liveSchema).
+	liveSince = 10
 )
 
 // What linksSince was to a program from before marks, and from before edits.
@@ -124,12 +126,14 @@ var upgrading sync.Mutex
 // macOS, waits for the first even to read (catalogDSN), and it for the second.
 func upgrade(db *sql.DB, path string) error {
 	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= negativesSince {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= liveSince {
 		return err
 	}
 	// One whose links are still to be found keeps its version until they are.
 	if version == editsSince {
-		if done, err := hasTable(db, "negatives"); err != nil || done {
+		var done bool
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_by_live')`).Scan(&done)
+		if err != nil || done {
 			return err
 		}
 	}
@@ -179,7 +183,7 @@ func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= negativesSince {
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= liveSince {
 		return false, err
 	}
 	if err := tx.QueryRow(changed).Scan(&now); err != nil || now != before && !anyway {
@@ -204,7 +208,7 @@ func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema, negativesSince
+	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema, liveSince
 	switch {
 	case older:
 		if err := complete(tx, version); err != nil {
@@ -225,6 +229,13 @@ func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
 				steps += s.schema
 			}
 		}
+	}
+	var paired bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_by_live')`).Scan(&paired); err != nil {
+		return false, err
+	}
+	if !paired {
+		steps += liveSchema
 	}
 	if _, err := tx.Exec(steps); err != nil {
 		return false, err

@@ -307,10 +307,6 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 	if err != nil {
 		return err
 	}
-	l, err := c.lives()
-	if err != nil {
-		return err
-	}
 	ctx := context.Background()
 	conn, err := c.db.Conn(ctx)
 	if err != nil {
@@ -322,8 +318,8 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 		for i, a := range args {
 			named = append(named, driver.NamedValue{Ordinal: i + 2, Value: a})
 		}
-		rows, err := d.(driver.QueryerContext).QueryContext(ctx, `SELECT id, hash, taken, name, bytes, turn * 2 + archived
-			FROM library_photos WHERE profile = ? AND NOT `+away+where, named)
+		rows, err := d.(driver.QueryerContext).QueryContext(ctx, `SELECT id, hash, taken, name, bytes, turn * 2 + archived, `+c.liveOf()+`
+			FROM library_photos WHERE profile = ? AND NOT `+away+` AND `+c.still("library_photos")+where, named)
 		if err != nil {
 			return fmt.Errorf("reading the catalog: %w", err)
 		}
@@ -345,11 +341,7 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 			p.turnArchived, p.Type = int(both), TypeOf(p.Name)
 			p.negative = negatives[p.id]
 			p.Positive = PositiveName(p.negative)
-			// A Live Photo's video is its still's.
-			if l.isVideo[Key{p.Hash, profile}] {
-				continue
-			}
-			p.Live = l.videos[Key{p.Hash, profile}]
+			p.Live, _ = row[6].(string)
 			each(p)
 			for _, copy := range copies[p.Hash] {
 				p.Copy = copy

@@ -228,7 +228,7 @@ func redateInLibrary(root string, catalog *Catalog, k Key, capture Capture, opt 
 // the first ones twice. A Live Photo's video takes its still's date. It
 // says how many moved.
 func GiveDates(root string, catalog *Catalog, photos []Key, when time.Time) (int, error) {
-	l, err := catalog.lives()
+	videos, err := catalog.videosOf(photos)
 	if err != nil {
 		return 0, err
 	}
@@ -255,7 +255,7 @@ func GiveDates(root string, catalog *Catalog, photos []Key, when time.Time) (int
 		if err := giveDate(root, catalog, p, at); err != nil {
 			return i, err
 		}
-		if video, ok := l.videos[p.Key()]; ok {
+		if video, ok := videos[p.Key()]; ok {
 			v, err := catalog.Photo(Key{video, p.Profile})
 			if err == nil && onDisk(root, v) {
 				err = giveDate(root, catalog, v, at)

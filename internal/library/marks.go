@@ -521,14 +521,17 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	}
 	if len(known) > 0 {
 		// A Live Photo's video takes its still's date: a phone knows only the still.
-		var l lives
-		if slices.ContainsFunc(known, func(m MarkAction) bool { return m.State == Date }) {
-			var err error
-			if l, err = c.lives(); err != nil {
-				return a, err
+		var dated []Key
+		for _, m := range known {
+			if m.State == Date {
+				dated = append(dated, Key{m.Hash, profile})
 			}
 		}
-		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, known, then, l.videos) }); unwritable(err) {
+		videos, err := c.videosOf(dated)
+		if err != nil {
+			return a, err
+		}
+		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, known, then, videos) }); unwritable(err) {
 			return a, ErrNoMarks
 		} else if err != nil {
 			// No table for them: it could not be given one.

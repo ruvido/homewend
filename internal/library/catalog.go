@@ -121,14 +121,19 @@ const (
 type Catalog struct {
 	db   *sql.DB
 	path string
+	// lives: it keeps Live Photos' pairs (liveSchema).
+	lives bool
 	// held is Holds's query, prepared once: a phone asks about hundreds.
 	held func() (*sql.Stmt, error)
 }
 
 func newCatalog(db *sql.DB, path string) *Catalog {
-	return &Catalog{db: db, path: path, held: sync.OnceValues(func() (*sql.Stmt, error) {
+	c := &Catalog{db: db, path: path, held: sync.OnceValues(func() (*sql.Stmt, error) {
 		return db.Prepare(`SELECT profile, path, ` + inTheTrash + `, archived, ` + deletedForGood + ` FROM library_photos WHERE hash = ?`)
 	})}
+	// Not kept where an older catalog could not be brought up to date.
+	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_by_live')`).Scan(&c.lives)
+	return c
 }
 
 const schema = `
@@ -581,42 +586,19 @@ type Filter struct {
 // Page returns photos newest first, narrowed by the filter: what a list shows
 // of them, without their path, bytes and kind.
 func (c *Catalog) Page(f Filter) ([]Photo, error) {
-	l, err := c.lives()
-	if err != nil {
-		return nil, fmt.Errorf("reading the catalog: %w", err)
-	}
-	query, args := f.where(`SELECT ` + tileColumns + ` FROM library_photos`)
+	query, args := f.where(`SELECT ` + tileColumns + `, ` + c.liveOf() + ` AS live FROM library_photos`)
+	query += " AND " + c.still("library_photos")
 	// A few are found by the index, in its order; all of them are read as
 	// they lie and sorted here, three times as fast (100,000, 23/11).
 	if f.Limit > 0 {
 		query += " ORDER BY taken DESC, name LIMIT ?"
+		args = append(args, f.Limit)
 	}
-	// Live Photos' videos are left out here, not by SQLite: asked of every
-	// row, that took four times as long (100,000, 28/11). A few, read
-	// again with more while those left are fewer than asked.
-	var photos []Photo
-	for asked := f.Limit; ; asked *= 2 {
-		with := args
-		if f.Limit > 0 {
-			with = append(args[:len(args):len(args)], asked)
-		}
-		rows, err := c.db.Query(query, with...)
-		if err != nil {
-			return nil, fmt.Errorf("reading the catalog: %w", err)
-		}
-		if photos, err = scanPhotos(rows); err != nil {
-			return nil, err
-		}
-		read := len(photos)
-		photos = slices.DeleteFunc(photos, func(p Photo) bool { return l.isVideo[p.Key()] })
-		if f.Limit == 0 {
-			break
-		}
-		if len(photos) >= f.Limit || read < asked {
-			photos = photos[:min(len(photos), f.Limit)]
-			break
-		}
+	rows, err := c.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("reading the catalog: %w", err)
 	}
+	photos, err := scanPhotos(rows)
 	if f.Limit == 0 {
 		slices.SortStableFunc(photos, func(a, b Photo) int {
 			if a.Taken.IsZero() != b.Taken.IsZero() {
@@ -628,11 +610,11 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 			return cmp.Or(b.Taken.Compare(a.Taken), cmp.Compare(a.Name, b.Name))
 		})
 	}
-	if err := c.giveNegatives(photos); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	for i := range photos {
-		photos[i].Live = l.videos[photos[i].Key()]
+	if err := c.giveNegatives(photos); err != nil {
+		return nil, err
 	}
 	// Before the edits: a copy with none shows its file's turn.
 	if f.Copies && !f.Trashed && f.Only == nil {
@@ -685,12 +667,8 @@ func (c *Catalog) BytesByKind() (map[string]int64, error) {
 // Count is how many photos the filter keeps, its Limit aside.
 func (c *Catalog) Count(f Filter) (int, error) {
 	query, args := f.where(`SELECT COUNT(*) FROM library_photos`)
-	live, more, err := c.shownStills("library_photos", nil)
-	if err != nil {
-		return 0, err
-	}
 	var n int
-	err = c.db.QueryRow(query+live, append(args, more...)...).Scan(&n)
+	err := c.db.QueryRow(query+" AND "+c.still("library_photos"), args...).Scan(&n)
 	return n, err
 }
 
@@ -726,14 +704,12 @@ func (c *Catalog) CountsByState(hidden []string) (archived, trashed, favorite, v
 // and its arguments: the Live Photos' videos of the table t left out, and
 // the photos of the profiles hidden.
 func (c *Catalog) shownStills(t string, hidden []string) (string, []any, error) {
-	l, err := c.lives()
-	ids, _ := json.Marshal(l.ids)
-	clause, args := t+`.id NOT IN (SELECT value FROM json_each(?))`, []any{string(ids)}
+	clause, args := " AND "+c.still(t), []any(nil)
 	if shown, more := shownOnly(t+".profile", hidden); shown != "" {
 		clause += " AND " + shown
-		args = append(args, more...)
+		args = more
 	}
-	return " AND " + clause, args, err
+	return clause, args, nil
 }
 
 // aVideo is the SQL that says a photo is a video, by its name as IsVideo.
@@ -830,6 +806,10 @@ func scanPhotos(rows *sql.Rows) ([]Photo, error) {
 	var taken sql.NullInt64
 	var source, kind, origin string
 	into := []any{&photo.Hash, &photo.Profile, &photo.Name, &taken, &source, &origin, &photo.Turn, &photo.Archived, &photo.Favorite, &kind, &photo.Bytes, &photo.Path}[:len(columns)]
+	// A list's last: the video of a Live Photo's still.
+	if columns[len(columns)-1] == "live" {
+		into[len(into)-1] = &photo.Live
+	}
 	for rows.Next() {
 		if err := rows.Scan(into...); err != nil {
 			return nil, err
