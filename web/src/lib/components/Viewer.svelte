@@ -7,6 +7,7 @@
 	import AppBadge from './AppBadge.svelte';
 	import TakeOut from './TakeOut.svelte';
 	import GiveDate from './GiveDate.svelte';
+	import Editor from './Editor.svelte';
 	import { pane, swap } from '#lib/motion.js';
 	import { convertNegatives, getAbout, getFile, isNegative, originalOf, pathOf, pictureOf, turn as turnPhoto, type GridPhoto, type MarkAct, type PhotoAbout, type PhotoFile, type Shown } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
@@ -54,6 +55,8 @@
 	let beat = $state('');
 	// K3: this one photo given a date, as the library's selection is (K2).
 	let dating = $state(false);
+	// ED1: the editor open on the photo shown; the keys are its.
+	let editing = $state(false);
 
 	const tile = $derived(index === null ? null : photos[index]);
 	// W3: a photo two people have opens on the first one's copy; the other's
@@ -265,7 +268,7 @@
 	};
 	function key(e: KeyboardEvent) {
 		// A key the page's dialog took is not the viewer's, its dialog closed by it.
-		if (held || e.defaultPrevented) return;
+		if (held || editing || e.defaultPrevented) return;
 		if (index === null) return;
 		// A dialog over it takes the keys; Esc closes it.
 		if (dating || takingOut) {
@@ -311,8 +314,9 @@
 				<!-- Clicked, it gives the focus back: ←, → and Space are the viewer's keys. -->
 				{#if failed}<span class="failed">{failed}</span>{/if}
 				{#if editable}
-					<!-- An edit not known here cannot be turned: the photo stays as it came. -->
+					<!-- An edit not known here cannot be turned or edited: the photo stays as it came. -->
 					{#if !video && !p.newer}
+						<button class="pill" onclick={(e) => (e.currentTarget.blur(), (editing = true))}><Icon name="sliders" size={14} />{text.edit}</button>
 						<button class="pill" onclick={(e) => (e.currentTarget.blur(), turnIt(false))}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</button>
 						<button class="pill" onclick={(e) => (e.currentTarget.blur(), turnIt(true))}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</button>
 					{/if}
@@ -418,6 +422,16 @@
 			{/if}
 		</div>
 	</div>
+	{#if editing}
+		<Editor
+			photo={p}
+			{taken}
+			onclose={(now) => {
+				editing = false;
+				if (now) onturned?.(p.id, now);
+			}}
+		/>
+	{/if}
 	{#if dating}
 		<GiveDate
 			photos={[p]}

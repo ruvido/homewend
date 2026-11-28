@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
-	import { convertNegatives, copiesOf, getPhotos, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
+	import { convertNegatives, copiesOf, getPhotos, saveEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { placeOf, urlOf } from '#lib/places.js';
@@ -18,6 +18,7 @@
 	import TakeOut from '#lib/components/TakeOut.svelte';
 	import EmptyTrash from '#lib/components/EmptyTrash.svelte';
 	import GiveDate from '#lib/components/GiveDate.svelte';
+	import ApplyPreset from '#lib/components/ApplyPreset.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import LibraryFilter from '#lib/components/LibraryFilter.svelte';
 	import { finder } from '#lib/finder.svelte.js';
@@ -81,6 +82,9 @@
 	let selected = $state(new Set<string>());
 	let anchor = -1;
 	let dating = $state(false);
+	// ED9: a preset on the photos picked, and what they were, for Undo.
+	let presetting = $state(false);
+	let applied = $state<{ line: string; photos: GridPhoto[]; before: (object | null)[] } | null>(null);
 	// A photo given a date in the viewer: it is opened again where the list,
 	// loaded again, now has it.
 	let reopen: string | null = null;
@@ -91,6 +95,7 @@
 		void hidden;
 		void filter;
 		selected = new Set();
+		applied = null;
 		anchor = -1;
 		markFailed = '';
 	});
@@ -377,11 +382,17 @@
 		<div class="selbar">
 			<button class="close" aria-label={text.clearSelection} onclick={() => (selected = new Set())}><Icon name="x-lg" size={20} /></button>
 			<b>{text.selected(selected.size)}</b>
+			{#if applied}
+				{@const a = applied}
+				<span>{a.line}</span>
+				<SecondaryButton small onclick={() => ((applied = null), saveEdits(a.photos, a.before.map((b) => (b ? JSON.stringify(b) : null))).then((shown) => turned(new Map(a.photos.map((p, i) => [p.id, shown[i]])))))}>{text.undo}</SecondaryButton>
+			{/if}
 			{#if markFailed && !asking}<span class="failed">{markFailed}</span>{/if}
 			{#if editable}
 				<SecondaryButton small onclick={() => turnPicked(false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
 				<SecondaryButton small onclick={() => turnPicked(true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
 				<SecondaryButton small onclick={() => (dating = true)}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</SecondaryButton>
+				<SecondaryButton small onclick={() => (presetting = true)}><Icon name="palette" size={14} />{text.applyPreset}</SecondaryButton>
 				{#if copyable.length > 0}
 					<SecondaryButton small onclick={() => copy(copyable, false)}><Icon name="copy" size={14} />{text.makeCopy}</SecondaryButton>
 				{/if}
@@ -440,6 +451,18 @@
 				<PrimaryButton danger onclick={() => asking && act(asking.act, asking.photos)}>{files.length ? text.moveToTrash : text.deleteIt}</PrimaryButton>
 			{/snippet}
 		</Dialog>
+	{/if}
+	{#if presetting}
+		<ApplyPreset
+			photos={pickedCopies}
+			onclose={(done) => {
+				presetting = false;
+				if (!done) return;
+				const photos = pickedCopies;
+				applied = { line: text.presetOn(done.name, photosIn(photos)), photos, before: done.before };
+				turned(new Map(photos.map((p, i) => [p.id, done.shown[i]])));
+			}}
+		/>
 	{/if}
 	{#if dating}
 		<GiveDate

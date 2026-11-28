@@ -4,6 +4,9 @@
 // The icons the window draws: Bootstrap Icons (MIT), only the ones used, so the
 // rest of the set stays out of the bundle. The phone draws the same set.
 import archive from 'bootstrap-icons/icons/archive.svg?raw';
+import arrow90degLeft from 'bootstrap-icons/icons/arrow-90deg-left.svg?raw';
+import palette from 'bootstrap-icons/icons/palette.svg?raw';
+import symmetryVertical from 'bootstrap-icons/icons/symmetry-vertical.svg?raw';
 import arrowClockwise from 'bootstrap-icons/icons/arrow-clockwise.svg?raw';
 import arrowCounterclockwise from 'bootstrap-icons/icons/arrow-counterclockwise.svg?raw';
 import arrowLeft from 'bootstrap-icons/icons/arrow-left.svg?raw';
@@ -73,6 +76,9 @@ import xLg from 'bootstrap-icons/icons/x-lg.svg?raw';
 
 const raw = {
 	'archive': archive,
+	'arrow-90deg-left': arrow90degLeft,
+	'palette': palette,
+	'symmetry-vertical': symmetryVertical,
 	'arrow-clockwise': arrowClockwise,
 	'arrow-counterclockwise': arrowCounterclockwise,
 	'arrow-left': arrowLeft,

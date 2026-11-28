@@ -1,0 +1,610 @@
+<!-- homewend — Copyright (C) 2026 ruvido -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- ED2–ED8: the editor, in the viewer's place. The photo drawn live by the
+     GPU; what Save keeps is drawn again by the engine, and a phone hears it. -->
+<script lang="ts">
+	import { onMount, untrack } from 'svelte';
+	import Icon from './Icon.svelte';
+	import Dialog from './Dialog.svelte';
+	import PrimaryButton from './PrimaryButton.svelte';
+	import SecondaryButton from './SecondaryButton.svelte';
+	import { swap } from '#lib/motion.js';
+	import { getEdit, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
+	import { Developer, dragged, fitted, flipped, frameOf, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
+	import { text } from '#lib/strings.js';
+
+	let { photo, taken, onclose }: { photo: GridPhoto; taken: string; onclose: (now?: Shown) => void } = $props();
+
+	const tabs = ['adjust', 'crop', 'presets'] as const;
+	let tab = $state<(typeof tabs)[number]>('adjust');
+	// The edit as it stands, as it was opened, and the steps Undo walks back.
+	let edit = $state.raw<Edit>(readEdit(null));
+	let kept = $state.raw<Edit>(readEdit(null));
+	let past = $state.raw<Edit[]>([]);
+	// A slider, a frame or the strength being moved: what was there before it.
+	let moving: Edit | null = null;
+	let held = $state(false);
+	let saving = $state(false);
+	let failed = $state('');
+	let ready = $state(false);
+
+	const changed = $derived(ready && !same(edit, kept));
+
+	function step(to: Edit) {
+		past = [...past, edit];
+		edit = to;
+	}
+	function begin() {
+		moving ??= edit;
+	}
+	function end() {
+		if (moving && !same(moving, edit)) past = [...past, moving];
+		moving = null;
+	}
+	function undo() {
+		if (!past.length) return;
+		edit = past[past.length - 1];
+		past = past.slice(0, -1);
+	}
+	const setTool = (t: Tool, v: number) => (edit = { ...edit, adjust: { ...edit.adjust, [t]: v } });
+
+	let canvas = $state<HTMLCanvasElement>();
+	let stageW = $state(0);
+	let stageH = $state(0);
+	let dev: Developer | undefined;
+	let W = $state(0);
+	let H = $state(0);
+	onMount(() => {
+		let left = false;
+		(async () => {
+			try {
+				// The photo as the engine edits it: its preview with no edit, upright.
+				const [blob, value] = await Promise.all([fetch(pictureOf({ ...photo, edit: undefined }, 'preview')).then((r) => r.blob()), getEdit(photo)]);
+				const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+				if (left || !canvas) return;
+				dev = new Developer(canvas);
+				dev.setPhoto(bmp);
+				[W, H] = [bmp.width, bmp.height];
+				edit = kept = readEdit(value, photo.turn);
+				ready = true;
+			} catch (e) {
+				failed = e instanceof Error && e.message === 'no WebGL 2' ? text.noEditor : text.notSaved;
+			}
+		})();
+		getSettings().then((s) => (presets = s.presets ?? [])).catch(() => {});
+		return () => (left = true);
+	});
+
+	// Drawn once a frame at most, with the newest values: a fast slider skips values, never frames.
+	const shown = $derived(held ? readEdit(null, photo.turn) : edit);
+	const cropping = $derived(tab === 'crop' && !held);
+	const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+	// The canvas: the frame fitted to the stage, or the whole stage while cropping.
+	const box = $derived.by(() => {
+		if (!W || !stageW || !stageH) return { w: 0, h: 0 };
+		if (cropping) return { w: stageW, h: stageH };
+		const f = frameOf(shown.crop, W, H);
+		const s = Math.min(stageW / f.fw, stageH / f.fh);
+		return { w: Math.round(f.fw * s), h: Math.round(f.fh * s) };
+	});
+	let frame = 0;
+	$effect(() => {
+		const e = shown, c = cropping, b = box;
+		if (!ready || !canvas || !b.w) return;
+		untrack(() => {
+			// Set only when it changes: set at all, the canvas is cleared and made again.
+			const w = Math.round(b.w * dpr), h = Math.round(b.h * dpr);
+			if (canvas!.width !== w) canvas!.width = w;
+			if (canvas!.height !== h) canvas!.height = h;
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => dev?.draw(e, { cropping: c }));
+		});
+	});
+	// While cropping: the frame on the stage, in its px.
+	const cropRect = $derived.by(() => {
+		if (!cropping || !ready || !dev || !box.w) return null;
+		const v = dev.cropView(edit, Math.round(box.w * dpr), Math.round(box.h * dpr));
+		const f = v.frame;
+		// S a css px.
+		const k = v.k * dpr;
+		return { x: (f.centre[0] - f.fw / 2 - v.o[0]) / k, y: (f.centre[1] - f.fh / 2 - v.o[1]) / k, w: f.fw / k, h: f.fh / k, k };
+	});
+
+	// A frame dragged: by its middle it moves, by a side or a corner that side moves.
+	let drag: { x: number; y: number; hx: number; hy: number; from: Edit; k: number } | null = null;
+	function grab(e: PointerEvent, hx: number, hy: number) {
+		if (!cropRect) return;
+		e.stopPropagation();
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		drag = { x: e.clientX, y: e.clientY, hx, hy, from: edit, k: cropRect.k };
+		begin();
+	}
+	function pull(e: PointerEvent) {
+		if (!drag) return;
+		const d: [number, number] = [(e.clientX - drag.x) * drag.k, (e.clientY - drag.y) * drag.k];
+		edit = { ...edit, crop: dragged(drag.from.crop, W, H, drag.hx, drag.hy, d) };
+	}
+	function letGo() {
+		if (!drag) return;
+		drag = null;
+		end();
+	}
+	const crop = (to: Edit['crop']) => step({ ...edit, crop: to });
+
+	// Presets: the one on, its strength, and the tools before it.
+	let presets = $state<Preset[]>([]);
+	let on = $state<{ id: string; strength: number; before: Edit['adjust'] } | null>(null);
+	function withPreset(p: Preset, strength: number, before: Edit['adjust']): Edit {
+		const adjust = { ...before };
+		for (const t of tools) {
+			const from = before[t] ?? 0;
+			adjust[t] = from + Math.round(((p.adjust[t] ?? 0) - from) * strength / 100);
+		}
+		return { ...edit, adjust };
+	}
+	function pick(p: Preset) {
+		const before = on?.id === p.id ? on.before : on ? on.before : edit.adjust;
+		on = { id: p.id, strength: 100, before };
+		step(withPreset(p, 100, before));
+	}
+	function strengthTo(v: number) {
+		const p = presets.find((x) => x.id === on?.id);
+		if (!p || !on) return;
+		on = { ...on, strength: v };
+		edit = withPreset(p, v, on.before);
+	}
+	let naming = $state<string | null>(null);
+	let deleting = $state<Preset | null>(null);
+	async function keepPresets(list: Preset[]) {
+		try {
+			presets = (await putSettings({ presets: list })).presets ?? [];
+		} catch {
+			failed = text.notSaved;
+		}
+	}
+	function remove(id: string) {
+		deleting = null;
+		if (on?.id === id) on = null;
+		keepPresets(presets.filter((x) => x.id !== id));
+	}
+	function savePreset() {
+		const name = naming?.trim();
+		if (!name) return;
+		naming = null;
+		keepPresets([...presets, { id: crypto.randomUUID(), name, adjust: Object.fromEntries(tools.map((t) => [t, edit.adjust[t] ?? 0])) }]);
+	}
+
+	async function save() {
+		if (!changed || saving) return;
+		saving = true;
+		failed = '';
+		try {
+			const [now] = await saveEdits([photo], [writeEdit(edit, photo.turn)]);
+			onclose(now);
+		} catch {
+			// The edit stays, to try again.
+			failed = text.notSaved;
+		} finally {
+			saving = false;
+		}
+	}
+
+	function key(e: KeyboardEvent) {
+		if (naming !== null || deleting) return;
+		const mod = e.metaKey || e.ctrlKey;
+		if (mod && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			undo();
+		} else if (mod && e.key.toLowerCase() === 's') {
+			e.preventDefault();
+			save();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			onclose();
+		}
+	}
+	// A slider by the keys: ← → one, with Shift ten; each press one step of Undo.
+	function nudge(e: KeyboardEvent, t: Tool, lo: number) {
+		const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+		if (!by || !e.shiftKey) return;
+		e.preventDefault();
+		step({ ...edit, adjust: { ...edit.adjust, [t]: Math.max(lo, Math.min(100, (edit.adjust[t] ?? 0) + 10 * by)) } });
+	}
+	const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+	const degrees = (half: number) => (half > 0 ? '+' : half < 0 ? '−' : '') + Math.abs(half) / 2 + '°';
+</script>
+
+<svelte:window onkeydown={key} />
+
+<div class="editor" data-theme="dark" in:swap out:swap={{ leaving: true }}>
+	<header>
+		<button class="pill" onclick={() => onclose()}>{text.cancel}</button>
+		<div class="meta"><b>{taken}</b><span>{photo.name}</span></div>
+		{#if failed}<span class="failed">{failed}</span>{/if}
+		<button class="pill icon" aria-label={text.undo} title={text.undo} disabled={!past.length} onclick={undo}><Icon name="arrow-90deg-left" size={16} /></button>
+		<button class="pill accent" disabled={!changed || saving} onclick={save}>{text.save}</button>
+	</header>
+	<div class="body">
+		<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH}>
+			<!-- Held down, the photo as it came. -->
+			<canvas
+				bind:this={canvas}
+				class:ready
+				style:width="{box.w}px"
+				style:height="{box.h}px"
+				onpointerdown={() => !cropping && (held = true)}
+				onpointerup={() => (held = false)}
+				onpointerleave={() => (held = false)}
+			></canvas>
+			{#if held}<span class="pill note" in:swap out:swap={{ leaving: true }}>{text.original}</span>{/if}
+			{#if cropRect}
+				<div
+					class="frame"
+					in:swap
+					style:left="{(stageW - box.w) / 2 + cropRect.x}px"
+					style:top="{(stageH - box.h) / 2 + cropRect.y}px"
+					style:width="{cropRect.w}px"
+					style:height="{cropRect.h}px"
+					onpointerdown={(e) => grab(e, 0, 0)}
+					onpointermove={pull}
+					onpointerup={letGo}
+					role="presentation"
+				>
+					{#each [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as [hx, hy] (`${hx},${hy}`)}
+						<i class="handle" class:corner={hx && hy} style:left="{50 + 50 * hx}%" style:top="{50 + 50 * hy}%" style:cursor={hx && hy ? (hx === hy ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize'} onpointerdown={(e) => grab(e, hx, hy)} onpointermove={pull} onpointerup={letGo} role="presentation"></i>
+					{/each}
+				</div>
+			{/if}
+		</div>
+		<aside>
+			<div class="segmented" role="tablist">
+				{#each tabs as t (t)}
+					<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)}>{text[t]}</button>
+				{/each}
+			</div>
+			{#if tab === 'adjust'}
+				{#each tools as t (t)}
+					{@const lo = t === 'BlackWhite' ? 0 : -100}
+					{@const v = edit.adjust[t] ?? 0}
+					<label class="slider" class:set={v !== 0} style:--at="{((v - lo) / (100 - lo)) * 100}%" style:--zero="{(-lo / (100 - lo)) * 100}%">
+						<span>{text.tools[t]}</span><b>{lo ? signed(v) : v}</b>
+						<input type="range" min={lo} max="100" step="1" value={v} disabled={!ready} onpointerdown={begin} onkeydown={(e) => (begin(), nudge(e, t, lo))} oninput={(e) => setTool(t, +e.currentTarget.value)} onchange={end} ondblclick={() => step({ ...edit, adjust: { ...edit.adjust, [t]: 0 } })} />
+					</label>
+				{/each}
+			{:else if tab === 'crop'}
+				<div class="chips">
+					{#each shapes as s (s)}
+						<button aria-pressed={edit.crop.shape === s} onclick={() => crop(shaped(edit.crop, s, W, H))}>{text.shapes[s]}</button>
+					{/each}
+				</div>
+				{@const a = edit.crop.angle}
+				<label class="slider" class:set={a !== 0} style:--at="{((a + 90) / 180) * 100}%" style:--zero="50%">
+					<span>{text.straighten}</span><b>{degrees(a)}</b>
+					<input type="range" min="-90" max="90" step="1" value={a} disabled={!ready} onpointerdown={begin} onkeydown={begin} oninput={(e) => (edit = { ...edit, crop: fitted({ ...edit.crop, angle: +e.currentTarget.value }, W, H) })} onchange={end} ondblclick={() => crop(fitted({ ...edit.crop, angle: 0 }, W, H))} />
+				</label>
+				<div class="row">
+					<button class="pill" onclick={() => crop(turnedLeft(edit.crop))}><Icon name="arrow-counterclockwise" size={14} />{text.rotate}</button>
+					<button class="pill" onclick={() => crop(flipped(edit.crop))}><Icon name="symmetry-vertical" size={14} />{text.flip}</button>
+				</div>
+			{:else}
+				{#if presets.length === 0}<p class="none">{text.noPresets}</p>{/if}
+				<div class="presets">
+					{#each presets as p (p.id)}
+						<div class="preset" class:on={on?.id === p.id}>
+							<button class="name" onclick={() => pick(p)}>{p.name}</button>
+							<button class="drop" aria-label={text.deleteIt} title={text.deleteIt} onclick={() => (deleting = p)}><Icon name="trash" size={14} /></button>
+						</div>
+					{/each}
+				</div>
+				{#if on}
+					<label class="slider set" style:--at="{on.strength}%" style:--zero="0%">
+						<span>{text.strength}</span><b>{on.strength}%</b>
+						<input type="range" min="0" max="100" step="1" value={on.strength} onpointerdown={begin} onkeydown={begin} oninput={(e) => strengthTo(+e.currentTarget.value)} onchange={end} />
+					</label>
+				{/if}
+				<button class="pill" disabled={!ready} onclick={() => (naming = '')}><Icon name="plus-lg" size={14} />{text.savePreset}</button>
+			{/if}
+		</aside>
+	</div>
+</div>
+{#if naming !== null}
+	<Dialog title={text.savePreset}>
+		<form onsubmit={(e) => (e.preventDefault(), savePreset())}>
+			<label class="field"><span>{text.presetName}</span><input bind:value={naming} spellcheck="false" autocomplete="off" /></label>
+		</form>
+		{#snippet actions()}
+			<SecondaryButton onclick={() => (naming = null)}>{text.cancel}</SecondaryButton>
+			<PrimaryButton disabled={!naming?.trim()} onclick={savePreset}>{text.save}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{/if}
+{#if deleting}
+	{@const p = deleting}
+	<Dialog title={text.deletePresetAsk(p.name)}>
+		<p class="why">{text.deletePresetWhy}</p>
+		{#snippet actions()}
+			<SecondaryButton onclick={() => (deleting = null)}>{text.cancel}</SecondaryButton>
+			<PrimaryButton danger onclick={() => remove(p.id)}>{text.deleteIt}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{/if}
+
+<style>
+	.editor {
+		position: fixed;
+		inset: 0;
+		z-index: 31;
+		-webkit-app-region: no-drag;
+		display: flex;
+		flex-direction: column;
+		background: var(--viewer-bg);
+		color: var(--on-photo);
+	}
+	/* The viewer's header, its pills and its clearance of the window buttons. */
+	header {
+		display: flex;
+		align-items: center;
+		gap: var(--space-16);
+		padding: var(--space-12) var(--space-16);
+		padding-left: calc(env(titlebar-area-x, 0px) + var(--space-16));
+		padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--space-16));
+	}
+	.meta {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.meta b {
+		font-size: var(--text-body);
+	}
+	.meta span {
+		font-family: var(--font-mono);
+		font-size: var(--text-subheadline);
+		color: var(--on-photo-muted);
+	}
+	.pill {
+		height: var(--size-chip);
+		padding: 0 var(--space-12);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-6);
+		border-radius: var(--radius-full);
+		background: var(--on-photo-soft);
+		color: var(--on-photo);
+		font-size: var(--text-callout);
+		font-weight: var(--weight-semibold);
+		transition: opacity var(--motion-fast) var(--ease-out);
+	}
+	.pill.icon {
+		width: var(--size-chip);
+		padding: 0;
+	}
+	.pill.accent {
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.pill:disabled {
+		opacity: 0.4;
+	}
+	.failed {
+		color: var(--err);
+		font-size: var(--text-body);
+	}
+	.body {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+	}
+	.stage {
+		flex: 1;
+		min-width: 0;
+		position: relative;
+		margin: 0 var(--space-24) var(--space-24);
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+	}
+	canvas {
+		opacity: 0;
+		touch-action: none;
+	}
+	canvas.ready {
+		opacity: 1;
+		transition: opacity var(--motion-base) var(--ease-out);
+	}
+	.note {
+		position: absolute;
+		top: var(--space-16);
+		left: 50%;
+		translate: -50% 0;
+	}
+	/* CropFrame: the thirds, the corners, and around it the photo dimmed. */
+	.frame {
+		position: absolute;
+		box-shadow: 0 0 0 100vmax var(--scrim-photo-mid);
+		outline: var(--size-hairline) solid var(--on-photo);
+		background:
+			linear-gradient(var(--on-photo-muted), var(--on-photo-muted)) 33.33% 0 / var(--size-hairline) 100% no-repeat,
+			linear-gradient(var(--on-photo-muted), var(--on-photo-muted)) 66.67% 0 / var(--size-hairline) 100% no-repeat,
+			linear-gradient(var(--on-photo-muted), var(--on-photo-muted)) 0 33.33% / 100% var(--size-hairline) no-repeat,
+			linear-gradient(var(--on-photo-muted), var(--on-photo-muted)) 0 66.67% / 100% var(--size-hairline) no-repeat;
+		cursor: move;
+		touch-action: none;
+	}
+	.handle {
+		position: absolute;
+		width: var(--space-16);
+		height: var(--space-16);
+		translate: -50% -50%;
+	}
+	.handle.corner {
+		border: calc(2 * var(--size-stroke)) solid var(--on-photo);
+	}
+	aside {
+		width: 248px;
+		flex-shrink: 0;
+		box-sizing: border-box;
+		padding: var(--space-16) var(--space-24);
+		border-left: var(--size-hairline) solid var(--on-photo-soft);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-20);
+		overflow-y: auto;
+	}
+	.segmented {
+		flex-shrink: 0;
+		display: flex;
+		padding: var(--space-2);
+		height: var(--size-phone-segmented);
+		box-sizing: border-box;
+		border-radius: var(--radius-full);
+		background: var(--on-photo-soft);
+	}
+	.segmented button {
+		flex: 1;
+		border-radius: var(--radius-full);
+		color: var(--on-photo-muted);
+		font-size: var(--text-body);
+		transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+	}
+	.segmented button[aria-selected='true'] {
+		background: var(--field);
+		color: var(--on-photo);
+		font-weight: var(--weight-semibold);
+	}
+	/* Slider: the name, the value, and the track filled from zero to it. */
+	.slider {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		row-gap: var(--space-8);
+		font-size: var(--text-body);
+		color: var(--on-photo-muted);
+	}
+	.slider.set {
+		color: var(--on-photo);
+	}
+	.slider b {
+		font-family: var(--font-mono);
+		font-size: var(--text-subheadline);
+		font-weight: var(--weight-regular);
+		font-variant-numeric: tabular-nums;
+	}
+	.slider input {
+		grid-column: 1 / -1;
+		margin: 0;
+		height: var(--space-12);
+		appearance: none;
+		background:
+			linear-gradient(var(--on-photo), var(--on-photo)) min(var(--at), var(--zero)) 50% / calc(max(var(--at), var(--zero)) - min(var(--at), var(--zero))) var(--space-4) no-repeat,
+			linear-gradient(var(--on-photo-soft), var(--on-photo-soft)) 0 50% / 100% var(--space-4) no-repeat;
+		border-radius: var(--radius-full);
+		outline: none;
+	}
+	.slider input::-webkit-slider-thumb {
+		appearance: none;
+		width: var(--space-12);
+		height: var(--space-12);
+		border-radius: var(--radius-full);
+		background: var(--on-photo);
+		transition: box-shadow var(--motion-fast) var(--ease-out);
+	}
+	.slider input:focus-visible::-webkit-slider-thumb {
+		box-shadow: 0 0 0 var(--space-2) var(--accent);
+	}
+	.chips,
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-4);
+	}
+	.row {
+		gap: var(--space-8);
+	}
+	.chips button {
+		height: var(--size-chip);
+		padding: 0 var(--space-12);
+		border-radius: var(--radius-full);
+		color: var(--on-photo-muted);
+		font-size: var(--text-body);
+	}
+	.chips button[aria-pressed='true'] {
+		background: var(--on-photo-soft);
+		color: var(--on-photo);
+		font-weight: var(--weight-semibold);
+	}
+	.presets {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+	}
+	.preset {
+		height: var(--size-row-single);
+		display: flex;
+		align-items: center;
+		border-radius: var(--radius-8);
+	}
+	.preset.on {
+		background: var(--on-photo-soft);
+		font-weight: var(--weight-semibold);
+	}
+	.preset .name {
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		padding: 0 var(--space-12);
+		text-align: left;
+		color: var(--on-photo);
+		font-size: var(--text-body);
+		font-weight: inherit;
+	}
+	.drop {
+		width: var(--size-chip);
+		height: var(--size-chip);
+		display: grid;
+		place-items: center;
+		color: var(--on-photo-muted);
+		opacity: 0;
+		transition: opacity var(--motion-fast) var(--ease-out);
+	}
+	.preset:hover .drop,
+	.drop:focus-visible {
+		opacity: 1;
+	}
+	.none,
+	.why {
+		color: var(--on-photo-muted);
+		font-size: var(--text-body);
+	}
+	.why {
+		color: var(--muted);
+	}
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-8);
+		font-size: var(--text-callout);
+		font-weight: var(--weight-semibold);
+		color: var(--fg);
+	}
+	.field input {
+		height: var(--size-segmented);
+		padding: 0 var(--space-12);
+		border: var(--size-hairline) solid var(--accent);
+		border-radius: var(--radius-8);
+		background: var(--surface);
+		color: var(--fg);
+		font: inherit;
+		font-weight: var(--weight-regular);
+		outline: none;
+		user-select: text;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		canvas.ready,
+		.pill,
+		.segmented button {
+			transition: none;
+		}
+	}
+</style>
