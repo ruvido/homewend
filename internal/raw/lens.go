@@ -34,15 +34,15 @@ func lensOf(lin, jpg []float32, w, h int) (k lens, ok bool) {
 		out := make([]float32, hw*hh)
 		for y := range hh {
 			for x := range hw {
-				var sum float64
+				var sum float32
 				for _, i := range [4]int{(2*y*w + 2*x) * 3, (2*y*w + 2*x + 1) * 3, ((2*y+1)*w + 2*x) * 3, ((2*y+1)*w + 2*x + 1) * 3} {
-					r, g, b := float64(p[i]), float64(p[i+1]), float64(p[i+2])
+					r, g, b := p[i], p[i+1], p[i+2]
 					if encoded {
-						r, g, b = edit.Linear(r), edit.Linear(g), edit.Linear(b)
+						r, g, b = float32(edit.Linear(float64(r))), float32(edit.Linear(float64(g))), float32(edit.Linear(float64(b)))
 					}
-					sum += float64(edit.Light(float32(r), float32(g), float32(b)))
+					sum += edit.Light(r, g, b)
 				}
-				out[y*hw+x] = float32(math.Log(sum/4 + 1e-3))
+				out[y*hw+x] = float32(math.Log(float64(sum/4) + 1e-3))
 			}
 		}
 		gauss(out, make([]float32, len(out)), hw, hh, 1.5)

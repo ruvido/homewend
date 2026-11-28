@@ -207,8 +207,7 @@ func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) (lo
 				lx = append(lx, float64(lin[i+c])*gain)
 				ly = append(ly, float64(jpg[i+c]))
 			}
-			dx, dy := float64(x)-float64(sw)/2, float64(y)-float64(sh)/2
-			r2 = append(r2, (dx*dx+dy*dy)/(float64(sw*sw+sh*sh)/4))
+			r2 = append(r2, radius2(x, y, sw, sh))
 		}
 	}
 
@@ -788,28 +787,24 @@ func fitShade(lx, ly, r2 []float64, l look) shade {
 
 // shading is the lens shading's gain across a w×h picture.
 type shading struct {
-	across   []float64 // the square of each column's distance from the middle
-	middle   float64   // of the rows
-	diagonal float64   // half the diagonal, squared
-	gain     table     // by r², 0 to 1
+	w, h int
+	gain table // by r², 0 to 1
 }
 
-func shadingOf(w, h int, s shade) shading {
-	out := shading{across: make([]float64, w), middle: float64(h) / 2, diagonal: float64(h*h)/4 + float64(w*w)/4,
-		gain: tabled(s.gain, 1, 1024)}
-	for x := range w {
-		d := float64(x) - float64(w)/2
-		out.across[x] = d * d
-	}
-	return out
-}
+func shadingOf(w, h int, s shade) shading { return shading{w, h, tabled(s.gain, 1, 1024)} }
 
 // row is the gain at each pixel of row y, in gains.
 func (s shading) row(y int, gains []float32) {
-	dy := float64(y) - s.middle
-	for x, dx2 := range s.across {
-		gains[x] = s.gain.at(float32((dx2 + dy*dy) / s.diagonal))
+	for x := range s.w {
+		gains[x] = s.gain.at(float32(radius2(x, y, s.w, s.h)))
 	}
+}
+
+// radius2 is the distance of x, y from the middle of a w×h picture, over
+// half its diagonal, squared: 1 at the corners.
+func radius2(x, y, w, h int) float64 {
+	dx, dy := float64(x)-float64(w)/2, float64(y)-float64(h)/2
+	return (dx*dx + dy*dy) / (float64(w*w+h*h) / 4)
 }
 
 // tone is the curve, on linear light, straight to black below its first knot.
