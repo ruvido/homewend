@@ -225,7 +225,7 @@ func developed(j rawJob, raise bool) string {
 	if err != nil {
 		return ""
 	}
-	if _, err := os.Stat(dst); err == nil {
+	if inCache(dst) {
 		return dst
 	}
 	if !raise {
@@ -676,6 +676,7 @@ func develop(ctx context.Context, j rawJob, background bool) {
 	d.Unlock()
 	switch {
 	case err == nil:
+		madeInCache(dst)
 		forgetCamera(j.name)
 	case errors.Is(err, raw.ErrNoHelper):
 		noHelper.Do(func() { log.Printf("raw files are shown as their cameras' JPEGs: %v", err) })

@@ -573,10 +573,8 @@ func Thumbnail(ctx context.Context, k library.Key, asked, positive string) (file
 
 // Preview is the picture the viewer shows a photo of the library with, at
 // the size of a screen: kept like a thumbnail, so the original, on a slow
-// disk or a share, is read once.
-//
-// shortcut: no limit on the cache's size (about 0.5–1 MB a photo looked at),
-// prune by age when a library's previews grow past a few GB.
+// disk or a share, is read once; the cache keeps those used lately
+// (cacheBudget).
 func Preview(ctx context.Context, k library.Key, asked, positive string) (file string, kept bool, err error) {
 	return picture(ctx, previewsDir, k, asked, positive)
 }
@@ -600,7 +598,7 @@ func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive st
 	// Its name says what it is: the catalog is not asked.
 	if isHex(asked) && isHex(positive) {
 		file := thumb.Path(folder, thumb.Edited(printed(k.Hash, positive), asked))
-		if _, err := os.Stat(file); err == nil {
+		if inCache(file) {
 			return file, true, nil
 		}
 	}
@@ -749,8 +747,7 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	size := dir.size
 	there := func(name string) bool {
 		dst = thumb.Path(folder, name)
-		_, err := os.Stat(dst)
-		return err == nil
+		return inCache(dst)
 	}
 	if there(thumb.Edited(shownName(hash, "", with.negative), with.name)) {
 		return dst, true, nil
@@ -785,7 +782,11 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	if there(name) { // made while this one waited
 		return dst, kept, nil
 	}
-	return dst, kept, thumb.Make(ctx, src, dst, size, with.edit)
+	if err := thumb.Make(ctx, src, dst, size, with.edit); err != nil {
+		return dst, kept, err
+	}
+	madeInCache(dst)
+	return dst, kept, nil
 }
 
 // PathOf is where a photo is on the disk, or was.
