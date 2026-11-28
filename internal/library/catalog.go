@@ -940,8 +940,11 @@ func (c *Catalog) Turn(k Key, copy string, quarters int) (turn int, digest strin
 			_, err := tx.Exec(`UPDATE library_photos SET turn = ? WHERE id = ?`, turn, was.id)
 			return err
 		}
+		if IsVideo(name) {
+			return nil
+		}
 		value, err := turned(was.value, turn, quarters)
-		if err != nil || IsVideo(name) {
+		if err != nil {
 			return nil
 		}
 		turn, digest = 0, EditDigest(value)
