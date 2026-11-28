@@ -4,7 +4,7 @@
 // Package thumb makes the small pictures the window's grid shows, and keeps
 // them. Everything is Go but video: no cgo, so the app still cross-compiles.
 //
-// JPEG, PNG and GIF are the standard library's, WebP is x/image's, HEIC is
+// JPEG, PNG and GIF are the standard library's, WebP and TIFF x/image's, HEIC is
 // gen2brain/heic (a Rust decoder run as WASM, or the system's libheif when
 // there is one). A video's first frame is ffmpeg's, as every photo app we
 // looked at does it: Ente, Immich, PhotoPrism, Photoview.
@@ -35,6 +35,7 @@ import (
 
 	"github.com/gen2brain/heic"
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 
 	"github.com/ruvido/homewend/internal/edit"

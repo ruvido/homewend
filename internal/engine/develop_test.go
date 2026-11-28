@@ -90,19 +90,24 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 
 func TestOnlyARAFIsDeveloped(t *testing.T) {
 	for _, c := range []struct {
-		src    string
-		size   int
-		edited bool
-		want   bool
+		src             string
+		size            int
+		edited, printed bool
+		want            bool
 	}{
-		{"a.RAF", thumb.PreviewSize, false, true},
-		{"a.raf", thumb.ScreenSize, false, true},
-		{"a.RAF", thumb.Size, false, false},
-		{"a.RAF", thumb.Size, true, true},
-		{"a.JPG", thumb.PreviewSize, true, false},
-		{"a.CR3", thumb.PreviewSize, false, false},
+		{"a.RAF", thumb.PreviewSize, false, false, true},
+		{"a.raf", thumb.ScreenSize, false, false, true},
+		{"a.RAF", thumb.Size, false, false, false},
+		{"a.RAF", thumb.Size, true, false, true},
+		{"a.RAF", thumb.Size, false, true, true},
+		{"a.JPG", thumb.PreviewSize, true, false, false},
+		{"a.CR3", thumb.PreviewSize, false, false, false},
+		// A scanned negative only once printed.
+		{"a.tif", thumb.PreviewSize, true, false, false},
+		{"a.TIFF", thumb.Size, false, true, true},
+		{"a.JPG", thumb.Size, false, true, false},
 	} {
-		if got := developsFrom(c.src, c.size, c.edited); got != c.want {
+		if got := developsFrom(c.src, c.size, c.edited, c.printed); got != c.want {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
@@ -229,14 +234,14 @@ func TestANegativesPicturesAreItsPrint(t *testing.T) {
 	}
 	s, _ := LoadSettings()
 	list, err := Photos(s, "", "", "", false, "", 0)
-	if err != nil || len(list.Photos) != 1 || list.Photos[0].Positive != positive || list.Photos[0].Edit == "" || list.Photos[0].Raw {
+	if err != nil || len(list.Photos) != 1 || list.Photos[0].Positive != positive || list.Photos[0].Edit == "" || list.Photos[0].Film {
 		t.Fatalf("listed %+v %v", list, err)
 	}
 	// A raw file developed here only where the helper is.
 	bin := t.TempDir()
 	os.WriteFile(filepath.Join(bin, "homewend-raw"), []byte("#!/bin/sh\n"), 0o755)
 	t.Setenv("PATH", bin)
-	if list, err := Photos(s, "", "", "", false, "", 0); err != nil || runtime.GOOS != "windows" && !list.Photos[0].Raw {
+	if list, err := Photos(s, "", "", "", false, "", 0); err != nil || runtime.GOOS != "windows" && !list.Photos[0].Film {
 		t.Errorf("with the helper: %+v %v", list, err)
 	}
 	t.Setenv("PATH", t.TempDir())

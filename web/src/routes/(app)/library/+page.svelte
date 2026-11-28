@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
-	import { convertNegatives, copiesOf, getPhotos, holds, isNegativeRaw, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
+	import { convertNegatives, copiesOf, getPhotos, holds, isNegative, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { placeOf, urlOf } from '#lib/places.js';
@@ -128,7 +128,7 @@
 	// Convert negative: offered when every photo picked is a RAW; Show as
 	// negative when every one is printed already. Each tile turns as its
 	// print is made, the library moved under the page.
-	const negatives = $derived(pickedCopies.length > 0 && pickedCopies.every(isNegativeRaw));
+	const negatives = $derived(pickedCopies.length > 0 && pickedCopies.every(isNegative));
 	const printedAll = $derived(pickedCopies.every((p) => p.positive));
 	const converting = $derived(pickedCopies.some((p) => app.developing.now.includes(p.hash)));
 	async function convertPicked() {

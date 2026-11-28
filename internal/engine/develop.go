@@ -190,10 +190,18 @@ func (d *queue) nowOr() []rawJob {
 	return []rawJob{*d.now}
 }
 
-// developsFrom is whether a picture of src at size, drawn (with an edit, or
-// printed from a negative) or not, is made from its developed picture.
-func developsFrom(src string, size int, drawn bool) bool {
-	return raw.Is(src) && (size > thumb.Size || drawn)
+// printsHere says of a file whether this computer prints it as a film
+// negative: a scanner's TIFF, or a raw file where the helper is installed,
+// looked for once.
+func printsHere() func(name string) bool {
+	installed := raw.Installed()
+	return func(name string) bool { return raw.IsTIFF(name) || installed && raw.Is(name) }
+}
+
+// developsFrom is whether a picture of src at size, drawn with an edit or
+// not, printed from a negative or not, is made from its developed picture.
+func developsFrom(src string, size int, drawn, printed bool) bool {
+	return printed && raw.Prints(src) || raw.Is(src) && (size > thumb.Size || drawn)
 }
 
 type aheadKey struct{}
@@ -294,7 +302,7 @@ func developLibrary(root string, photos []library.Photo) {
 		}
 	}
 	for _, p := range photos {
-		if !developsFrom(p.Name, thumb.PreviewSize, false) {
+		if !developsFrom(p.Name, thumb.PreviewSize, false, p.Negative != "") {
 			continue
 		}
 		of++
@@ -373,7 +381,8 @@ func forgetUnfinished() {
 
 // Convert has the photos, RAWs of one film's negatives, shown printed with
 // the bounds of them all, in the background, first; or with on false shown
-// as they came, at once. A photo that is no RAF is left as it is.
+// as they came, at once. A photo that is no negative this app prints
+// (raw.Prints) is left as it is.
 func Convert(photos []library.Key, on bool) error {
 	if !on {
 		developer.unasked(photos)
@@ -450,8 +459,8 @@ func convert(photos []library.Key) {
 	for _, copies := range byHash(photos) {
 		k := copies[0]
 		src, version, err := pictureOf(k, os.Stat)
-		if err == nil && !raw.Is(src) {
-			err = errNotRaw
+		if err == nil && !raw.Prints(src) {
+			err = errNotNegative
 		}
 		var img *raw.Image
 		var meta *raw.Meta
@@ -464,7 +473,7 @@ func convert(photos []library.Key) {
 			b, frame, err = raw.Analyse(img, meta)
 		}
 		if err != nil {
-			if !errors.Is(err, errNotRaw) {
+			if !errors.Is(err, errNotNegative) {
 				log.Printf("reading the negative %s: %v", k.Hash, err)
 			}
 			for _, k := range copies {
@@ -508,8 +517,8 @@ func convert(photos []library.Key) {
 // rest are decoded again.
 const keptDecodes = 8
 
-// errNotRaw is a photo to print that is no raw file: left as it is.
-var errNotRaw = errors.New("not a raw file")
+// errNotNegative is a photo to print that is no negative it prints: left as it is.
+var errNotNegative = errors.New("not a negative it prints")
 
 // byHash are photos in groups of copies of the same content, in turn.
 func byHash(photos []library.Key) [][]library.Key {

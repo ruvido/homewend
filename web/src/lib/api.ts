@@ -117,8 +117,8 @@ export interface Shown {
 	newer?: boolean;
 	/** Names the print of a film negative it is shown as: another, and its pictures are others. */
 	positive?: string;
-	/** A raw file this computer develops: none where its helper is missing. */
-	raw?: boolean;
+	/** A film negative this computer prints: a scanner's TIFF, or a raw file where its helper is. */
+	film?: boolean;
 }
 
 export interface GridPhoto extends PhotoKey, Shown {
@@ -300,8 +300,8 @@ export const folderOf = (o: { account?: string; profile?: string; year?: string;
 export const getLatest = () => call<Parameters<typeof asPhotos>[0]>('GET', '/api/latest').then(asPhotos);
 export const giveDates = (photos: PhotoKey[], when: string) => call<{ moved: number }>('POST', '/api/dates', { photos: photos.map(keyOf), when });
 /** A quarter turn anticlockwise, or with right clockwise. */
-/** What Convert negative is offered on: a raw file developed here, or one printed already, to show as it came. */
-export const isNegativeRaw = (p: { raw?: boolean; positive?: string }) => !!p.raw || !!p.positive;
+/** What Convert negative is offered on: a film negative printed here, or one printed already, to show as it came. */
+export const isNegative = (p: { film?: boolean; positive?: string }) => !!p.film || !!p.positive;
 /** RAWs of film negatives shown printed, with the bounds of them all, or as they came. */
 export const convertNegatives = (photos: PhotoKey[], on: boolean) => call<unknown>('POST', '/api/negative', { photos: photos.map(keyOf), on });
 export const turn = (p: PhotoKey, right: boolean) => call<Shown>('POST', `/api/turn/${of(p)}${right ? '?right' : ''}`);

@@ -113,8 +113,16 @@ func Installed() bool {
 }
 
 // Develop decodes the raw file at path as mode says; in the background, at
-// the lowest priority the system has, with no time limit but its CPU's.
+// the lowest priority the system has, with no time limit but its CPU's. A
+// TIFF is a scanned negative, decoded here whole (scan) in every mode.
 func Develop(ctx context.Context, path string, mode Mode, background bool) (*Image, *Meta, error) {
+	if IsTIFF(path) {
+		img, meta, err := scan(path)
+		if err == nil && background {
+			img.cores = 1
+		}
+		return img, meta, err
+	}
 	helper, err := find()
 	if err != nil {
 		return nil, nil, err
