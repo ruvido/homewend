@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -669,6 +668,7 @@ type drawing struct {
 // editsOf is the edit named asked, if the content of k has it in a library
 // or a copy, else the one k is shown with, on the print it is shown as if a
 // negative; and the names of those its content is in any library or copy.
+// Asked with none, it is none: a copy with no edit is not its photo's.
 func editsOf(k library.Key, asked string) (its drawing, all []string, err error) {
 	c, _, err := openLibrary()
 	if err != nil {
@@ -681,32 +681,43 @@ func editsOf(k library.Key, asked string) (its drawing, all []string, err error)
 	if its.negative, err = c.Negative(k); err != nil {
 		return its, nil, err
 	}
-	copies, err := c.Copies(k.Hash)
+	holders, err := c.Copies(k.Hash)
 	if err != nil {
 		return its, nil, err
 	}
-	if len(copies) > 0 && library.IsVideo(copies[0].Name) {
+	if len(holders) > 0 && library.IsVideo(holders[0].Name) {
 		return its, nil, nil
 	}
-	keys := make([]library.Key, len(copies))
-	for i, p := range copies {
+	keys := make([]library.Key, len(holders))
+	for i, p := range holders {
 		keys[i] = p.Key()
 	}
 	edits, err := c.Edits(keys)
 	if err != nil {
 		return its, nil, err
 	}
-	made, err := c.CopyEdits(k.Hash)
-	if err != nil {
-		return its, nil, err
+	var shown string
+	if asked != "" {
+		shown = edits[k]
 	}
-	shown := edits[k]
-	for _, value := range slices.Concat(slices.Collect(maps.Values(edits)), slices.Collect(maps.Values(made))) {
+	look := func(value string) {
 		if name := library.EditDigest(value); name != "" {
 			all = append(all, name)
 			if name == asked {
 				shown = value
 			}
+		}
+	}
+	for _, value := range edits {
+		look(value)
+	}
+	for _, h := range keys {
+		made, err := c.CopyEdits(h)
+		if err != nil {
+			return its, nil, err
+		}
+		for _, value := range made {
+			look(value)
 		}
 	}
 	if its.name = library.EditDigest(shown); its.name != "" {
@@ -741,15 +752,15 @@ func pictureOf(k library.Key, stat func(string) (fs.FileInfo, error)) (file, ver
 }
 
 func pictureIn(c *library.Catalog, root string, k library.Key, stat func(string) (fs.FileInfo, error)) (file, version string, err error) {
-	copies, err := c.Copies(k.Hash)
+	holders, err := c.Copies(k.Hash)
 	if err != nil {
 		return "", "", err
 	}
 	// Its own first.
-	if i := slices.IndexFunc(copies, func(p library.Photo) bool { return p.Key() == k }); i > 0 {
-		copies[0], copies[i] = copies[i], copies[0]
+	if i := slices.IndexFunc(holders, func(p library.Photo) bool { return p.Key() == k }); i > 0 {
+		holders[0], holders[i] = holders[i], holders[0]
 	}
-	for _, p := range copies {
+	for _, p := range holders {
 		at := filepath.Join(root, filepath.FromSlash(library.At(root, p.Path)))
 		info, err := stat(at)
 		switch {

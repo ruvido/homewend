@@ -390,7 +390,9 @@ func (c *Catalog) giveEdits(photos []Photo) error {
 		return nil
 	}
 	for i := range photos {
-		photos[i].show(names[photos[i].Key()])
+		if photos[i].Copy == "" {
+			photos[i].show(names[photos[i].Key()])
+		}
 	}
 	return nil
 }

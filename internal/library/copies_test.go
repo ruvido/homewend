@@ -388,8 +388,38 @@ func TestACopyOfATurnedPhoto(t *testing.T) {
 	if err != nil || len(photos) != 2 || photos[0].Turn != 1 || photos[1].Turn != 0 || photos[1].Edit == "" {
 		t.Fatalf("%+v %v", photos, err)
 	}
-	edits, err := c.CopyEdits(k.Hash)
-	if want, _ := turned("null", 1, 0); err != nil || edits[made[0]] != want {
+	edits, err := c.CopyEdits(k)
+	if want, _ := turned("null", 1, 0); err != nil || len(made) != 1 || len(edits) != 1 || edits[0] != want {
 		t.Errorf("%v %v", edits, err)
 	}
+}
+
+// A copy's heart is counted and listed in the Favorites while the copy is
+// there; deleted, its photo with no heart leaves them, the last copy too.
+func TestACopysHeartInTheFavorites(t *testing.T) {
+	c, _ := marking(t, 1)
+	k := Key{hashed(0), "ron"}
+	made, err := c.MakeCopies([]CopyKey{{Key: k}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MarkCopies(Favorite, made, true); err != nil {
+		t.Fatal(err)
+	}
+	favorites := func(want int) {
+		t.Helper()
+		photos, err := c.Page(Filter{Favorite: true, Copies: true})
+		_, _, n, _, err2 := c.CountsByState(nil)
+		if err != nil || err2 != nil || len(photos) != want || n != want {
+			t.Errorf("%+v, counted %d, want %d: %v %v", photos, n, want, err, err2)
+		}
+	}
+	favorites(1)
+	if _, _, n, _, err := c.CountsByState([]string{"ron"}); n != 0 || err != nil {
+		t.Errorf("hidden, counted %d %v", n, err)
+	}
+	if err := c.MarkCopies(Copy, made, false); err != nil {
+		t.Fatal(err)
+	}
+	favorites(0)
 }

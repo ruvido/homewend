@@ -54,13 +54,13 @@ func (c *Catalog) liveCopies(where string, args ...any) ([]aCopy, error) {
 	return all, rows.Err()
 }
 
-// CopyEdits are the edits of the live copies of the content hash, in any library.
-func (c *Catalog) CopyEdits(hash string) (map[CopyKey]string, error) {
-	all, err := c.liveCopies(` AND hash = ?`, hash)
-	edits := map[CopyKey]string{}
+// CopyEdits are the edits of the live copies of the photo k.
+func (c *Catalog) CopyEdits(k Key) ([]string, error) {
+	all, err := c.liveCopies(` AND profile = ? AND hash = ?`, k.Profile, k.Hash)
+	var edits []string
 	for _, k := range all {
 		if k.edit.Valid {
-			edits[k.CopyKey] = k.edit.String
+			edits = append(edits, k.edit.String)
 		}
 	}
 	return edits, err
@@ -70,7 +70,7 @@ func (c *Catalog) CopyEdits(hash string) (map[CopyKey]string, error) {
 // alone, the photos that came only for a copy's left out.
 func (c *Catalog) withCopies(photos []Photo, favorite bool) ([]Photo, error) {
 	all, err := c.liveCopies("")
-	if err != nil || len(all) == 0 {
+	if err != nil {
 		return photos, err
 	}
 	of := map[Key][]aCopy{}
@@ -96,8 +96,13 @@ func (c *Catalog) withCopies(photos []Photo, favorite bool) ([]Photo, error) {
 	return out, nil
 }
 
-// copyHearted is the SQL of the photos one of whose copies has a heart.
-const copyHearted = `(profile, hash) IN (SELECT profile, hash FROM extra_marks WHERE copy <> '' AND state = '` + string(Favorite) + `' AND value = 'true')`
+// heartedCopies is the SQL of the copies with a heart there are, by
+// profile and hash; copyHearted, of the photos that have one.
+const (
+	heartedCopies = `SELECT h.profile, h.hash FROM extra_marks h WHERE h.copy <> '' AND h.state = '` + string(Favorite) + `' AND h.value = 'true'
+		AND NOT EXISTS (SELECT 1 FROM extra_marks t WHERE (t.profile, t.hash, t.copy, t.state, t.value) = (h.profile, h.hash, h.copy, '` + string(Copy) + `', 'false'))`
+	copyHearted = `(profile, hash) IN (` + heartedCopies + `)`
+)
 
 // MakeCopies makes a copy of each photo or copy of, with the edit it is shown
 // with, and says the copies made: none of a photo not in its library.

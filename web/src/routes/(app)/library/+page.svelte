@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
-	import { convertNegatives, copiesOf, getPhotos, holds, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
+	import { convertNegatives, copiesOf, getPhotos, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { placeOf, urlOf } from '#lib/places.js';
@@ -141,12 +141,13 @@
 	}
 	// Make a copy (canvas CP2-CP4): a second edit of each file, beside it; the
 	// viewer goes to the copy just made.
-	const copyable = $derived(pickedCopies.filter((p) => !p.video));
+	// One a tile: a photo two people have is copied in the first one's library.
+	const copyable = $derived(picked.filter((p) => !p.video));
 	async function copy(of: GridPhoto[], open: boolean) {
 		markFailed = '';
 		try {
 			const { copies } = await makeCopies(of);
-			if (open && copies[0]) reopen = `${copies[0].profile}/${copies[0].hash}/${copies[0].copy}`;
+			if (open && copies[0]) reopen = idOf(copies[0]);
 		} catch {
 			markFailed = text.markFailed;
 			return;

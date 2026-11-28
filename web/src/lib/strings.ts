@@ -483,7 +483,7 @@ export const text = {
 	trashAskLead: 'They leave the library and every phone. Restore them from the Trash.',
 	moveToTrash: 'Move to Trash',
 	// A copy is deleted alone, for good (docs/edit.md, "Copies").
-	deleteCopiesAsk: (n: number) => (n === 1 ? 'Delete this copy?' : `Delete ${n.toLocaleString('en')} copies?`),
+	deleteCopiesAsk: (n: number) => (n === 1 ? 'Delete this copy?' : `Delete ${count(n, 'copy', 'copies')}?`),
 	deleteCopiesLead: (n: number) => (n === 1 ? 'It is gone for good. The photo stays.' : 'They are gone for good. The photos stay.'),
 	copiesGoLead: 'A copy on its own is gone for good.',
 	emptyTrash: 'Empty Trash',

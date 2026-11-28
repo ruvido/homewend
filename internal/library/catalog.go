@@ -579,13 +579,6 @@ type Filter struct {
 // Page returns photos newest first, narrowed by the filter: what a list shows
 // of them, without their path, bytes and kind.
 func (c *Catalog) Page(f Filter) ([]Photo, error) {
-	// Only a catalog that keeps them has copies, and hearts on them.
-	if f.Copies {
-		var err error
-		if f.Copies, err = hasTable(c.db, "extra_marks"); err != nil {
-			return nil, err
-		}
-	}
 	query, args := f.where(`SELECT ` + tileColumns + ` FROM library_photos`)
 	// A few are found by the index, in its order; all of them are read as
 	// they lie and sorted here, three times as fast (100,000, 23/11).
@@ -615,13 +608,13 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 	if err := c.giveNegatives(photos); err != nil {
 		return nil, err
 	}
-	if err := c.giveEdits(photos); err != nil {
-		return nil, err
-	}
+	// Before the edits: a copy with none shows its file's turn.
 	if f.Copies && !f.Trashed && f.Only == nil {
-		return c.withCopies(photos, f.Favorite)
+		if photos, err = c.withCopies(photos, f.Favorite); err != nil {
+			return nil, err
+		}
 	}
-	return photos, nil
+	return photos, c.giveEdits(photos)
 }
 
 // BytesByKind is how many bytes the library's files take, by what they are
@@ -682,8 +675,20 @@ func (c *Catalog) CountsByState(hidden []string) (archived, trashed, favorite, v
 	if clause != "" {
 		query += " AND " + clause
 	}
-	err = c.db.QueryRow(query, args...).Scan(&archived, &trashed, &favorite, &videos)
-	return archived, trashed, favorite, videos, err
+	if err = c.db.QueryRow(query, args...).Scan(&archived, &trashed, &favorite, &videos); err != nil {
+		return
+	}
+	// A copy's heart is a tile of the Favorites too.
+	if kept, err := hasTable(c.db, "extra_marks"); err != nil || !kept {
+		return archived, trashed, favorite, videos, err
+	}
+	query = `SELECT COUNT(*) FROM (` + heartedCopies + `) h JOIN library_photos p USING (profile, hash) WHERE p.out = 0 AND p.trashed = 0`
+	if clause, _ := shownOnly("profile", hidden); clause != "" {
+		query += " AND " + clause
+	}
+	var copies int
+	err = c.db.QueryRow(query, args...).Scan(&copies)
+	return archived, trashed, favorite + copies, videos, err
 }
 
 // aVideo is the SQL that says a photo is a video, by its name as IsVideo.
@@ -930,16 +935,13 @@ func (c *Catalog) Turn(k Key, copy string, quarters int) (turn int, digest strin
 		if err != nil {
 			return err
 		}
-		if IsVideo(name) && copy != "" {
-			return nil
-		}
 		if copy == "" && (!was.on() || IsVideo(name)) {
 			turn = (turn + quarters) % 4
 			_, err := tx.Exec(`UPDATE library_photos SET turn = ? WHERE id = ?`, turn, was.id)
 			return err
 		}
 		value, err := turned(was.value, turn, quarters)
-		if err != nil {
+		if err != nil || IsVideo(name) {
 			return nil
 		}
 		turn, digest = 0, EditDigest(value)
