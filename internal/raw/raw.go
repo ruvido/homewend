@@ -114,10 +114,13 @@ func Installed() bool {
 
 // Develop decodes the raw file at path as mode says; in the background, at
 // the lowest priority the system has, with no time limit but its CPU's. A
-// TIFF is a scanned negative, decoded here whole (scan) in every mode.
+// TIFF is a scanned negative, decoded here (scan), whole but for NegativeHalf.
+//
+// shortcut: a TIFF's decode is not stopped by ctx, 1-3 s a scan; stopped
+// in rows if a background one is seen holding the window up.
 func Develop(ctx context.Context, path string, mode Mode, background bool) (*Image, *Meta, error) {
 	if IsTIFF(path) {
-		img, meta, err := scan(path)
+		img, meta, err := scan(path, mode)
 		if err == nil && background {
 			img.cores = 1
 		}
@@ -172,6 +175,12 @@ func Develop(ctx context.Context, path string, mode Mode, background bool) (*Ima
 	return img, meta, nil
 }
 
+// TooLarge is a picture's size not given the memory, as the helper refuses
+// it: a header that lies, or more than 200 MP.
+func TooLarge(w, h int) bool {
+	return w <= 0 || h <= 0 || w > 65535 || h > 65535 || float64(w)*float64(h) > 200e6
+}
+
 // read reads the helper's output: a line of JSON, then the pixels.
 func read(r *bufio.Reader) (*Image, *Meta, error) {
 	line, err := r.ReadBytes('\n')
@@ -182,8 +191,7 @@ func read(r *bufio.Reader) (*Image, *Meta, error) {
 	if err := json.Unmarshal(line, &h); err != nil {
 		return nil, nil, err
 	}
-	// As the helper refuses: a header that lies is not given the memory.
-	if h.Width <= 0 || h.Height <= 0 || h.Width > 65535 || h.Height > 65535 || float64(h.Width)*float64(h.Height) > 200e6 {
+	if TooLarge(h.Width, h.Height) {
 		return nil, nil, fmt.Errorf("size %dx%d", h.Width, h.Height)
 	}
 	pix := make([]uint16, h.Width*h.Height*3)

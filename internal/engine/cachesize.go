@@ -94,7 +94,7 @@ func trimCache(cache, file string) int64 {
 	var total int64
 	for _, dir := range boundedDirs() {
 		filepath.WalkDir(filepath.Join(cache, dir), func(path string, e fs.DirEntry, err error) error {
-			// Half written ones are the develop queue's.
+			// Half written ones (thumb's and the develop queue's) are being written.
 			if err != nil || e.IsDir() || strings.HasSuffix(path, ".tmp") {
 				return nil
 			}

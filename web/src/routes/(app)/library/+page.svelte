@@ -125,7 +125,7 @@
 			turned(turns);
 		}
 	}
-	// Convert negative: offered when every photo picked is a RAW; Show as
+	// Convert negative: offered when every photo picked is a negative it prints; Show as
 	// negative when every one is printed already. Each tile turns as its
 	// print is made, the library moved under the page.
 	const negatives = $derived(pickedCopies.length > 0 && pickedCopies.every(isNegative));

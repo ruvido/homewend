@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/draw"
@@ -17,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ruvido/homewend/internal/edit"
@@ -278,5 +280,26 @@ func TestAVideosColours(t *testing.T) {
 		if far(got.R, 0, 6) || far(got.G, 192, 6) || far(got.B, 0, 6) {
 			t.Errorf("%s, %s: %v", c.matrix, c.levels, got)
 		}
+	}
+}
+
+// A picture whose header says more pixels than a photo has is refused
+// before it is decoded: the memory is not given.
+func TestAHugePictureIsRefused(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	data := b.Bytes()
+	// IHDR's width and height, then its CRC over type and data.
+	binary.BigEndian.PutUint32(data[16:], 20000)
+	binary.BigEndian.PutUint32(data[20:], 20000)
+	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
+	src := filepath.Join(t.TempDir(), "huge.png")
+	if err := os.WriteFile(src, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Make(context.Background(), src, filepath.Join(t.TempDir(), "out.jpg"), Size, edit.Edit{}); err == nil || !strings.Contains(err.Error(), "size 20000x20000") {
+		t.Errorf("made: %v", err)
 	}
 }

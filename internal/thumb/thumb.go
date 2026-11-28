@@ -302,6 +302,9 @@ func Kept(cacheDir string) map[string]bool {
 	return kept
 }
 
+// tiffSlot is the one TIFF decoded at a time.
+var tiffSlot = make(chan struct{}, 1)
+
 // decode is the picture of src, size large or more, and what its colours are.
 func decode(ctx context.Context, src string, size int) (image.Image, *profile, error) {
 	ext := strings.ToLower(filepath.Ext(src))
@@ -351,6 +354,17 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return nil, nil, err
 		}
+	}
+	// A scan is decoded whole, up to 8 bytes a pixel: one at a time.
+	if raw.IsTIFF(src) {
+		tiffSlot <- struct{}{}
+		defer func() { <-tiffSlot }()
+	}
+	if c, _, err := image.DecodeConfig(f); err == nil && raw.TooLarge(c.Width, c.Height) {
+		return nil, nil, fmt.Errorf("%s: size %dx%d", src, c.Width, c.Height)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, nil, err
 	}
 	img, _, err := image.Decode(f)
 	if errors.Is(err, image.ErrFormat) {

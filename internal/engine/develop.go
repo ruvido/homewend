@@ -195,7 +195,7 @@ func (d *queue) nowOr() []rawJob {
 // looked for once.
 func printsHere() func(name string) bool {
 	installed := raw.Installed()
-	return func(name string) bool { return raw.IsTIFF(name) || installed && raw.Is(name) }
+	return func(name string) bool { return raw.Prints(name) && (installed || raw.IsTIFF(name)) }
 }
 
 // developsFrom is whether a picture of src at size, drawn with an edit or
@@ -210,7 +210,7 @@ type aheadKey struct{}
 // photos either side: a RAF's is not developed sooner for it.
 func Ahead(ctx context.Context) context.Context { return context.WithValue(ctx, aheadKey{}, true) }
 
-// developedFor is the file a picture of the RAF src, of the photo hash, kept
+// developedFor is the file a picture of the RAF or printed scan src, of the photo hash, kept
 // as name, at size with the edit e, is made from, and whether it is what it should be made
 // from; "" while that is developed, or where it cannot be. Unless asked
 // ahead, it is developed next.
@@ -278,12 +278,11 @@ type jobID struct {
 
 func (j rawJob) id() jobID { return jobID{j.name, j.full} }
 
-// developLibrary has the library's RAFs, of photos in the library at root,
-// developed in the background: those not yet, and not failed this run.
+// developLibrary has the library's RAFs and printed scans, of photos in the
+// library at root, developed in the background: those not yet, and not
+// failed this run; with no helper, the scans alone.
 func developLibrary(root string, photos []library.Photo) {
-	if !raw.Installed() {
-		return
-	}
+	prints := printsHere()
 	d := &developer
 	d.Lock()
 	checked := d.checked
@@ -302,7 +301,7 @@ func developLibrary(root string, photos []library.Photo) {
 		}
 	}
 	for _, p := range photos {
-		if !developsFrom(p.Name, thumb.PreviewSize, false, p.Negative != "") {
+		if !prints(p.Name) || !developsFrom(p.Name, thumb.PreviewSize, false, p.Negative != "") {
 			continue
 		}
 		of++
@@ -379,7 +378,7 @@ func forgetUnfinished() {
 	}
 }
 
-// Convert has the photos, RAWs of one film's negatives, shown printed with
+// Convert has the photos, negatives of one film, shown printed with
 // the bounds of them all, in the background, first; or with on false shown
 // as they came, at once. A photo that is no negative this app prints
 // (raw.Prints) is left as it is.

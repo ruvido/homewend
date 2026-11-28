@@ -43,7 +43,10 @@ func TestATIFFScanPrints(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Close()
-		img, meta, err := Develop(context.Background(), path, NegativeHalf, false)
+		if half, _, err := Develop(context.Background(), path, NegativeHalf, false); err != nil || half.Width != w/2 || half.Height != h/2 {
+			t.Fatalf("at half the size: %v", err)
+		}
+		img, meta, err := Develop(context.Background(), path, Negative, false)
 		if err != nil {
 			t.Fatal(err)
 		}
