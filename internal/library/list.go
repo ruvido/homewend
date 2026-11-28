@@ -60,6 +60,9 @@ type listed struct {
 	Albums   []string `json:"albums"`
 	// Positive names the print of a film negative its pictures are of.
 	Positive string `json:"positive,omitempty"`
+	// Live: the video of the Live Photo it is the still of, which is in no
+	// month of its own.
+	Live string `json:"live,omitempty"`
 	// As the catalog has them.
 	id, taken    int64
 	dated        bool
@@ -168,6 +171,9 @@ func (m *monthSum) add(p listed) {
 	// Only when there is one: every month's tag stays as it was.
 	if p.Positive != "" {
 		b = append(append(b, 1), p.Positive...)
+	}
+	if p.Live != "" {
+		b = append(append(b, 2), p.Live...)
 	}
 	for _, n := range []int64{p.taken, int64(p.turnArchived), p.Bytes, int64(len(p.albums)), int64(len(p.Type))} {
 		b = binary.BigEndian.AppendUint64(b, uint64(n))
@@ -301,6 +307,10 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 	if err != nil {
 		return err
 	}
+	l, err := c.lives()
+	if err != nil {
+		return err
+	}
 	ctx := context.Background()
 	conn, err := c.db.Conn(ctx)
 	if err != nil {
@@ -335,6 +345,11 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 			p.turnArchived, p.Type = int(both), TypeOf(p.Name)
 			p.negative = negatives[p.id]
 			p.Positive = PositiveName(p.negative)
+			// A Live Photo's video is its still's.
+			if l.isVideo[Key{p.Hash, profile}] {
+				continue
+			}
+			p.Live = l.videos[Key{p.Hash, profile}]
 			each(p)
 			for _, copy := range copies[p.Hash] {
 				p.Copy = copy

@@ -183,7 +183,24 @@ func emptyTrash(photos []library.Key, before int64) ([]library.Key, error) {
 		return nil, err
 	}
 	unlock()
-	left, gone, err := library.EmptyTrash(root, catalogPath(root), photos, before, turn, unlisted, func(n int) { setEmptying(Emptying{n, len(photos)}) })
+	// A Live Photo's video goes with its still, which is all the Trash shows;
+	// only those shown are said left.
+	asked := photos
+	if c, err := openAt(root, library.OpenCatalog); err != nil {
+		return nil, err
+	} else if c != nil {
+		photos, err = c.WithVideos(photos)
+		c.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	left, gone, err := library.EmptyTrash(root, catalogPath(root), photos, before, turn, unlisted, func(n int) { setEmptying(Emptying{n * len(asked) / len(photos), len(asked)}) })
+	shown := map[library.Key]bool{}
+	for _, k := range asked {
+		shown[k] = true
+	}
+	left = slices.DeleteFunc(left, func(k library.Key) bool { return !shown[k] })
 	forgetPictures(gone)
 	if err != nil {
 		lookAgain(root) // what it claimed and could not record

@@ -173,9 +173,17 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 	if err != nil {
 		return o, err
 	}
-	// A photo two libraries have is one tile: missing once.
+	// A photo two libraries have is one tile: missing once. A Live Photo's
+	// video is no tile.
+	live, err := c.LiveVideos()
+	if err != nil {
+		return o, err
+	}
 	counted := map[library.Gone]bool{}
 	for _, g := range shownOf(missingIn(root), hidden) {
+		if live[g.Key] {
+			continue
+		}
 		if g.Profile = ""; !counted[g] {
 			counted[g] = true
 			o.Missing[g.Year]++

@@ -520,7 +520,15 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 		known = append(known, m)
 	}
 	if len(known) > 0 {
-		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, known, then) }); unwritable(err) {
+		// A Live Photo's video takes its still's date: a phone knows only the still.
+		var l lives
+		if slices.ContainsFunc(known, func(m MarkAction) bool { return m.State == Date }) {
+			var err error
+			if l, err = c.lives(); err != nil {
+				return a, err
+			}
+		}
+		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, known, then, l.videos) }); unwritable(err) {
 			return a, ErrNoMarks
 		} else if err != nil {
 			// No table for them: it could not be given one.
@@ -566,8 +574,9 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 }
 
 // apply applies the marks an install says, those without a time first, and
-// says what the library then holds of each photo.
-func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, marks []MarkAction, then time.Time) error {
+// says what the library then holds of each photo; a date given to a still
+// is its video's too, of videos.
+func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, marks []MarkAction, then time.Time, videos map[Key]string) error {
 	in := map[markerOf]marker{}
 	for _, m := range marks {
 		of := markerOf{m.State, extra(m.State, m.Copy)}
@@ -606,6 +615,21 @@ func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, marks []MarkActi
 					return err
 				}
 				a.Dated = append(a.Dated, k)
+				if video, ok := videos[k]; ok && m.Copy == "" {
+					v := Key{video, profile}
+					was, err := by.of(v, "")
+					if err != nil {
+						return err
+					}
+					if given, err := by.give(v, "", was, is); err != nil {
+						return err
+					} else if given {
+						if err := due(tx, v); err != nil {
+							return err
+						}
+						a.Dated = append(a.Dated, v)
+					}
+				}
 			}
 		}
 	}

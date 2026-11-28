@@ -148,6 +148,8 @@ export interface GridPhoto extends PhotoKey, Shown {
 	/** How much of taken is a guess: Google's folder gave the year, the file's name the day or the time. */
 	guessed?: 'year' | 'day' | 'time';
 	video?: boolean;
+	/** The video of the Live Photo it is the still of, by its hash: one tile. */
+	live?: string;
 	/** Its file is gone from the library, deleted or moved by hand. */
 	missing?: boolean;
 	/** In the Archive, shown in an album. */

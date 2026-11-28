@@ -59,6 +59,8 @@ type GridPhoto struct {
 	Archived bool `json:"archived,omitempty"`
 	// Favorite: given a heart.
 	Favorite bool `json:"favorite,omitempty"`
+	// Live: the video of the Live Photo it is the still of, by its hash.
+	Live string `json:"live,omitempty"`
 	// Origin: the app it came through, or a screenshot; empty when it came
 	// from a camera or nothing says.
 	Origin library.Origin `json:"origin,omitempty"`
@@ -290,7 +292,12 @@ func Photos(s Settings, year, album, albumOf string, noDate bool, view string, l
 	out := make([]GridPhoto, len(page))
 	prints := printsHere()
 	for i, p := range page {
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite}
+		// An edited still's motion would play unedited over it; one whose
+		// video is gone has none to play.
+		if p.Edit != "" || p.Newer || isGone[library.Key{Hash: p.Live, Profile: p.Profile}] {
+			p.Live = ""
+		}
+		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live}
 		if p.Origin != library.OriginCamera && p.Origin != library.OriginOther {
 			out[i].Origin = p.Origin
 		}
@@ -461,17 +468,38 @@ func TakeOutMissing(one *library.Key, keepOut bool) (int, error) {
 		return 0, err
 	}
 	gone = shownOf(gone, s.Hidden)
+	// A Live Photo's video gone too goes with its still, and is no photo of
+	// its own; one still there stays.
+	live, err := c.LiveVideos()
+	if err != nil {
+		return 0, err
+	}
+	isGone := map[library.Key]bool{}
+	for _, g := range gone {
+		isGone[g.Key] = true
+	}
 	var keys []library.Key
+	n := 0
 	for _, g := range gone {
 		if one == nil || g.Key == *one {
 			keys = append(keys, g.Key)
+			if !live[g.Key] {
+				n++
+			}
 		}
+	}
+	if one != nil {
+		both, err := c.WithVideos(keys)
+		if err != nil {
+			return 0, err
+		}
+		keys = slices.DeleteFunc(both, func(k library.Key) bool { return !isGone[k] })
 	}
 	if err := c.TakeOut(keys, keepOut); err != nil {
 		return 0, err
 	}
 	offMissing(keys)
-	return len(keys), nil
+	return n, nil
 }
 
 // Mark sets state on photos, or clears it, and says which are in their
@@ -484,7 +512,8 @@ func Mark(state library.State, photos []library.Key, on bool) ([]library.Key, er
 	return markIn(c, state, photos, on)
 }
 
-// markIn is Mark in the catalog c, which it closes.
+// markIn is Mark in the catalog c, which it closes. A Live Photo's video is
+// archived and put in the Trash with its still, and not said: it is not shown.
 func markIn(c *library.Catalog, state library.State, photos []library.Key, on bool) ([]library.Key, error) {
 	if state == library.Favorite {
 		defer c.Close()
@@ -495,6 +524,15 @@ func markIn(c *library.Catalog, state library.State, photos []library.Key, on bo
 		})
 		lookNow()
 		return done, err
+	}
+	asked := map[library.Key]bool{}
+	for _, k := range photos {
+		asked[k] = true
+	}
+	photos, err := c.WithVideos(photos)
+	if err != nil {
+		c.Close()
+		return nil, err
 	}
 	done, err := c.Mark(state, photos, on)
 	c.Close()
@@ -511,7 +549,7 @@ func markIn(c *library.Catalog, state library.State, photos []library.Key, on bo
 	if root, err := ChosenLibrary(); err == nil && state == library.Trashed && len(done) > 0 {
 		follow(root, done)
 	}
-	return done, err
+	return slices.DeleteFunc(done, func(k library.Key) bool { return !asked[k] }), err
 }
 
 // MakeCopies makes a copy of each photo or copy of, as it is shown, and says

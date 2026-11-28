@@ -225,8 +225,13 @@ func redateInLibrary(root string, catalog *Catalog, k Key, capture Capture, opt 
 // distance from it, as dates given before an import do; one with no date
 // takes when. Each stays in its own library. A photo whose file is gone is
 // left out, before anything moves: a run half done, done again, would move
-// the first ones twice. It says how many moved.
+// the first ones twice. A Live Photo's video takes its still's date. It
+// says how many moved.
 func GiveDates(root string, catalog *Catalog, photos []Key, when time.Time) (int, error) {
+	l, err := catalog.lives()
+	if err != nil {
+		return 0, err
+	}
 	records := make([]Photo, 0, len(photos))
 	var earliest time.Time
 	for _, k := range photos {
@@ -247,15 +252,29 @@ func GiveDates(root string, catalog *Catalog, photos []Key, when time.Time) (int
 		if !p.Taken.IsZero() {
 			at = when.Add(p.Taken.Sub(earliest))
 		}
-		if err := redateFiled(root, catalog, p, Capture{When: at, Source: FromGiven}); err != nil {
+		if err := giveDate(root, catalog, p, at); err != nil {
 			return i, err
 		}
-		// A phone hears it, and a date it set before does not undo it.
-		if err := catalog.noteDate(p.Key(), at); err != nil {
-			return i, err
+		if video, ok := l.videos[p.Key()]; ok {
+			v, err := catalog.Photo(Key{video, p.Profile})
+			if err == nil && onDisk(root, v) {
+				err = giveDate(root, catalog, v, at)
+			}
+			if err != nil {
+				return i, err
+			}
 		}
 	}
 	return len(records), nil
+}
+
+// giveDate moves p to the date at, given in the window.
+func giveDate(root string, catalog *Catalog, p Photo, at time.Time) error {
+	if err := redateFiled(root, catalog, p, Capture{When: at, Source: FromGiven}); err != nil {
+		return err
+	}
+	// A phone hears it, and a date it set before does not undo it.
+	return catalog.noteDate(p.Key(), at)
 }
 
 // noteDate is the date mark of a date given in the window, now.

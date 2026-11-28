@@ -270,10 +270,11 @@
 								style:transform={turned(p)}
 								use:shown
 							/>
-							{#if p.video || p.copies}
-								<!-- Few have either: one thing to ask of every tile. -->
+							{#if p.video || p.live || p.copies}
+								<!-- Few have any: one thing to ask of every tile. -->
 								<span class="corner">
 									{#if p.video}<span class="video"><Icon name="play-fill" size={14} /></span>{/if}
+									{#if p.live}<span class="video" title={text.live}><Icon name="broadcast" size={14} /></span>{/if}
 									<!-- W2: whose copies it stands for, overlapped. -->
 									{#if p.copies}<span class="owners">{#each p.copies as c (c.id)}<span class="avatar" style:background={colourOf(c.of ?? 0)} title={c.profile}>{letterOf(c.profile)}</span>{/each}</span>{/if}
 								</span>

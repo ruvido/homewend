@@ -14,6 +14,7 @@ import arrowRepeat from 'bootstrap-icons/icons/arrow-repeat.svg?raw';
 import arrowRight from 'bootstrap-icons/icons/arrow-right.svg?raw';
 import boxArrowInDown from 'bootstrap-icons/icons/box-arrow-in-down.svg?raw';
 import boxArrowInRight from 'bootstrap-icons/icons/box-arrow-in-right.svg?raw';
+import broadcast from 'bootstrap-icons/icons/broadcast.svg?raw';
 import calendar from 'bootstrap-icons/icons/calendar.svg?raw';
 import calendarX from 'bootstrap-icons/icons/calendar-x.svg?raw';
 import cameraVideo from 'bootstrap-icons/icons/camera-video.svg?raw';
@@ -86,6 +87,7 @@ const raw = {
 	'arrow-right': arrowRight,
 	'box-arrow-in-down': boxArrowInDown,
 	'box-arrow-in-right': boxArrowInRight,
+	'broadcast': broadcast,
 	'calendar': calendar,
 	'calendar-x': calendarX,
 	'camera-video': cameraVideo,

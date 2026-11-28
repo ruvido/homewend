@@ -1,0 +1,189 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package library
+
+import (
+	"cmp"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"path"
+	"slices"
+	"testing"
+	"time"
+)
+
+// putAll records photos in ron's library, from a camera unless said, at the
+// paths given.
+func putAll(t testing.TB, c *Catalog, photos ...Photo) {
+	t.Helper()
+	for _, p := range photos {
+		p.Profile, p.Name = cmp.Or(p.Profile, "ron"), path.Base(p.Path)
+		p.Origin = cmp.Or(p.Origin, OriginCamera)
+		if err := c.Put(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A Live Photo is one photo of the lists and the counts, its still, which
+// names its video; what is not one stays two.
+func TestALivePhotoIsOnePhoto(t *testing.T) {
+	c, _ := marking(t, 0)
+	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	putAll(t, c,
+		Photo{Hash: "still", Path: "ron/2024/05/IMG_1.HEIC", Taken: at},
+		Photo{Hash: "video", Path: "ron/2024/05/IMG_1.MOV", Taken: at.Add(2 * time.Second)},
+		// The same name an hour apart, in another folder, of another
+		// library, from a chat, or a photo and a photo: not one.
+		Photo{Hash: "far", Path: "ron/2024/05/IMG_2.JPG", Taken: at},
+		Photo{Hash: "far-video", Path: "ron/2024/05/IMG_2.mp4", Taken: at.Add(time.Hour)},
+		Photo{Hash: "other", Path: "ron/2024/06/IMG_1.mov", Taken: at},
+		Photo{Hash: "sam", Path: "sam/2024/05/IMG_1.MOV", Profile: "sam", Taken: at},
+		Photo{Hash: "chat", Path: "ron/2024/05/signal-2024-05-01-10-00-00-917.jpg", Origin: OriginSignal, Taken: at},
+		Photo{Hash: "chat-video", Path: "ron/2024/05/signal-2024-05-01-10-00-00-917.mp4", Origin: OriginSignal, Taken: at},
+		Photo{Hash: "png", Path: "ron/2024/05/IMG_3.PNG", Taken: at},
+		Photo{Hash: "jpg", Path: "ron/2024/05/IMG_3.jpg", Taken: at},
+	)
+	if err := c.addAlbum("Trip", Key{"still", "ron"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.addAlbum("Trip", Key{"video", "ron"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	const shown = 9
+	live := func(photos []Photo) bool {
+		for _, p := range photos {
+			if p.Hash == "video" || (p.Hash == "still") != (p.Live == "video") {
+				return false
+			}
+		}
+		return true
+	}
+	if page, err := c.Page(Filter{Grid: true}); err != nil || len(page) != shown || !live(page) {
+		t.Errorf("%d photos %v, want %d, the still with its video: %+v", len(page), err, shown, page)
+	}
+	if few, err := c.Page(Filter{Grid: true, Limit: shown}); err != nil || len(few) != shown || !live(few) {
+		t.Errorf("the first few: %+v %v", few, err)
+	}
+	if videos, err := c.Page(Filter{Video: true}); err != nil || len(videos) != 4 || !live(videos) {
+		t.Errorf("videos %+v %v, want the four that are not a Live Photo's", videos, err)
+	}
+	if years, err := c.CountsByYear(nil); err != nil || years["2024"] != shown {
+		t.Errorf("years %v %v, want %d", years, err, shown)
+	}
+	if albums, err := c.AlbumsByOwner(nil); err != nil || len(albums) != 1 || albums[0].Count != 1 {
+		t.Errorf("albums %+v %v, want Trip of one", albums, err)
+	}
+	if n, err := c.Count(Filter{Profile: "ron"}); err != nil || n != shown-1 {
+		t.Errorf("ron's %d %v, want %d", n, err, shown-1)
+	}
+	if latest, err := c.Latest(20); err != nil || len(latest) != shown || slices.ContainsFunc(latest, func(p Photo) bool { return p.Hash == "video" }) {
+		t.Errorf("latest %+v %v", latest, err)
+	}
+	// Asked of the still, both; of the video alone, the video.
+	if all, err := c.WithVideos([]Key{{"still", "ron"}, {"far", "ron"}}); err != nil || !slices.Equal(all, []Key{{"still", "ron"}, {"far", "ron"}, {"video", "ron"}}) {
+		t.Errorf("%v %v", all, err)
+	}
+	if all, err := c.WithVideos([]Key{{"video", "ron"}}); err != nil || len(all) != 1 {
+		t.Errorf("%v %v", all, err)
+	}
+	// Both given a heart, then archived: one in each list, and counted once.
+	both := []Key{{"still", "ron"}, {"video", "ron"}}
+	c.Mark(Favorite, both, true)
+	c.Mark(Archived, both, true)
+	if archived, _, favorite, videos, err := c.CountsByState(nil); err != nil || archived != 1 || favorite != 1 || videos != 4 {
+		t.Errorf("archived %d, favorite %d, videos %d, %v; want 1, 1 and 4", archived, favorite, videos, err)
+	}
+	if page, err := c.Page(Filter{Archived: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
+		t.Errorf("%+v %v", page, err)
+	}
+	// One of the two in another state, by an older program: two photos.
+	c.Mark(Archived, both[1:], false)
+	if page, _ := c.Page(Filter{Grid: true}); len(page) != shown || !slices.ContainsFunc(page, func(p Photo) bool { return p.Hash == "video" }) {
+		t.Errorf("%+v", page)
+	}
+}
+
+// A phone's list has a Live Photo once, the still, which names its video;
+// an older phone, which reads no "live", sees the photo alone.
+func TestAPhoneListsALivePhotoOnce(t *testing.T) {
+	c, _ := marking(t, 0)
+	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	putAll(t, c, Photo{Hash: hashed(1), Path: "ron/2024/05/IMG_1.JPG", Taken: at}, Photo{Hash: hashed(2), Path: "ron/2024/05/IMG_1.MP4", Taken: at})
+	l, hashes, err := c.Listing("ron")
+	if err != nil || len(l.Months) != 1 || l.Months[0].Count != 1 || len(hashes) != 1 {
+		t.Fatalf("%+v %v %v", l, hashes, err)
+	}
+	tag, photos, err := c.Month("ron", "2024-05")
+	var month []map[string]any
+	if err == nil {
+		err = json.Unmarshal(photos, &month)
+	}
+	if err != nil || tag != l.Months[0].Tag || len(month) != 1 || month[0]["hash"] != hashed(1) || month[0]["live"] != hashed(2) {
+		t.Errorf("%s %v", photos, err)
+	}
+}
+
+// A date given to a Live Photo is its video's too, here or by a phone.
+func TestALivePhotoTakesADateWhole(t *testing.T) {
+	l := newTrashing(t)
+	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	still, video := l.add("ron/2024/05/IMG_1.HEIC", "the still"), l.add("ron/2024/05/IMG_1.MOV", "the video")
+	for k, when := range map[Key]time.Time{still: at, video: at.Add(2 * time.Second)} {
+		if _, err := l.c.db.Exec(`UPDATE library_photos SET origin = 'camera', taken = ? WHERE hash = ?`, when.Unix(), k.Hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+	when := time.Date(2020, 3, 1, 9, 0, 0, 0, time.UTC)
+	if n, err := GiveDates(l.root, l.c, []Key{still}, when); err != nil || n != 1 {
+		t.Fatalf("%d %v", n, err)
+	}
+	for k, want := range map[Key]time.Time{still: when, video: when} {
+		p, err := l.c.Photo(k)
+		if err != nil || !p.Taken.Equal(want) || path.Dir(p.Path) != "ron/2020/03" {
+			t.Errorf("%s: %v at %s, %v; want %v", p.Name, p.Taken, p.Path, err, want)
+		}
+	}
+	// A phone says a date of the still, the only one it lists.
+	s, err := l.c.Shelf("ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := int64(0)
+	a, err := l.c.Marks("ron", MarkQuestion{Shelf: s.ID, Install: "A", States: []State{Date}, Marks: []MarkAction{
+		{N: 1, Hash: still.Hash, State: Date, Value: json.RawMessage(`{"taken":1715000000000,"zone":"+02:00"}`), Ago: &now},
+	}}, time.Now().Add(time.Second))
+	if err != nil || !slices.Equal(a.Dated, []Key{still, video}) || len(a.Said) != 1 {
+		t.Errorf("%+v %v, want both dated and the still said", a, err)
+	}
+}
+
+// BenchmarkPageWithLive is the window's list of 100,000, one in twenty a
+// Live Photo's video.
+func BenchmarkPageWithLive(b *testing.B) {
+	c, _ := marking(b, 0)
+	err := c.inTx(func(tx *sql.Tx) error {
+		for i := range 100_000 {
+			name := fmt.Sprint("IMG_", i, ".HEIC")
+			if i%20 == 1 {
+				name = fmt.Sprint("IMG_", i-1, ".MOV")
+			}
+			if _, err := tx.Exec(`INSERT INTO library_photos (hash, profile, path, name, taken, bytes, source, kind, origin) VALUES (?, 'ron', ?, ?, ?, 1, '', '', 'camera')`,
+				hashed(i), "ron/2024/05/"+name, name, 1_700_000_000+i/2*60); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		photos, err := c.Page(Filter{Grid: true})
+		if err != nil || len(photos) != 95_000 {
+			b.Fatal(len(photos), err)
+		}
+	}
+}

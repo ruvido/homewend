@@ -35,9 +35,10 @@ const (
 	maxAsk  = 128 << 10
 )
 
-// features are the calls a phone may find, or not on an older computer.
+// features are the calls a phone may find, or not on an older computer;
+// "live": a Live Photo is one entry of the library (docs/library.md).
 // Copies are said beside them, as "copies": true (docs/edit.md, "Copies").
-var features = []string{"marks", "edits", "library", "dates", "empty"}
+var features = []string{"marks", "edits", "library", "dates", "empty", "live"}
 
 // phoneListener is the second listener, on the local network, for the
 // phones' calls only: nothing of /api/ is reachable from it. Over TLS with

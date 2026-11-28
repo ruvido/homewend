@@ -466,6 +466,8 @@ export const text = {
 	notSaved: 'Not saved. Try again.',
 	notOpened: 'The photo could not be opened.',
 	noEditor: 'This computer cannot draw the editor (no WebGL 2).',
+	live: 'Live',
+	withLive: (line: string) => `${line} · Live`,
 	inDevelopment: (line: string) => `${line} · Developing`,
 	editedNewer: (line: string) => `${line} · Edited in a newer Homewend`,
 	info: 'Info',

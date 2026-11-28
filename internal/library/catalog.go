@@ -97,6 +97,8 @@ type Photo struct {
 	// Negative: in a list, the bounds a film negative is printed with; ""
 	// for a photo shown as it came.
 	Negative string
+	// Live: in a list, the video of the Live Photo it is the still of.
+	Live string
 }
 
 // Key is the photo's.
@@ -579,18 +581,42 @@ type Filter struct {
 // Page returns photos newest first, narrowed by the filter: what a list shows
 // of them, without their path, bytes and kind.
 func (c *Catalog) Page(f Filter) ([]Photo, error) {
+	l, err := c.lives()
+	if err != nil {
+		return nil, fmt.Errorf("reading the catalog: %w", err)
+	}
 	query, args := f.where(`SELECT ` + tileColumns + ` FROM library_photos`)
 	// A few are found by the index, in its order; all of them are read as
 	// they lie and sorted here, three times as fast (100,000, 23/11).
 	if f.Limit > 0 {
 		query += " ORDER BY taken DESC, name LIMIT ?"
-		args = append(args, f.Limit)
 	}
-	rows, err := c.db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("reading the catalog: %w", err)
+	// Live Photos' videos are left out here, not by SQLite: asked of every
+	// row, that took four times as long (100,000, 28/11). A few, read
+	// again with more while those left are fewer than asked.
+	var photos []Photo
+	for asked := f.Limit; ; asked *= 2 {
+		with := args
+		if f.Limit > 0 {
+			with = append(args[:len(args):len(args)], asked)
+		}
+		rows, err := c.db.Query(query, with...)
+		if err != nil {
+			return nil, fmt.Errorf("reading the catalog: %w", err)
+		}
+		if photos, err = scanPhotos(rows); err != nil {
+			return nil, err
+		}
+		read := len(photos)
+		photos = slices.DeleteFunc(photos, func(p Photo) bool { return l.isVideo[p.Key()] })
+		if f.Limit == 0 {
+			break
+		}
+		if len(photos) >= f.Limit || read < asked {
+			photos = photos[:min(len(photos), f.Limit)]
+			break
+		}
 	}
-	photos, err := scanPhotos(rows)
 	if f.Limit == 0 {
 		slices.SortStableFunc(photos, func(a, b Photo) int {
 			if a.Taken.IsZero() != b.Taken.IsZero() {
@@ -602,11 +628,11 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 			return cmp.Or(b.Taken.Compare(a.Taken), cmp.Compare(a.Name, b.Name))
 		})
 	}
-	if err != nil {
-		return nil, err
-	}
 	if err := c.giveNegatives(photos); err != nil {
 		return nil, err
+	}
+	for i := range photos {
+		photos[i].Live = l.videos[photos[i].Key()]
 	}
 	// Before the edits: a copy with none shows its file's turn.
 	if f.Copies && !f.Trashed && f.Only == nil {
@@ -659,8 +685,12 @@ func (c *Catalog) BytesByKind() (map[string]int64, error) {
 // Count is how many photos the filter keeps, its Limit aside.
 func (c *Catalog) Count(f Filter) (int, error) {
 	query, args := f.where(`SELECT COUNT(*) FROM library_photos`)
+	live, more, err := c.shownStills("library_photos", nil)
+	if err != nil {
+		return 0, err
+	}
 	var n int
-	err := c.db.QueryRow(query, args...).Scan(&n)
+	err = c.db.QueryRow(query+live, append(args, more...)...).Scan(&n)
 	return n, err
 }
 
@@ -671,11 +701,11 @@ func (c *Catalog) CountsByState(hidden []string) (archived, trashed, favorite, v
 	query := `SELECT COUNT(DISTINCT CASE WHEN trashed = 0 AND archived THEN hash END), COUNT(DISTINCT CASE WHEN trashed THEN hash END),
 		COUNT(DISTINCT CASE WHEN trashed = 0 AND favorite THEN hash END), COUNT(DISTINCT CASE WHEN trashed = 0 AND ` + aVideo + ` THEN hash END)
 		FROM library_photos WHERE out = 0 AND (trashed = 1 OR archived = 1 OR favorite = 1 OR ` + aVideo + `)`
-	clause, args := shownOnly("profile", hidden)
-	if clause != "" {
-		query += " AND " + clause
+	clause, args, err := c.shownStills("library_photos", hidden)
+	if err != nil {
+		return 0, 0, 0, 0, err
 	}
-	if err = c.db.QueryRow(query, args...).Scan(&archived, &trashed, &favorite, &videos); err != nil {
+	if err = c.db.QueryRow(query+clause, args...).Scan(&archived, &trashed, &favorite, &videos); err != nil {
 		return
 	}
 	// A copy's heart is a tile of the Favorites too.
@@ -683,12 +713,27 @@ func (c *Catalog) CountsByState(hidden []string) (archived, trashed, favorite, v
 		return archived, trashed, favorite, videos, err
 	}
 	query = `SELECT COUNT(*) FROM (` + heartedCopies + `) h JOIN library_photos p USING (profile, hash) WHERE p.out = 0 AND p.trashed = 0`
-	if clause, _ := shownOnly("profile", hidden); clause != "" {
-		query += " AND " + clause
+	shown, more := shownOnly("profile", hidden)
+	if shown != "" {
+		query += " AND " + shown
 	}
 	var copies int
-	err = c.db.QueryRow(query, args...).Scan(&copies)
+	err = c.db.QueryRow(query, more...).Scan(&copies)
 	return archived, trashed, favorite + copies, videos, err
+}
+
+// shownStills is the SQL that a count or a short list adds to its WHERE,
+// and its arguments: the Live Photos' videos of the table t left out, and
+// the photos of the profiles hidden.
+func (c *Catalog) shownStills(t string, hidden []string) (string, []any, error) {
+	l, err := c.lives()
+	ids, _ := json.Marshal(l.ids)
+	clause, args := t+`.id NOT IN (SELECT value FROM json_each(?))`, []any{string(ids)}
+	if shown, more := shownOnly(t+".profile", hidden); shown != "" {
+		clause += " AND " + shown
+		args = append(args, more...)
+	}
+	return " AND " + clause, args, err
 }
 
 // aVideo is the SQL that says a photo is a video, by its name as IsVideo.
@@ -803,11 +848,11 @@ func scanPhotos(rows *sql.Rows) ([]Photo, error) {
 // date nobody knows: a photo two libraries have, once.
 func (c *Catalog) CountsByYear(hidden []string) (map[string]int, error) {
 	query := `SELECT COALESCE(strftime('%Y', taken, 'unixepoch'), ''), COUNT(DISTINCT hash) FROM library_photos WHERE NOT ` + away + ` AND archived = 0`
-	clause, args := shownOnly("profile", hidden)
-	if clause != "" {
-		query += " AND " + clause
+	clause, args, err := c.shownStills("library_photos", hidden)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := c.db.Query(query+" GROUP BY 1", args...)
+	rows, err := c.db.Query(query+clause+" GROUP BY 1", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -831,19 +876,23 @@ func (c *Catalog) CountsByYear(hidden []string) (map[string]int, error) {
 func (c *Catalog) CountedAgain(hidden []string) (int, error) {
 	query := `SELECT COALESCE(SUM(n - 1), 0) FROM (SELECT COUNT(DISTINCT COALESCE(strftime('%Y', taken, 'unixepoch'), '')) AS n
 		FROM library_photos WHERE hash IN (SELECT hash FROM library_photos GROUP BY hash HAVING COUNT(*) > 1) AND NOT ` + away + ` AND archived = 0`
-	clause, args := shownOnly("profile", hidden)
-	if clause != "" {
-		query += " AND " + clause
+	clause, args, err := c.shownStills("library_photos", hidden)
+	if err != nil {
+		return 0, err
 	}
 	var n int
-	err := c.db.QueryRow(query+" GROUP BY hash)", args...).Scan(&n)
+	err = c.db.QueryRow(query+clause+" GROUP BY hash)", args...).Scan(&n)
 	return n, err
 }
 
 // Latest are the photos recorded last, newest first: the first to arrive in
 // a download are the last of these once it is over, the latest while it runs.
 func (c *Catalog) Latest(n int) ([]Photo, error) {
-	rows, err := c.db.Query(`SELECT hash, profile, name, turn FROM library_photos WHERE NOT `+away+` ORDER BY id DESC LIMIT ?`, n)
+	clause, args, err := c.shownStills("library_photos", nil)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.db.Query(`SELECT hash, profile, name, turn FROM library_photos WHERE NOT `+away+clause+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
 	if err != nil {
 		return nil, err
 	}
@@ -965,11 +1014,11 @@ const albumRows = ` FROM album_members m JOIN library_photos p ON p.id = m.photo
 // with the photos of the profiles not hidden, a photo two libraries have once.
 func (c *Catalog) AlbumsByOwner(hidden []string) ([]AlbumCount, error) {
 	query := `SELECT COALESCE(o.account, ''), m.album, COUNT(DISTINCT p.hash)` + albumRows + ` WHERE NOT ` + away
-	clause, args := shownOnly("p.profile", hidden)
-	if clause != "" {
-		query += " AND " + clause
+	clause, args, err := c.shownStills("p", hidden)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := c.db.Query(query+` GROUP BY 1, 2 ORDER BY 2, 1`, args...)
+	rows, err := c.db.Query(query+clause+` GROUP BY 1, 2 ORDER BY 2, 1`, args...)
 	if err != nil {
 		return nil, err
 	}

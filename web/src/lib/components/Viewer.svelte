@@ -220,7 +220,23 @@
 	const badge = $derived(badgeOf(p?.origin));
 	// "Taken 14 July 2019, 18:32", as the design writes it, or
 	// "26 August 2026, 15:21 · estimated"; then whether it is edited.
-	const dated = $derived(!p?.taken ? date : p.guessed ? text.estimated(date) : text.taken(date));
+	const said = $derived(!p?.taken ? date : p.guessed ? text.estimated(date) : text.taken(date));
+	// A Live Photo's few seconds play over it while Live is under the pointer
+	// or held (LP1), then the photo again.
+	const dated = $derived(p?.live ? text.withLive(said) : said);
+	let playing = $state(false);
+	let motion = $state<HTMLVideoElement>();
+	$effect(() => {
+		void id;
+		playing = false;
+	});
+	$effect(() => {
+		if (!motion) return;
+		if (!playing) return motion.pause();
+		motion.play().catch(() => (playing = false));
+	});
+	// Back at its start once faded out: played again, it begins there.
+	const rewind = () => !playing && motion && (motion.currentTime = 0);
 	const copied = $derived(p?.copy ? text.aCopy(dated) : dated);
 	const edited = $derived(p?.newer ? text.editedNewer(copied) : p?.edit ? text.edited(copied) : copied);
 	const taken = $derived(developing ? text.inDevelopment(edited) : edited);
@@ -313,6 +329,10 @@
 			{:else}
 				<!-- Clicked, it gives the focus back: ←, → and Space are the viewer's keys. -->
 				{#if failed}<span class="failed">{failed}</span>{/if}
+				<!-- Pressed, it keeps no focus: Space is the viewer's. -->
+				{#if p.live}
+					<button class="pill live" aria-pressed={playing} onpointerenter={() => (playing = true)} onpointerdown={(e) => (e.preventDefault(), (playing = true))} onpointerleave={() => (playing = false)}><Icon name="broadcast" size={14} />{text.live}</button>
+				{/if}
 				{#if editable}
 					<!-- An edit not known here cannot be turned or edited: the photo stays as it came. -->
 					{#if !video && !p.newer}
@@ -382,6 +402,10 @@
 								onload={() => p && ((ready = p), (shownSrc = previewSrc))}
 								onclick={zoomIn}
 							/>
+							{#if p.live}
+								<!-- svelte-ignore a11y_media_has_caption -->
+								<video class="motion" class:on={playing} style={fit} src={originalOf({ hash: p.live, profile: p.profile })} preload="metadata" playsinline bind:this={motion} onended={() => (playing = false)} ontransitionend={rewind} ontransitioncancel={rewind}></video>
+							{/if}
 							{#if asked}
 								<img class="probe" src={zoomSrc} alt="" onload={loaded} />
 								<span class="waiting spin"><Icon name="arrow-repeat" size={20} /></span>
@@ -561,6 +585,18 @@
 		width: 100%;
 		height: 100%;
 		object-fit: contain;
+	}
+	/* The motion fades in over the photo and out again: the two are one picture. */
+	.motion {
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--motion-fast) var(--ease-out);
+	}
+	.motion.on {
+		opacity: 1;
+	}
+	.pill.live {
+		transition: background var(--motion-fast) var(--ease-out);
 	}
 	.full {
 		opacity: 0;
