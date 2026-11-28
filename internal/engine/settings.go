@@ -34,6 +34,17 @@ type Settings struct {
 	// from there is its disk away (a share not mounted leaves an empty
 	// folder), not a new library to fill on the local disk.
 	Filled string `json:"library_filled,omitempty"`
+	// Presets are the ways to edit a photo saved in the window, the last
+	// saved last (docs/edit.md).
+	Presets []Preset `json:"presets,omitempty"`
+}
+
+// Preset is a saved way to edit a photo: every tool, by its name in an edit,
+// and never the crop.
+type Preset struct {
+	ID     string         `json:"id"`
+	Name   string         `json:"name"`
+	Adjust map[string]int `json:"adjust"`
 }
 
 // ProfileFor is the profile of the account id: the one chosen, or the

@@ -36,8 +36,9 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		// Only what is sent: two windows, each changing one thing, keep both.
 		var in struct {
-			Theme  *string   `json:"theme"`
-			Hidden *[]string `json:"hidden"`
+			Theme   *string          `json:"theme"`
+			Hidden  *[]string        `json:"hidden"`
+			Presets *[]engine.Preset `json:"presets"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -49,6 +50,9 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 			}
 			if in.Hidden != nil {
 				s.Hidden = *in.Hidden
+			}
+			if in.Presets != nil {
+				s.Presets = *in.Presets
 			}
 		})
 		reply(w, s, err)
@@ -279,6 +283,46 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 	mux.HandleFunc("POST /api/turn/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		turned, err := engine.Turn(photoOf(r), r.URL.Query().Get("copy"), r.URL.Query().Has("right"))
 		reply(w, turned, err)
+	})
+	// A photo's edit, or its copy's, as the editor opens on it: its JSON.
+	mux.HandleFunc("GET /api/edit/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		value, err := engine.EditOf(photoOf(r), r.URL.Query().Get("copy"))
+		reply(w, map[string]json.RawMessage{"value": json.RawMessage(value)}, err)
+	})
+	// Edits saved in the window, or put back: each photo its own, null for none.
+	mux.HandleFunc("POST /api/edits", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Photos []library.CopyKey `json:"photos"`
+			Edits  []json.RawMessage `json:"edits"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Photos) == 0 || len(body.Edits) != len(body.Photos) {
+			http.Error(w, "photos and an edit for each are needed", http.StatusBadRequest)
+			return
+		}
+		values := make([]string, len(body.Edits))
+		for i, e := range body.Edits {
+			values[i] = string(e)
+		}
+		shown, err := engine.SetEdits(body.Photos, values)
+		reply(w, map[string][]library.Shown{"shown": shown}, err)
+	})
+	// A preset on photos picked in the library: their edits before, to put
+	// back with Undo, and how each is shown now.
+	mux.HandleFunc("POST /api/adjust", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Photos []library.CopyKey `json:"photos"`
+			Adjust map[string]int    `json:"adjust"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Photos) == 0 {
+			http.Error(w, "photos and a preset are needed", http.StatusBadRequest)
+			return
+		}
+		before, shown, err := engine.Adjust(body.Photos, body.Adjust)
+		raw := make([]json.RawMessage, len(before))
+		for i, b := range before {
+			raw[i] = json.RawMessage(b)
+		}
+		reply(w, map[string]any{"before": raw, "shown": shown}, err)
 	})
 	mux.HandleFunc("GET /api/latest", func(w http.ResponseWriter, r *http.Request) {
 		list, err := engine.Latest(6)

@@ -170,7 +170,7 @@ func TestAnEditIsShown(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 	thumbnail("a newer one's", k, "00", false, 256, 170, red)
-	if got, err := Turn(k, "", false); err != nil || got != (Turned{Turn: 1}) {
+	if got, err := Turn(k, "", false); err != nil || got != (library.Shown{Turn: 1}) {
 		t.Errorf("%+v %v", got, err)
 	}
 	say(ron, "null")

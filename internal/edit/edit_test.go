@@ -748,3 +748,25 @@ func TestTurnLeft(t *testing.T) {
 		t.Errorf("%s %v", got, err)
 	}
 }
+
+// A preset sets the tools and keeps the crop; on no edit it is the tools alone;
+// one this program cannot read is not changed.
+func TestAdjusted(t *testing.T) {
+	cropped := `{"adjust":{"Exposure":40,"Vignette":10},"crop":{"turns":1,"flip":false,"angle":4,"x":0,"y":0,"w":0.5,"h":0.5,"shape":"Free"},"tools":2}`
+	for data, want := range map[string]string{
+		"":      `{"adjust":{"Warmth":30},"tools":2}`,
+		"null":  `{"adjust":{"Warmth":30},"tools":2}`,
+		cropped: `{"adjust":{"Warmth":30},"crop":{"turns":1,"flip":false,"angle":4,"x":0,"y":0,"w":0.5,"h":0.5,"shape":"Free"},"tools":2}`,
+	} {
+		got, err := Adjusted([]byte(data), map[string]int{"Warmth": 30, "Exposure": 0})
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %s %v, want %s", data, got, err, want)
+		}
+	}
+	if _, err := Adjusted([]byte(`{"adjust":{},"tools":3}`), map[string]int{"Warmth": 30}); !errors.Is(err, ErrNewer) {
+		t.Errorf("newer: %v", err)
+	}
+	if _, err := Adjusted(nil, map[string]int{"Warmth": 300}); err != nil {
+		t.Errorf("past the end is the end: %v", err)
+	}
+}

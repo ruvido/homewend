@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/library"
 )
 
 // The window's pictures of a photo with an edit are named by it, and kept for
@@ -54,7 +55,7 @@ func TestTheWindowIsGivenTheEdit(t *testing.T) {
 	first := edit()
 	thumbIs(first, image.Pt(150, 200), true)
 	// Turned it has another name; asked by the last one, it is not kept.
-	var turned engine.Turned
+	var turned library.Shown
 	if _, body := window.asks("POST", "/api/turn/"+hash+"?profile=ron"); json.Unmarshal(body, &turned) != nil || turned.Edit == "" || turned.Edit == first || edit() != turned.Edit {
 		t.Fatalf("%s", body)
 	}
@@ -114,7 +115,7 @@ func TestTheWindowMakesACopy(t *testing.T) {
 		t.Error("the phone's list did not move")
 	}
 	post("/api/mark", `{"state":"favorite","on":true,"photos":[`+one+`]}`)
-	var turned engine.Turned
+	var turned library.Shown
 	if err := json.Unmarshal(post("/api/turn/"+hash+"?profile=ron&copy="+made.Copies[0].Copy+"&right", ""), &turned); err != nil || turned.Edit == "" {
 		t.Fatalf("%+v %v", turned, err)
 	}
@@ -131,4 +132,57 @@ func TestTheWindowMakesACopy(t *testing.T) {
 	if all := tiles(); len(all) != 1 || all[0].Copy != "" {
 		t.Errorf("deleted, %+v", all)
 	}
+}
+
+// An edit saved in the window is read back, shown by its name and heard by a
+// phone; a preset on a selection says what each was, and Undo puts it back.
+func TestTheWindowSavesAnEdit(t *testing.T) {
+	lib, url := phonesLibrary(t)
+	hash := shelve(t, lib, "ron/2026/11/IMG_1.JPG", jpegOf(300, 200), november)
+	ron := pairWith(t, url, "ron")
+	_, l := ron.list()
+	page := httptest.NewServer(apiRoutes(nil, nil, nil, nil))
+	defer page.Close()
+	window := &testPhone{t: t, url: page.URL}
+	send := func(path, body string, out any) {
+		t.Helper()
+		res, err := http.Post(page.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if err := json.NewDecoder(res.Body).Decode(out); err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %v", path, res.StatusCode, err)
+		}
+	}
+	editIs := func(want string) {
+		t.Helper()
+		_, body := window.gets("/api/edit/" + hash + "?profile=ron")
+		if got := string(body); got != `{"value":`+want+"}\n" && got != `{"value":`+want+"}" {
+			t.Errorf("read back %s, want %s", got, want)
+		}
+	}
+	photo := fmt.Sprintf(`{"hash":%q,"profile":"ron"}`, hash)
+	value := `{"adjust":{"Exposure":12},"tools":2}`
+	var saved struct{ Shown []library.Shown }
+	send("/api/edits", `{"photos":[`+photo+`],"edits":[`+value+`]}`, &saved)
+	if len(saved.Shown) != 1 || saved.Shown[0].Edit != library.EditDigest(value) {
+		t.Fatalf("%+v", saved)
+	}
+	editIs(value)
+	code, a := ron.call("POST", "/v1/marks", fmt.Sprintf(`{"shelf":%q,"after":0,"install":"B","states":["edit"],"marks":[]}`, l.Shelf))
+	if code != http.StatusOK || len(a.Marks) != 1 || string(a.Marks[0].Value) != value {
+		t.Fatalf("the phone heard %d %+v", code, a)
+	}
+	var preset struct {
+		Before []json.RawMessage
+		Shown  []library.Shown
+	}
+	send("/api/adjust", `{"photos":[`+photo+`],"adjust":{"Warmth":30}}`, &preset)
+	if len(preset.Before) != 1 || string(preset.Before[0]) != value || preset.Shown[0].Edit == saved.Shown[0].Edit {
+		t.Fatalf("%+v", preset)
+	}
+	editIs(`{"adjust":{"Warmth":30},"tools":2}`)
+	send("/api/edits", `{"photos":[`+photo+`],"edits":[`+string(preset.Before[0])+`]}`, &saved)
+	editIs(value)
 }

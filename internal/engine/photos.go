@@ -544,30 +544,66 @@ func MarkCopies(state library.State, copies []library.CopyKey, on bool) error {
 	return err
 }
 
-// Turned is how a photo is shown: its quarter turns, or its edit.
-type Turned struct {
-	Turn int    `json:"turn"`
-	Edit string `json:"edit,omitempty"`
-}
-
 // Turn gives a photo of the library a quarter turn, anticlockwise or with
 // right clockwise, kept in the catalog, and says how it is shown now.
-func Turn(k library.Key, copy string, right bool) (Turned, error) {
-	c, _, err := openLibrary()
-	if err != nil {
-		return Turned{}, err
-	}
-	if c == nil {
-		return Turned{}, fs.ErrNotExist
-	}
-	defer c.Close()
+func Turn(k library.Key, copy string, right bool) (shown library.Shown, err error) {
 	quarters := 1
 	if right {
 		quarters = 3
 	}
-	turn, digest, err := c.Turn(k, copy, quarters)
+	err = withCatalog(func(c *library.Catalog) error {
+		shown.Turn, shown.Edit, err = c.Turn(k, copy, quarters)
+		return err
+	})
 	lookNow()
-	return Turned{turn, digest}, err
+	return shown, err
+}
+
+// EditOf is the edit of a photo of the library, or of its copy, as its
+// JSON: "null" for none.
+func EditOf(k library.Key, copy string) (value string, err error) {
+	err = withCatalog(func(c *library.Catalog) error {
+		value, err = c.EditOf(k, copy)
+		return err
+	})
+	return value, err
+}
+
+// SetEdits keeps the edits made in the window, values[i] of photos[i], and
+// says how each is shown now; a phone hears of them.
+func SetEdits(photos []library.CopyKey, values []string) ([]library.Shown, error) {
+	var shown []library.Shown
+	err := withCatalog(func(c *library.Catalog) (err error) {
+		shown, err = c.SetEdits(photos, values)
+		return err
+	})
+	lookNow()
+	return shown, err
+}
+
+// Adjust gives photos a preset's tools, each keeping its crop, and says what
+// their edits were, to put back, and how each is shown now.
+func Adjust(photos []library.CopyKey, adjust map[string]int) (before []string, shown []library.Shown, err error) {
+	err = withCatalog(func(c *library.Catalog) (err error) {
+		before, shown, err = c.Adjust(photos, adjust)
+		return err
+	})
+	lookNow()
+	return before, shown, err
+}
+
+// withCatalog runs do on the library's catalog; fs.ErrNotExist when there is
+// no library.
+func withCatalog(do func(*library.Catalog) error) error {
+	c, _, err := openLibrary()
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return fs.ErrNotExist
+	}
+	defer c.Close()
+	return do(c)
 }
 
 // GiveDates gives photos of the library a date chosen in the window: the

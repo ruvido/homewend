@@ -228,3 +228,35 @@ func integer(raw json.RawMessage) (int, error) {
 	}
 	return n, err
 }
+
+// Adjusted is the edit data, its JSON ("" or null for none), with its tools
+// those of adjust (a preset), its crop and all else as they were. The error
+// is Parse's, of data or of the result.
+func Adjusted(data []byte, adjust map[string]int) ([]byte, error) {
+	fields := map[string]json.RawMessage{}
+	if len(data) > 0 && string(data) != "null" {
+		if _, err := Parse(data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return nil, err
+		}
+	}
+	set := map[string]int{}
+	for name, v := range adjust {
+		if v != 0 {
+			set[name] = v
+		}
+	}
+	var err error
+	if fields["adjust"], err = json.Marshal(set); err != nil {
+		return nil, err
+	}
+	fields["tools"] = json.RawMessage("2")
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	_, err = Parse(out)
+	return out, err
+}
