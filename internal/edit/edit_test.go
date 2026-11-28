@@ -225,7 +225,7 @@ func TestTables(t *testing.T) {
 			y := 0.0
 			for ch, w := range [3]float64{wr, wg, wb} {
 				c[ch] = g + (c[ch]-g)*s
-				y += w * lin(min(max(c[ch], 0), 1))
+				y += w * Linear(min(max(c[ch], 0), 1))
 			}
 			for ch := range c {
 				l := enc(y)

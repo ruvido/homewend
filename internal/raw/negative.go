@@ -166,7 +166,7 @@ func neighbours(m []float64, w int) (densest, thinnest []float64) {
 // shortcut: a decode at half the size is taken as exactly half the sensor's
 // sides; LibRaw rounds them, a pixel off at most.
 func printShares(r image.Rectangle, img *Image, meta *Meta) [4]float64 {
-	f, _ := cameraFrame(img, meta)
+	f := cameraFrame(img, meta)
 	at := func(v, from, side int) float64 { return min(max(float64(v-from)/float64(side), 0), 1) }
 	return [4]float64{at(r.Min.X, f.Min.X, f.Dx()), at(r.Min.Y, f.Min.Y, f.Dy()), at(r.Max.X, f.Min.X, f.Dx()), at(r.Max.Y, f.Min.Y, f.Dy())}
 }
@@ -296,7 +296,7 @@ func greyShift(s [][3]float64, b Bounds) (shift [3]float64) {
 
 // Enough says whether img, decoded with meta, prints long pixels on its long side.
 func Enough(img *Image, meta *Meta, long int) bool {
-	f, _ := cameraFrame(img, meta)
+	f := cameraFrame(img, meta)
 	return max(f.Dx(), f.Dy()) >= long
 }
 
@@ -315,7 +315,7 @@ func autoBalance(img *Image, frame image.Rectangle, b Bounds) [3]float64 {
 // bounds b and its own auto balance: 8-bit sRGB, cut to the camera's frame,
 // long pixels on its long side at most, 0 for all. It is not turned.
 func Positive(img *Image, meta *Meta, b Bounds, long int) *image.RGBA {
-	frame, _ := cameraFrame(img, meta)
+	frame := cameraFrame(img, meta)
 	shift := autoBalance(img, frame, b)
 	if w, h := frame.Dx(), frame.Dy(); long > 0 && max(w, h) > long {
 		img, frame = scaled(img, frame, long)

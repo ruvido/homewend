@@ -6,6 +6,8 @@ package raw
 import (
 	"image"
 	"math"
+
+	"github.com/ruvido/homewend/internal/edit"
 )
 
 // lens is how a camera drew its picture from the sensor's, correcting its
@@ -32,15 +34,15 @@ func lensOf(lin, jpg []float32, w, h int) (k lens, ok bool) {
 		out := make([]float32, hw*hh)
 		for y := range hh {
 			for x := range hw {
-				var sum float32
+				var sum float64
 				for _, i := range [4]int{(2*y*w + 2*x) * 3, (2*y*w + 2*x + 1) * 3, ((2*y+1)*w + 2*x) * 3, ((2*y+1)*w + 2*x + 1) * 3} {
-					r, g, b := p[i], p[i+1], p[i+2]
+					r, g, b := float64(p[i]), float64(p[i+1]), float64(p[i+2])
 					if encoded {
-						r, g, b = decoded(r), decoded(g), decoded(b)
+						r, g, b = edit.Linear(r), edit.Linear(g), edit.Linear(b)
 					}
-					sum += 0.2126*r + 0.7152*g + 0.0722*b
+					sum += float64(edit.Light(float32(r), float32(g), float32(b)))
 				}
-				out[y*hw+x] = float32(math.Log(float64(sum/4) + 1e-3))
+				out[y*hw+x] = float32(math.Log(sum/4 + 1e-3))
 			}
 		}
 		gauss(out, make([]float32, len(out)), hw, hh, 1.5)
@@ -104,13 +106,6 @@ func lensOf(lin, jpg []float32, w, h int) (k lens, ok bool) {
 // 0.93 to 0.996 on nine raw files of six makes (28/11/2026), 0.08 to 0.68 for
 // a stitched panorama's DNG.
 const lensMin, lensGain, lensMatch = 0.004, 0.8, 0.85
-
-func decoded(v float32) float32 {
-	if v <= 0.04045 {
-		return v / 12.92
-	}
-	return float32(math.Pow((float64(v)+0.055)/1.055, 2.4))
-}
 
 func bilinear(p []float32, w int, x, y float64) float32 {
 	x0, y0 := int(x), int(y)

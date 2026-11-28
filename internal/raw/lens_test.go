@@ -59,7 +59,7 @@ func TestFitRefusesAnotherPicture(t *testing.T) {
 	for i := range other.Pix {
 		other.Pix[i] = byte(i * 7919 % 251)
 	}
-	if _, err := fit(img, image.Rect(0, 0, 384, 256), other, meta); !errors.Is(err, ErrUnlike) {
+	if _, err := fit(img, image.Rect(0, 0, 384, 256), other, meta); !errors.Is(err, errUnlike) {
 		t.Errorf("fitted to another picture: %v", err)
 	}
 }

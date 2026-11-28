@@ -17,6 +17,7 @@ import (
 	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/raw"
 	"github.com/ruvido/homewend/internal/thumb/thumbtest"
+	"golang.org/x/image/tiff"
 )
 
 func raf(t *testing.T, preview []byte, at, n uint32) string {
@@ -67,15 +68,23 @@ func TestARAFWithNoHelper(t *testing.T) {
 	}
 }
 
-// Another make's raw file is read by the helper: without it, it has no
-// picture, as a file no decoder reads.
+// Another make's raw file with no helper to read it shows the picture its
+// TIFF holds first, as a camera's small one.
 func TestAnotherRawWithNoHelper(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	src := filepath.Join(t.TempDir(), "DSC_0001.NEF")
-	if err := os.WriteFile(src, []byte("II*\x00 not a picture"), 0o644); err != nil {
+	var small bytes.Buffer
+	if err := tiff.Encode(&small, image.NewRGBA(image.Rect(0, 0, 300, 200)), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := Make(context.Background(), src, src+".jpg", Size, edit.Edit{}); !errors.Is(err, ErrNoDecoder) {
-		t.Errorf("%v", err)
+	src := filepath.Join(t.TempDir(), "DSC_0001.NEF")
+	if err := os.WriteFile(src, small.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := src + ".jpg"
+	if err := Make(context.Background(), src, dst, Size, edit.Edit{}); err != nil {
+		t.Fatal(err)
+	}
+	if w, h := Dimensions(dst); w != Size || h != Size*2/3 {
+		t.Errorf("%d by %d", w, h)
 	}
 }

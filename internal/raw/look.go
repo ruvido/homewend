@@ -117,10 +117,9 @@ type look struct {
 // embedded, which it is fitted to; long pixels on its long side at most, 0
 // for all. It is not turned: the preview is not either.
 func Picture(img *Image, meta *Meta, preview image.Image, long int) (*image.RGBA, error) {
-	frame, ok := cameraFrame(img, meta)
-	if !ok {
-		frame = cut(img.Width, img.Height, preview.Bounds().Dx(), preview.Bounds().Dy())
-	}
+	// Of the shape of the preview, as a camera set to 16:9 or 1:1 cuts its picture.
+	frame := cameraFrame(img, meta)
+	frame = cut(frame.Dx(), frame.Dy(), preview.Bounds().Dx(), preview.Bounds().Dy()).Add(frame.Min)
 	if w, h := frame.Dx(), frame.Dy(); long > 0 && max(w, h) > long {
 		// Developed at the size asked: a fifth of the work at 2560 of 24 MP.
 		img, frame = scaled(img, frame, long)
@@ -191,14 +190,13 @@ func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) (lo
 	jpg := shrunk(pw, ph, sw, sh, img.cores, rowsOf(preview))
 	k, ok := lensOf(lin, jpg, sw, sh)
 	if !ok {
-		return look{}, ErrUnlike
+		return look{}, errUnlike
 	}
 	if k != straight {
 		lin = drawn(lin, sw, image.Rect(0, 0, sw, sh), k, img.cores)
 	}
 
 	gain := math.Pow(2, ev0-meta.ExposureShift)
-	vig := shadingOf(sw, sh, shade{})
 	// The edges are left out, as the prototype did: a frame a pixel off.
 	const edge = 8
 	var lx, ly, r2 []float64 // linear light, the preview's encoded value, and the distance from the middle squared
@@ -209,11 +207,12 @@ func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) (lo
 				lx = append(lx, float64(lin[i+c])*gain)
 				ly = append(ly, float64(jpg[i+c]))
 			}
-			r2 = append(r2, vig.r2(x, y))
+			dx, dy := float64(x)-float64(sw)/2, float64(y)-float64(sh)/2
+			r2 = append(r2, (dx*dx+dy*dy)/(float64(sw*sw+sh*sh)/4))
 		}
 	}
 
-	l := look{m: baseM, curve: baseCurve, body: otherBody, lens: k}
+	l := look{m: baseM, curve: baseCurve, body: otherBody, lens: k, shade: baseShade}
 	if b, ok := bodies[meta.Model]; ok {
 		l.body = b
 	}
@@ -741,6 +740,11 @@ func parallel(n, cores int, do func(strip int, buf *buffers)) {
 // diagonal.
 type shade struct{ a, b float64 }
 
+// baseShade is where a photo says too little: the one Fuji-wide shading
+// fitted to the 20 RAFs, 1 + 0.8905 r² - 0.2141 r⁴, in this form (within
+// 0.8% of it).
+var baseShade = shade{0.81964247, -0.31070645}
+
 func (s shade) gain(r2 float64) float64 { return math.Exp((s.a + s.b*r2) * r2) }
 
 // fitShade is l.shade brought closer to the preview: the log of the light it
@@ -773,17 +777,13 @@ func fitShade(lx, ly, r2 []float64, l look) shade {
 	if ata[0][0] < 1000 {
 		return l.shade
 	}
-	x := apply(inv3(ata), atb)
+	var x [3]float64
+	x[0], x[1], x[2] = apply3d(inv3(ata), atb[0], atb[1], atb[2])
 	out := shade{l.shade.a + x[1], l.shade.b + x[2]}
 	if math.Abs(out.a+out.b) > 2*math.Ln2 || math.IsNaN(out.a+out.b) {
 		return l.shade
 	}
 	return out
-}
-
-func apply(m [3][3]float64, v [3]float64) [3]float64 {
-	r, g, b := apply3d(m, v[0], v[1], v[2])
-	return [3]float64{r, g, b}
 }
 
 // shading is the lens shading's gain across a w×h picture.
@@ -804,16 +804,11 @@ func shadingOf(w, h int, s shade) shading {
 	return out
 }
 
-// r2 is the distance of x, y from the middle over half the diagonal, squared.
-func (s shading) r2(x, y int) float64 {
-	dy := float64(y) - s.middle
-	return (s.across[x] + dy*dy) / s.diagonal
-}
-
 // row is the gain at each pixel of row y, in gains.
 func (s shading) row(y int, gains []float32) {
-	for x := range s.across {
-		gains[x] = s.gain.at(float32(s.r2(x, y)))
+	dy := float64(y) - s.middle
+	for x, dx2 := range s.across {
+		gains[x] = s.gain.at(float32((dx2 + dy*dy) / s.diagonal))
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/library"
 )
 
@@ -162,7 +163,7 @@ func codePoints(primaries, curve uint64) *profile {
 	if primaries != 12 || curve != 13 {
 		return nil
 	}
-	return newProfile(p3D50, [3]func(float64) float64{srgbLinear, srgbLinear, srgbLinear})
+	return newProfile(p3D50, [3]func(float64) float64{edit.Linear, edit.Linear, edit.Linear})
 }
 
 // adobeRGB is Adobe RGB (1998).
@@ -315,14 +316,6 @@ func newProfile(primaries [3][3]float64, curves [3]func(float64) float64) *profi
 		return nil
 	}
 	return p
-}
-
-// srgbLinear is sRGB's curve.
-func srgbLinear(c float64) float64 {
-	if c <= 0.04045 {
-		return c / 12.92
-	}
-	return math.Pow((c+0.055)/1.055, 2.4)
 }
 
 // encoded is the sRGB value, of 255, of the linear l.

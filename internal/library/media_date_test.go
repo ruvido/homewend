@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ruvido/homewend/internal/raw"
 )
 
 // movie is the smallest MP4 the date reader takes: a moov holding an mvhd
@@ -235,7 +237,8 @@ func TestEveryKindOfFileHasAType(t *testing.T) {
 		}
 	}
 	for ext, kind := range photoTypes {
-		if !strings.HasPrefix(kind, "image/") || IsVideo("a"+ext) {
+		// A camera's raw type is image/x-, and one of the raw files developed.
+		if !strings.HasPrefix(kind, "image/") || IsVideo("a"+ext) || strings.HasPrefix(kind, "image/x-") != raw.Is("a"+ext) {
 			t.Errorf("%s is %s", ext, kind)
 		}
 	}

@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		fmt.Println(`{"width":2,"height":1,"model":"X-T5","exposure_shift":-0.72,"frame":{"width":2,"height":1}}`)
 		binary.Write(os.Stdout, binary.LittleEndian, []uint16{1, 2, 3, 65535, 0, 300})
 	case "preview":
-		if os.Args[1] != "-preview" {
+		if os.Args[1] != "-preview=256" {
 			os.Exit(2)
 		}
 		fmt.Print("\xff\xd8 a JPEG")
@@ -170,22 +170,25 @@ func TestCameraFrame(t *testing.T) {
 	}
 	meta := &Meta{}
 	meta.Frame.Width, meta.Frame.Height = 5998, 3997
-	if f, ok := cameraFrame(&Image{Width: 3016, Height: 2014}, meta); !ok || f != image.Rect(8, 8, 3007, 2006) {
-		t.Errorf("half: %v %v", f, ok)
+	if f := cameraFrame(&Image{Width: 3016, Height: 2014}, meta); f != image.Rect(8, 8, 3007, 2006) {
+		t.Errorf("half: %v", f)
 	}
-	if f, ok := cameraFrame(&Image{Width: 6032, Height: 4028}, meta); !ok || f != image.Rect(17, 15, 6015, 4012) {
-		t.Errorf("whole: %v %v", f, ok)
+	if f := cameraFrame(&Image{Width: 6032, Height: 4028}, meta); f != image.Rect(17, 15, 6015, 4012) {
+		t.Errorf("whole: %v", f)
+	}
+	if f := cameraFrame(&Image{Width: 600, Height: 400}, &Meta{}); f != image.Rect(0, 0, 600, 400) {
+		t.Errorf("not said: %v", f)
 	}
 }
 
 // Every make's preview comes from the helper; a file it cannot read says why.
 func TestPreview(t *testing.T) {
 	fake(t, "preview")
-	if jpg, err := Preview(context.Background(), "DSC_0001.NEF"); err != nil || string(jpg) != "\xff\xd8 a JPEG" {
+	if jpg, err := Preview(context.Background(), "DSC_0001.NEF", 256); err != nil || string(jpg) != "\xff\xd8 a JPEG" {
 		t.Errorf("%q %v", jpg, err)
 	}
 	fake(t, "fail")
-	if _, err := Preview(context.Background(), "DSC_0001.NEF"); err == nil || !strings.Contains(err.Error(), "Unsupported file format") {
+	if _, err := Preview(context.Background(), "DSC_0001.NEF", 0); err == nil || !strings.Contains(err.Error(), "Unsupported file format") {
 		t.Errorf("%v", err)
 	}
 }

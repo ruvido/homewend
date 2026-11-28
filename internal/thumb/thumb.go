@@ -186,7 +186,7 @@ func Develop(ctx context.Context, src, dst string, long int, negative *raw.Bound
 		return err
 	}
 	defer f.Close()
-	jpg, err := preview(ctx, f, src)
+	jpg, err := preview(ctx, f, src, 0)
 	if err != nil {
 		return err
 	}
@@ -333,12 +333,19 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 		}
 	}
 	if raw.Is(src) {
-		jpg, err := preview(ctx, f, src)
-		if err != nil {
+		jpg, err := preview(ctx, f, src, size)
+		if err == nil {
+			img, err := jpeg.Decode(jpg)
+			return img, colours, err
+		}
+		// Another make's, with no helper or no JPEG in it, as a DNG of
+		// Android's: the TIFF it is, its first picture the camera's small one.
+		if !errors.Is(err, ErrNoDecoder) || strings.EqualFold(ext, ".raf") {
 			return nil, nil, err
 		}
-		img, err := jpeg.Decode(jpg)
-		return img, colours, err
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, nil, err
+		}
 	}
 	if library.IsHEIC(src) {
 		data := readHEIC(src)
@@ -389,13 +396,14 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 	return img, colours, err
 }
 
-// preview is the JPEG the camera embedded in the raw file f, at src: a RAF's
-// read here, every other make's by the helper.
-func preview(ctx context.Context, f *os.File, src string) (io.Reader, error) {
+// preview is the JPEG the camera embedded in the raw file f, at src, long
+// pixels on its long side if it has one so, 0 for its largest (raw.Preview):
+// a RAF's, its only one, read here, every other make's by the helper.
+func preview(ctx context.Context, f *os.File, src string, long int) (io.Reader, error) {
 	if strings.EqualFold(filepath.Ext(src), ".raf") {
 		return rafPreview(f)
 	}
-	jpg, err := raw.Preview(ctx, src)
+	jpg, err := raw.Preview(ctx, src, long)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

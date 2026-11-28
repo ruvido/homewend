@@ -75,7 +75,7 @@ func curv(values ...uint16) []byte {
 func srgbTable() []byte {
 	var values []uint16
 	for i := range 1024 {
-		values = append(values, uint16(math.Round(65535*srgbLinear(float64(i)/1023))))
+		values = append(values, uint16(math.Round(65535*edit.Linear(float64(i)/1023))))
 	}
 	return curv(values...)
 }

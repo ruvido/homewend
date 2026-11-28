@@ -12,7 +12,8 @@ import (
 // The weights of light in R, G, B.
 const wr, wg, wb = 0.2126, 0.7152, 0.0722
 
-func lin(c float64) float64 {
+// Linear is the linear light of the sRGB value c, 0 to 1.
+func Linear(c float64) float64 {
 	if c <= 0.04045 {
 		return c / 12.92
 	}
@@ -26,7 +27,8 @@ func enc(l float64) float64 {
 	return 1.055*math.Pow(l, 1/2.4) - 0.055
 }
 
-func light(r, g, b float32) float32 { return wr*r + wg*g + wb*b }
+// Light is the luminance of linear r, g, b.
+func Light(r, g, b float32) float32 { return wr*r + wg*g + wb*b }
 
 // tones are the tools that work on a channel, or on the brightest one, alone.
 type tones struct {
@@ -72,7 +74,7 @@ func daylight(m float64) [3]float64 {
 
 // exposed is a byte of a channel after Exposure and Warmth.
 func (t *tones) exposed(channel, c int) float64 {
-	return enc(lin(float64(c)/255) * t.gain[channel])
+	return enc(Linear(float64(c)/255) * t.gain[channel])
 }
 
 // lift is what Shadows and Highlights multiply a px by, its brightest channel
@@ -101,7 +103,7 @@ func (t *tones) lift(m float64) float64 {
 
 // curve is the shoulder, Contrast, Whites and Blacks.
 func (t *tones) curve(e float64) float64 {
-	if l := lin(e); t.stops > 1 && l > 0.5 {
+	if l := Linear(e); t.stops > 1 && l > 0.5 {
 		p, u := (t.stops-0.5)/0.5, (l-0.5)/0.5
 		e = enc(0.5 + 0.5*u*(1+u/(p*p))/(1+u))
 	}
@@ -153,7 +155,7 @@ func (t *table) between(x float32) float32 {
 
 // enc is by the square root of light.
 var (
-	linTable = sync.OnceValue(func() *table { return newTable(lin) })
+	linTable = sync.OnceValue(func() *table { return newTable(Linear) })
 	encTable = sync.OnceValue(func() *table { return newTable(func(x float64) float64 { return enc(x * x) }) })
 )
 
@@ -245,7 +247,7 @@ func (d *developer) setBase(src *image.NRGBA) {
 			line := src.Pix[(2*j+1)*h/(16*bh)*src.Stride:]
 			for i := range 8 * bw {
 				p := line[4*((2*i+1)*w/(16*bw)):][:4:4]
-				values[j/8*bw+i/8] += light(float32(p[0]), float32(p[1]), float32(p[2])) / 64
+				values[j/8*bw+i/8] += Light(float32(p[0]), float32(p[1]), float32(p[2])) / 64
 			}
 		}
 	})
@@ -324,7 +326,7 @@ func (d *developer) develop(row []byte, y int) {
 		}
 		var l float32 // the light of r, g, b
 		if lit {
-			l = light(r, g, b)
+			l = Light(r, g, b)
 		}
 		if base != nil {
 			n := float32(i / 4)
@@ -345,7 +347,7 @@ func (d *developer) develop(row []byte, y int) {
 			bottom := top[across:][:2]
 			t := top[0] + (top[1]-top[0])*u
 			t += (bottom[0] + (bottom[1]-bottom[0])*u - t) * v
-			by := light(float32(p[0]), float32(p[1]), float32(p[2])) - t
+			by := Light(float32(p[0]), float32(p[1]), float32(p[2])) - t
 			add := stands.at((by+255)*(steps/510.0)) * l * (1 - l)
 			l += add
 			r, g, b = r+add, g+add, b+add
@@ -366,7 +368,7 @@ func (d *developer) develop(row []byte, y int) {
 			}
 		}
 		if encs != nil {
-			y := light(lins.at(r*steps), lins.at(g*steps), lins.at(b*steps))
+			y := Light(lins.at(r*steps), lins.at(g*steps), lins.at(b*steps))
 			l := encs.at(float32(math.Sqrt(float64(y))) * steps)
 			r, g, b = l+(r-l)*colour, l+(g-l)*colour, l+(b-l)*colour
 		}

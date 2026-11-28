@@ -30,9 +30,9 @@ const Version = 3
 // ErrNoHelper is homewend-raw found neither beside the engine nor on the PATH.
 var ErrNoHelper = errors.New("raw photos need homewend-raw, which is not installed")
 
-// ErrUnlike is a raw file whose embedded JPEG is not a picture of its raw
+// errUnlike is a raw file whose embedded JPEG is not a picture of its raw
 // data, which the look cannot then be fitted to.
-var ErrUnlike = errors.New("the raw file's embedded picture is not of its raw data")
+var errUnlike = errors.New("the raw file's embedded picture is not of its raw data")
 
 // timeout is how long one file asked for may take: a 26 MP file takes 15 s
 // on four cores. One in the background, at the lowest priority, waits for the
@@ -86,17 +86,17 @@ func (m Mode) For(long int) Mode {
 }
 
 // cameraFrame is the camera's own picture in img, in the middle of the
-// sensor's, as meta says, halved in a decode at half the size; ok is false
+// sensor's, as meta says, halved in a decode at half the size; the whole
 // when it does not say.
-func cameraFrame(img *Image, meta *Meta) (frame image.Rectangle, ok bool) {
+func cameraFrame(img *Image, meta *Meta) image.Rectangle {
 	w, h := meta.Frame.Width, meta.Frame.Height
 	if img.Width < w {
 		w, h = w/2, h/2
 	}
 	if w <= 0 || h <= 0 || w > img.Width || h > img.Height {
-		return image.Rect(0, 0, img.Width, img.Height), false
+		return image.Rect(0, 0, img.Width, img.Height)
 	}
-	return image.Rect(0, 0, w, h).Add(image.Pt((img.Width-w)/2, (img.Height-h)/2)), true
+	return image.Rect(0, 0, w, h).Add(image.Pt((img.Width-w)/2, (img.Height-h)/2))
 }
 
 // header is the helper's first line.
@@ -190,16 +190,21 @@ func TooLarge(w, h int) bool {
 	return w <= 0 || h <= 0 || w > 65535 || h > 65535 || float64(w)*float64(h) > 200e6
 }
 
-// Preview is the largest JPEG the camera embedded in the raw file at path,
-// as the helper finds it in any make's file.
-func Preview(ctx context.Context, path string) ([]byte, error) {
+// Preview is the JPEG the camera embedded in the raw file at path, as the
+// helper finds it in any make's file: the smallest long pixels on its long
+// side, else the largest; the largest for 0.
+func Preview(ctx context.Context, path string, long int) ([]byte, error) {
 	helper, err := find()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, helper, "-preview", path)
+	mode := "-preview"
+	if long > 0 {
+		mode = fmt.Sprintf("-preview=%d", long)
+	}
+	cmd := exec.CommandContext(ctx, helper, mode, path)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	tied(cmd)
