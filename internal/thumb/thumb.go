@@ -357,8 +357,16 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 	}
 	// A scan is decoded whole, up to 8 bytes a pixel: one at a time.
 	if raw.IsTIFF(src) {
-		tiffSlot <- struct{}{}
+		select {
+		case tiffSlot <- struct{}{}:
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
 		defer func() { <-tiffSlot }()
+		// Scrolled past while it waited.
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 	}
 	if c, _, err := image.DecodeConfig(f); err == nil && raw.TooLarge(c.Width, c.Height) {
 		return nil, nil, fmt.Errorf("%s: size %dx%d", src, c.Width, c.Height)

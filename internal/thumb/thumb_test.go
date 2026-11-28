@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/image/tiff"
+
 	"github.com/ruvido/homewend/internal/edit"
 )
 
@@ -300,6 +302,26 @@ func TestAHugePictureIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Make(context.Background(), src, filepath.Join(t.TempDir(), "out.jpg"), Size, edit.Edit{}); err == nil || !strings.Contains(err.Error(), "size 20000x20000") {
+		t.Errorf("made: %v", err)
+	}
+}
+
+// A TIFF waiting for the one decoded at a time is given up when it is no
+// longer asked for.
+func TestATIFFWaitingIsGivenUp(t *testing.T) {
+	var b bytes.Buffer
+	if err := tiff.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "scan.tif")
+	if err := os.WriteFile(src, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tiffSlot <- struct{}{}
+	defer func() { <-tiffSlot }()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Make(ctx, src, filepath.Join(t.TempDir(), "out.jpg"), Size, edit.Edit{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("made: %v", err)
 	}
 }
