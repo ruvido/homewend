@@ -164,8 +164,8 @@ const developedQuality = 95
 
 // Develop writes at dst the raw file src developed (package raw), turned as
 // its EXIF says, long pixels on its long side at most, 0 for all: from then
-// on its pictures are made from it as from a JPEG. Only a RAF: its embedded
-// JPEG is what the look is fitted to. A film negative, with its bounds, is
+// on its pictures are made from it as from a JPEG, which the look is fitted
+// to: one with no embedded JPEG is not developed. A film negative, with its bounds, is
 // printed instead, and the look is not its. In the background, at the lowest
 // priority the system has.
 func Develop(ctx context.Context, src, dst string, long int, negative *raw.Bounds, background bool) (err error) {
@@ -186,7 +186,7 @@ func Develop(ctx context.Context, src, dst string, long int, negative *raw.Bound
 		return err
 	}
 	defer f.Close()
-	jpg, err := rafPreview(f)
+	jpg, err := preview(ctx, f, src)
 	if err != nil {
 		return err
 	}
@@ -207,7 +207,11 @@ func Develop(ctx context.Context, src, dst string, long int, negative *raw.Bound
 	if err = errors.Join(err, <-decoded); err != nil {
 		return err
 	}
-	return save(dst, upright(raw.Picture(img, meta, preview, long), library.Orientation(src)), developedQuality, true)
+	pic, err := raw.Picture(img, meta, preview, long)
+	if err != nil {
+		return err
+	}
+	return save(dst, upright(pic, library.Orientation(src)), developedQuality, true)
 }
 
 // Print writes at dst the print, with the bounds b, of img, the film
@@ -328,8 +332,8 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 			return img, nil, nil
 		}
 	}
-	if ext == ".raf" {
-		jpg, err := rafPreview(f)
+	if raw.Is(src) {
+		jpg, err := preview(ctx, f, src)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -383,6 +387,22 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 		colours = nil
 	}
 	return img, colours, err
+}
+
+// preview is the JPEG the camera embedded in the raw file f, at src: a RAF's
+// read here, every other make's by the helper.
+func preview(ctx context.Context, f *os.File, src string) (io.Reader, error) {
+	if strings.EqualFold(filepath.Ext(src), ".raf") {
+		return rafPreview(f)
+	}
+	jpg, err := raw.Preview(ctx, src)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: %w", ErrNoDecoder, err)
+	}
+	return bytes.NewReader(jpg), nil
 }
 
 // rafPreview is the JPEG a Fujifilm RAF carries of its photo, at full size:

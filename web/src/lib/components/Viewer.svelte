@@ -71,7 +71,7 @@
 	// thumbnail. Its edit another since, that stays until the new one's has.
 	let ready = $state.raw<GridPhoto>();
 	const seen = $derived(p && ready?.id === p.id && ready.edit !== p.edit ? ready : p);
-	// A RAF is shown from its camera's JPEG while it is developed: the header
+	// A raw file is shown from its camera's JPEG while it is developed: the header
 	// says so, and once it is, its preview is asked again and shown over the
 	// one before, once whole.
 	const developing = $derived(!!p && app.developing.now.includes(p.hash));

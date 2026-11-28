@@ -132,7 +132,7 @@ func makeThumbnails(ctx context.Context, changes string, failed map[string]bool)
 				continue
 			}
 			// With an edit, what is not kept was drawn as it came; the
-			// camera's picture of a RAF still developed is no failure.
+			// camera's picture of a raw file still developed is no failure.
 			if file, made, err := Thumbnail(ctx, p.Key(), edit, library.PositiveName(p.Negative)); err != nil || (edit != "" || p.Negative != "") && !made && !standsIn(file) {
 				// The disk taken out: none of the rest is there to be tried.
 				if libraryAway(root, s.Filled) {

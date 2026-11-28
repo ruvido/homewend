@@ -14,7 +14,10 @@
 // at half the size (-h), for the analysis. With -fit=N after either, at half
 // the size when the camera's picture is then still N pixels on its long side.
 //
-// Usage: homewend-raw [-fit=N | -negative | -negative-half | -negative-fit=N] FILE
+// With -preview it writes instead the largest JPEG the camera embedded, as
+// it is in the file, and nothing else.
+//
+// Usage: homewend-raw [-fit=N | -negative | -negative-half | -negative-fit=N | -preview] FILE
 //
 // It writes to stdout one line of JSON (size and metadata), then the pixels:
 // width*height RGB triples of 16-bit samples in the machine's byte order,
@@ -54,15 +57,46 @@ static int fail(const char *what, int err)
   return 1;
 }
 
+// writePreview writes the largest JPEG the camera embedded in the file raw
+// has open.
+static int writePreview(LibRaw &raw)
+{
+  const libraw_thumbnail_list_t &list = raw.imgdata.thumbs_list;
+  int best = -1;
+  for (int i = 0; i < list.thumbcount && i < LIBRAW_THUMBNAIL_MAXCOUNT; i++)
+  {
+    const libraw_thumbnail_item_t &t = list.thumblist[i];
+    if (t.tformat == LIBRAW_INTERNAL_THUMBNAIL_JPEG &&
+        (best < 0 || t.twidth * t.theight > list.thumblist[best].twidth * list.thumblist[best].theight))
+      best = i;
+  }
+  if (best < 0)
+  {
+    fprintf(stderr, "preview: none\n");
+    return 1;
+  }
+  int err;
+  if ((err = raw.unpack_thumb_ex(best)) != LIBRAW_SUCCESS)
+    return fail("preview", err);
+  const libraw_thumbnail_t &t = raw.imgdata.thumbnail;
+  if (t.tformat != LIBRAW_THUMBNAIL_JPEG || fwrite(t.thumb, 1, t.tlength, stdout) != t.tlength || fflush(stdout) != 0)
+  {
+    fprintf(stderr, "preview: not written\n");
+    return 1;
+  }
+  return 0;
+}
+
 int main(int argc, char **argv)
 {
   std::string mode = argc == 3 ? argv[1] : "";
   bool negative = mode.compare(0, 9, "-negative") == 0;
   std::string size_mode = negative ? mode.substr(9) : mode;
   int fit = size_mode.compare(0, 5, "-fit=") == 0 ? atoi(size_mode.c_str() + 5) : 0;
-  if (argc < 2 || argc > 3 || (argc == 3 && fit <= 0 && !(negative && (size_mode.empty() || size_mode == "-half"))))
+  bool preview = mode == "-preview";
+  if (argc < 2 || argc > 3 || (argc == 3 && fit <= 0 && !preview && !(negative && (size_mode.empty() || size_mode == "-half"))))
   {
-    fprintf(stderr, "usage: homewend-raw [-fit=N | -negative | -negative-half | -negative-fit=N] FILE\n");
+    fprintf(stderr, "usage: homewend-raw [-fit=N | -negative | -negative-half | -negative-fit=N | -preview] FILE\n");
     return 2;
   }
   const char *file = argv[argc - 1];
@@ -98,6 +132,8 @@ int main(int argc, char **argv)
     fprintf(stderr, "open: %dx%d is too large\n", size.width, size.height);
     return 1;
   }
+  if (preview)
+    return writePreview(raw);
   // The camera's picture, smaller than the sensor's (Fuji), else the sensor's.
   const libraw_raw_inset_crop_t &crop = raw.imgdata.sizes.raw_inset_crops[0];
   int side = crop.cwidth && crop.cheight ? std::max(crop.cwidth, crop.cheight) : std::max(size.width, size.height);

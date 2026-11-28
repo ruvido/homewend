@@ -25,10 +25,14 @@ import (
 // Version is how raw files are developed and printed here: raised by a
 // change that shows, it has what an older one made made again, under other
 // names (docs/architecture.md).
-const Version = 2
+const Version = 3
 
 // ErrNoHelper is homewend-raw found neither beside the engine nor on the PATH.
 var ErrNoHelper = errors.New("raw photos need homewend-raw, which is not installed")
+
+// ErrUnlike is a raw file whose embedded JPEG is not a picture of its raw
+// data, which the look cannot then be fitted to.
+var ErrUnlike = errors.New("the raw file's embedded picture is not of its raw data")
 
 // timeout is how long one file asked for may take: a 26 MP file takes 15 s
 // on four cores. One in the background, at the lowest priority, waits for the
@@ -101,10 +105,15 @@ type header struct {
 	Meta
 }
 
-// Is says whether the file name is a raw file this app develops, where the
-// helper is installed: a Fujifilm RAF, whose embedded JPEG its look is
-// fitted to (look.go).
-func Is(name string) bool { return strings.EqualFold(filepath.Ext(name), ".raf") }
+// extensions are the camera raw files LibRaw reads and this app develops,
+// where the helper is installed, fitted to the JPEG each embeds (look.go).
+var extensions = map[string]bool{
+	".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true,
+	".orf": true, ".rw2": true, ".pef": true, ".srw": true,
+}
+
+// Is says whether the file name is a camera's raw file, by its extension.
+func Is(name string) bool { return extensions[strings.ToLower(filepath.Ext(name))] }
 
 // Installed says whether raw files can be developed here.
 func Installed() bool {
@@ -179,6 +188,26 @@ func Develop(ctx context.Context, path string, mode Mode, background bool) (*Ima
 // it: a header that lies, or more than 200 MP.
 func TooLarge(w, h int) bool {
 	return w <= 0 || h <= 0 || w > 65535 || h > 65535 || float64(w)*float64(h) > 200e6
+}
+
+// Preview is the largest JPEG the camera embedded in the raw file at path,
+// as the helper finds it in any make's file.
+func Preview(ctx context.Context, path string) ([]byte, error) {
+	helper, err := find()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, helper, "-preview", path)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	tied(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("homewend-raw %s: %w: %s", filepath.Base(path), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
 }
 
 // read reads the helper's output: a line of JSON, then the pixels.

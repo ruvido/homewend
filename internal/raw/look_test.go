@@ -120,8 +120,8 @@ func TestHueTableOfNothing(t *testing.T) {
 }
 
 // synthetic is a raw picture of patches of random colours, and the camera's
-// JPEG of it, made through a look with the given curve and matrix.
-func synthetic(curve [knots]float64, m [3][3]float64, w, h int) (*Image, *Meta, *image.RGBA) {
+// JPEG of it, made through a look with the given curve, matrix and shading.
+func synthetic(curve [knots]float64, m [3][3]float64, s shade, w, h int) (*Image, *Meta, *image.RGBA) {
 	meta := &Meta{Model: "X-T3", ExposureShift: -0.72}
 	img := &Image{Width: w, Height: h, Pix: make([]uint16, w*h*3)}
 	rng := rand.New(rand.NewPCG(1, 2))
@@ -140,7 +140,7 @@ func synthetic(curve [knots]float64, m [3][3]float64, w, h int) (*Image, *Meta, 
 			}
 		}
 	}
-	l := look{m: m, curve: curve}
+	l := look{m: m, curve: curve, shade: s}
 	gain := math.Exp2(ev0 - meta.ExposureShift)
 	for r := range 3 {
 		for c := range 3 {
@@ -162,8 +162,11 @@ func TestFitFindsTheCurve(t *testing.T) {
 	for k := range brighter {
 		brighter[k] = min(1, brighter[k]*1.15)
 	}
-	img, meta, preview := synthetic(brighter, baseM, 768, 512)
-	l := fit(img, image.Rect(0, 0, 768, 512), preview, meta)
+	img, meta, preview := synthetic(brighter, baseM, shade{}, 768, 512)
+	l, err := fit(img, image.Rect(0, 0, 768, 512), preview, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
 	far := 0.0
 	for k := 30; k < 55; k++ {
 		far = max(far, math.Abs(l.curve[k]-brighter[k]))
@@ -175,9 +178,12 @@ func TestFitFindsTheCurve(t *testing.T) {
 
 // Strips make the picture a whole would.
 func TestStripsAreSeamless(t *testing.T) {
-	img, meta, preview := synthetic(baseCurve, baseM, 200, 300)
+	img, meta, preview := synthetic(baseCurve, baseM, shade{}, 200, 300)
 	in := image.Rect(0, 0, 200, 300)
-	l := fit(img, in, preview, meta)
+	l, err := fit(img, in, preview, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
 	whole := develop(img, in, l)
 	defer func(rows int) { stripRows = rows }(stripRows)
 	stripRows = 64

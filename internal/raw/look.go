@@ -17,9 +17,10 @@ import (
 
 // The look below was fitted on 20 RAFs of five Fujifilm bodies against the
 // JPEGs the cameras wrote beside them (26/11/2026): 1.8 ΔE2000 from the
-// camera's picture on average. Every photo then has its own curve, matrix
-// and hue table, fitted to the JPEG preview it carries: the camera's film
-// simulation and its own exposure decisions come with it.
+// camera's picture on average. Every photo then has its own curve, matrix,
+// hue table, lens shading and lens distortion, fitted to the JPEG preview it
+// carries, whatever its make: the camera's film simulation or picture style
+// and its own exposure decisions come with it.
 
 // ev0 is the exposure, in stops, that puts the camera's raw where its JPEG
 // is, before the camera's own exposure shift.
@@ -46,10 +47,6 @@ var baseCurve = [knots]float64{
 	0.72451, 0.768628, 0.79902, 0.838235, 0.87451, 0.907843, 0.934314, 0.964216,
 	0.994118, 1, 1, 1, 1, 1, 1, 1, 1,
 }
-
-// shading is the lens shading the cameras correct, 1 + a r² + b r⁴ with r
-// the distance from the middle over half the diagonal: generic, not a lens's.
-const shadingA, shadingB = 0.8905141332669995, -0.21406793935459942
 
 // body is how much a camera's JPEG smooths its noise and sharpens: chroma
 // blur sigma = chromaK (chroma noise / 0.004)^chromaP, luma smoothing and
@@ -109,6 +106,8 @@ type look struct {
 	curve [knots]float64
 	table [hues][sats][3]float32 // hue shift in degrees, saturation and value scales
 	body  body
+	lens  lens
+	shade shade
 	toned []float32 // the curve as tone reads it
 	slope float32   // below the first knot
 }
@@ -117,7 +116,7 @@ type look struct {
 // 8-bit sRGB, cut to the camera's frame, or else to the shape of preview, the JPEG the camera
 // embedded, which it is fitted to; long pixels on its long side at most, 0
 // for all. It is not turned: the preview is not either.
-func Picture(img *Image, meta *Meta, preview image.Image, long int) *image.RGBA {
+func Picture(img *Image, meta *Meta, preview image.Image, long int) (*image.RGBA, error) {
 	frame, ok := cameraFrame(img, meta)
 	if !ok {
 		frame = cut(img.Width, img.Height, preview.Bounds().Dx(), preview.Bounds().Dy())
@@ -126,7 +125,15 @@ func Picture(img *Image, meta *Meta, preview image.Image, long int) *image.RGBA 
 		// Developed at the size asked: a fifth of the work at 2560 of 24 MP.
 		img, frame = scaled(img, frame, long)
 	}
-	return develop(img, frame, fit(img, frame, preview, meta))
+	l, err := fit(img, frame, preview, meta)
+	if err != nil {
+		return nil, err
+	}
+	if l.lens != straight {
+		img = &Image{Width: frame.Dx(), Height: frame.Dy(), Pix: drawn(img.Pix, img.Width, frame, l.lens, img.cores), cores: img.cores}
+		frame = image.Rect(0, 0, img.Width, img.Height)
+	}
+	return develop(img, frame, l), nil
 }
 
 // scaled is frame of img with long pixels on its long side, each the mean of
@@ -163,11 +170,14 @@ func cut(w, h, pw, ph int) image.Rectangle {
 
 // fit is the look of the photo: the curve, the matrix and the hue table that
 // bring it to the preview, near the global ones where the photo says little.
-func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) look {
+func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) (look, error) {
 	w, h := frame.Dx(), frame.Dy()
-	sw, sh := fitLong, max(1, int(math.Round(float64(fitLong*h)/float64(w))))
+	pw, ph := preview.Bounds().Dx(), preview.Bounds().Dy()
+	// A preview smaller than that, as some cameras embed, is fitted at its own size.
+	long := min(fitLong, max(pw, ph))
+	sw, sh := long, max(1, int(math.Round(float64(long*h)/float64(w))))
 	if h > w {
-		sw, sh = max(1, int(math.Round(float64(fitLong*w)/float64(h)))), fitLong
+		sw, sh = max(1, int(math.Round(float64(long*w)/float64(h)))), long
 	}
 	lin := shrunk(w, h, sw, sh, img.cores, func(y int, dst []float32) {
 		row := img.Pix[((frame.Min.Y+y)*img.Width+frame.Min.X)*3:]
@@ -178,34 +188,47 @@ func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) loo
 	for i := 0; i < len(lin); i += 3 {
 		lin[i], lin[i+1], lin[i+2] = apply3(proToSRGB, lin[i], lin[i+1], lin[i+2])
 	}
-	pw, ph := preview.Bounds().Dx(), preview.Bounds().Dy()
 	jpg := shrunk(pw, ph, sw, sh, img.cores, rowsOf(preview))
+	k, ok := lensOf(lin, jpg, sw, sh)
+	if !ok {
+		return look{}, ErrUnlike
+	}
+	if k != straight {
+		lin = drawn(lin, sw, image.Rect(0, 0, sw, sh), k, img.cores)
+	}
 
 	gain := math.Pow(2, ev0-meta.ExposureShift)
-	vig, gains := shadingOf(sw, sh), make([]float32, sw)
+	vig := shadingOf(sw, sh, shade{})
 	// The edges are left out, as the prototype did: a frame a pixel off.
 	const edge = 8
-	var lx, ly []float64 // linear light with the shading, and the preview's encoded value
+	var lx, ly, r2 []float64 // linear light, the preview's encoded value, and the distance from the middle squared
 	for y := edge; y < sh-edge; y++ {
-		vig.row(y, gains)
 		for x := edge; x < sw-edge; x++ {
-			i, v := 3*(y*sw+x), gain*float64(gains[x])
+			i := 3 * (y*sw + x)
 			for c := range 3 {
-				lx = append(lx, float64(lin[i+c])*v)
+				lx = append(lx, float64(lin[i+c])*gain)
 				ly = append(ly, float64(jpg[i+c]))
 			}
+			r2 = append(r2, vig.r2(x, y))
 		}
 	}
 
-	l := look{m: baseM, curve: baseCurve, body: otherBody}
+	l := look{m: baseM, curve: baseCurve, body: otherBody, lens: k}
 	if b, ok := bodies[meta.Model]; ok {
 		l.body = b
 	}
-	for range fitIterations {
-		l.curve = fitCurve(lx, ly, l.m)
-		l.m = fitMatrix(lx, ly, l.curve)
+	shaded := make([]float64, len(lx))
+	for i := range fitIterations {
+		for j := range lx {
+			shaded[j] = lx[j] * l.shade.gain(r2[j/3])
+		}
+		l.curve = fitCurve(shaded, ly, l.m)
+		l.m = fitMatrix(shaded, ly, l.curve)
+		if i < fitIterations-1 {
+			l.shade = fitShade(shaded, ly, r2, l)
+		}
 	}
-	table := fitTable(lx, ly, l.m, l.curve)
+	table := fitTable(shaded, ly, l.m, l.curve)
 	for a := range hues {
 		for b := range sats {
 			for c := range 3 {
@@ -220,7 +243,7 @@ func fit(img *Image, frame image.Rectangle, preview image.Image, meta *Meta) loo
 			l.m[r][c] *= gain
 		}
 	}
-	return l
+	return l, nil
 }
 
 // rowsOf reads the rows of the picture p as floats, three a pixel: a JPEG's
@@ -510,7 +533,7 @@ func exactMedian(v []float64) float64 {
 func develop(img *Image, frame image.Rectangle, l look) *image.RGBA {
 	w, h := frame.Dx(), frame.Dy()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	d := developer{img: img, frame: frame, look: l, vig: shadingOf(w, h)}
+	d := developer{img: img, frame: frame, look: l, vig: shadingOf(w, h, l.shade)}
 	// The noise is measured first, on an eighth of the strips, as the
 	// smoothing is set by it.
 	strips := (h + stripRows - 1) / stripRows
@@ -713,28 +736,84 @@ func parallel(n, cores int, do func(strip int, buf *buffers)) {
 	}
 }
 
+// shade is the lens shading the camera corrected, fitted to its picture:
+// a gain of exp(a r² + b r⁴), r the distance from the middle over half the
+// diagonal.
+type shade struct{ a, b float64 }
+
+func (s shade) gain(r2 float64) float64 { return math.Exp((s.a + s.b*r2) * r2) }
+
+// fitShade is l.shade brought closer to the preview: the log of the light it
+// says over ours, against r² and r⁴, in the mid-tones; at most 2 stops at
+// the corners either way.
+func fitShade(lx, ly, r2 []float64, l look) shade {
+	inverse := inverseCurve(l.curve)
+	var ata [3][3]float64
+	var atb [3]float64
+	for i := 0; i < len(lx); i += 3 {
+		j := ly[i : i+3]
+		if min(j[0], j[1], j[2]) <= 0.05 || max(j[0], j[1], j[2]) >= 0.9 {
+			continue
+		}
+		r, g, b := apply3d(l.m, lx[i], lx[i+1], lx[i+2])
+		ours, theirs := r+g+b, inverse(j[0])+inverse(j[1])+inverse(j[2])
+		if ours <= 0 {
+			continue
+		}
+		q := r2[i/3]
+		a := [3]float64{1, q, q * q}
+		y := math.Log(theirs / ours)
+		for r := range 3 {
+			for c := range 3 {
+				ata[r][c] += a[r] * a[c]
+			}
+			atb[r] += a[r] * y
+		}
+	}
+	if ata[0][0] < 1000 {
+		return l.shade
+	}
+	x := apply(inv3(ata), atb)
+	out := shade{l.shade.a + x[1], l.shade.b + x[2]}
+	if math.Abs(out.a+out.b) > 2*math.Ln2 || math.IsNaN(out.a+out.b) {
+		return l.shade
+	}
+	return out
+}
+
+func apply(m [3][3]float64, v [3]float64) [3]float64 {
+	r, g, b := apply3d(m, v[0], v[1], v[2])
+	return [3]float64{r, g, b}
+}
+
 // shading is the lens shading's gain across a w×h picture.
 type shading struct {
 	across   []float64 // the square of each column's distance from the middle
 	middle   float64   // of the rows
 	diagonal float64   // half the diagonal, squared
+	gain     table     // by r², 0 to 1
 }
 
-func shadingOf(w, h int) shading {
-	s := shading{across: make([]float64, w), middle: float64(h) / 2, diagonal: float64(h*h)/4 + float64(w*w)/4}
+func shadingOf(w, h int, s shade) shading {
+	out := shading{across: make([]float64, w), middle: float64(h) / 2, diagonal: float64(h*h)/4 + float64(w*w)/4,
+		gain: tabled(s.gain, 1, 1024)}
 	for x := range w {
 		d := float64(x) - float64(w)/2
-		s.across[x] = d * d
+		out.across[x] = d * d
 	}
-	return s
+	return out
+}
+
+// r2 is the distance of x, y from the middle over half the diagonal, squared.
+func (s shading) r2(x, y int) float64 {
+	dy := float64(y) - s.middle
+	return (s.across[x] + dy*dy) / s.diagonal
 }
 
 // row is the gain at each pixel of row y, in gains.
 func (s shading) row(y int, gains []float32) {
-	dy := float64(y) - s.middle
-	for x, dx2 := range s.across {
-		r2 := (dx2 + dy*dy) / s.diagonal
-		gains[x] = float32(1 + shadingA*r2 + shadingB*r2*r2)
+	for x := range s.across {
+		gains[x] = s.gain.at(float32(s.r2(x, y)))
 	}
 }
 

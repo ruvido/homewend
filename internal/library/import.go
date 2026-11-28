@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ruvido/homewend/internal/progress"
+	"github.com/ruvido/homewend/internal/raw"
 )
 
 // ErrNoLink is a hard link the disk refused: the folder is on another disk
@@ -243,7 +244,7 @@ func kindOf(path string) string {
 	switch {
 	case IsVideo(path):
 		return "video"
-	case IsRaw(path):
+	case raw.Is(path):
 		return "raw"
 	}
 	return ""

@@ -88,7 +88,7 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 	}
 }
 
-func TestOnlyARAFIsDeveloped(t *testing.T) {
+func TestOnlyARawFileIsDeveloped(t *testing.T) {
 	for _, c := range []struct {
 		src             string
 		size            int
@@ -101,7 +101,7 @@ func TestOnlyARAFIsDeveloped(t *testing.T) {
 		{"a.RAF", thumb.Size, true, false, true},
 		{"a.RAF", thumb.Size, false, true, true},
 		{"a.JPG", thumb.PreviewSize, true, false, false},
-		{"a.CR3", thumb.PreviewSize, false, false, false},
+		{"a.CR3", thumb.PreviewSize, false, false, true},
 		// A scanned negative only once printed.
 		{"a.tif", thumb.PreviewSize, true, false, false},
 		{"a.TIFF", thumb.Size, false, true, true},

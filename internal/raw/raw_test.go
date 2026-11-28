@@ -27,6 +27,11 @@ func TestMain(m *testing.M) {
 	case "ok":
 		fmt.Println(`{"width":2,"height":1,"model":"X-T5","exposure_shift":-0.72,"frame":{"width":2,"height":1}}`)
 		binary.Write(os.Stdout, binary.LittleEndian, []uint16{1, 2, 3, 65535, 0, 300})
+	case "preview":
+		if os.Args[1] != "-preview" {
+			os.Exit(2)
+		}
+		fmt.Print("\xff\xd8 a JPEG")
 	case "fail":
 		fmt.Fprintln(os.Stderr, "open: Unsupported file format or not RAW file")
 		os.Exit(1)
@@ -170,5 +175,25 @@ func TestCameraFrame(t *testing.T) {
 	}
 	if f, ok := cameraFrame(&Image{Width: 6032, Height: 4028}, meta); !ok || f != image.Rect(17, 15, 6015, 4012) {
 		t.Errorf("whole: %v %v", f, ok)
+	}
+}
+
+// Every make's preview comes from the helper; a file it cannot read says why.
+func TestPreview(t *testing.T) {
+	fake(t, "preview")
+	if jpg, err := Preview(context.Background(), "DSC_0001.NEF"); err != nil || string(jpg) != "\xff\xd8 a JPEG" {
+		t.Errorf("%q %v", jpg, err)
+	}
+	fake(t, "fail")
+	if _, err := Preview(context.Background(), "DSC_0001.NEF"); err == nil || !strings.Contains(err.Error(), "Unsupported file format") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestIs(t *testing.T) {
+	for name, want := range map[string]bool{"a.RAF": true, "b.nef": true, "c.CR3": true, "d.dng": true, "e.Rw2": true, "f.jpg": false, "g.tif": false, "raw": false} {
+		if Is(name) != want {
+			t.Errorf("%s: %v", name, !want)
+		}
 	}
 }

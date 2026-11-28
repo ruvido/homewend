@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ruvido/homewend/internal/progress"
+	"github.com/ruvido/homewend/internal/raw"
 )
 
 // GroupKind is what a group of a folder's photos is, and so whether it comes
@@ -71,16 +72,6 @@ func (k GroupKind) In() bool { return k == Photos }
 type UnknownGroupError struct{ Folder string }
 
 func (e UnknownGroupError) Error() string { return e.Folder + " is not a folder of photos here" }
-
-// rawExtensions are a camera's raw files: a camera's, whatever date can be
-// read of them (a Canon CR3 keeps it where no reader here looks).
-var rawExtensions = map[string]bool{
-	".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true,
-	".orf": true, ".rw2": true, ".pef": true, ".srw": true,
-}
-
-// IsRaw is whether the file is a camera's raw file, by its extension.
-func IsRaw(path string) bool { return rawExtensions[strings.ToLower(filepath.Ext(path))] }
 
 // classify puts each photo and video of f in its group. dated says whether
 // a file's camera wrote a date, asked only where it decides: a folder whose
@@ -141,7 +132,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 			continue
 		}
 		for _, p := range byFolder[folder].Paths {
-			if !IsVideo(p) && !IsRaw(p) {
+			if !IsVideo(p) && !raw.Is(p) {
 				asked[folder] = append(asked[folder], p)
 				of++
 			}

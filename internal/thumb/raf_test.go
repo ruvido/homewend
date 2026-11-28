@@ -66,3 +66,16 @@ func TestARAFWithNoHelper(t *testing.T) {
 		t.Error("written")
 	}
 }
+
+// Another make's raw file is read by the helper: without it, it has no
+// picture, as a file no decoder reads.
+func TestAnotherRawWithNoHelper(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	src := filepath.Join(t.TempDir(), "DSC_0001.NEF")
+	if err := os.WriteFile(src, []byte("II*\x00 not a picture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Make(context.Background(), src, src+".jpg", Size, edit.Edit{}); !errors.Is(err, ErrNoDecoder) {
+		t.Errorf("%v", err)
+	}
+}

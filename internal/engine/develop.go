@@ -23,11 +23,11 @@ import (
 	"github.com/ruvido/homewend/internal/thumb"
 )
 
-// A RAF's pictures larger than a thumbnail, and any with an edit, are made
+// A raw file's pictures larger than a thumbnail, and any with an edit, are made
 // from its developed picture, 2560 pixels long, kept in the cache's
 // "developed" by the name its pictures have; an edit that keeps less of it
 // than it draws is made from the whole, in "developed-full". The library's
-// RAFs are developed in the background, one at a time, at the lowest
+// raw files are developed in the background, one at a time, at the lowest
 // priority, after the window's own pictures; one the window or a phone asks
 // for goes first. Until it is there, a picture is made from the JPEG the
 // camera embedded, under another name and not kept, so the developed one
@@ -126,7 +126,7 @@ type queue struct {
 	failed map[jobID]bool
 	// recent are the hashes last developed, newest last.
 	recent []string
-	// checked are the library's RAFs whose old pictures were looked for this run.
+	// checked are the library's raw files whose old pictures were looked for this run.
 	checked map[string]bool
 	of      int
 	started bool
@@ -147,7 +147,7 @@ const recentKept = 16
 
 var noHelper sync.Once
 
-// Developing is where the library's development is: Done of Of of its RAFs
+// Developing is where the library's development is: Done of Of of its raw files
 // have their picture; Now are the hashes of the photos being developed for
 // the window or a phone, or next; Recent of those last developed, newest last.
 type Developing struct {
@@ -207,10 +207,10 @@ func developsFrom(src string, size int, drawn, printed bool) bool {
 type aheadKey struct{}
 
 // Ahead is ctx of a picture asked before it is wanted, as the viewer asks the
-// photos either side: a RAF's is not developed sooner for it.
+// photos either side: a raw file's is not developed sooner for it.
 func Ahead(ctx context.Context) context.Context { return context.WithValue(ctx, aheadKey{}, true) }
 
-// developedFor is the file a picture of the RAF or printed scan src, of the photo hash, kept
+// developedFor is the file a picture of the raw file or printed scan src, of the photo hash, kept
 // as name, at size with the edit e, is made from, and whether it is what it should be made
 // from; "" while that is developed, or where it cannot be. Unless asked
 // ahead, it is developed next.
@@ -278,8 +278,8 @@ type jobID struct {
 
 func (j rawJob) id() jobID { return jobID{j.name, j.full} }
 
-// developLibrary has the library's RAFs and printed scans, of photos in the
-// library at root, developed in the background: those not yet, and not
+// developLibrary has the library's raw files and printed scans, of photos in
+// the library at root, developed in the background: those not yet, and not
 // failed this run; with no helper, the scans alone.
 func developLibrary(root string, photos []library.Photo) {
 	prints := printsHere()
@@ -745,7 +745,7 @@ func forgetCamera(name string) {
 	}
 }
 
-// forgetUndeveloped deletes the pictures of a RAF, with the edit named edit,
+// forgetUndeveloped deletes the pictures of a raw file, with the edit named edit,
 // that an older version made from the camera's JPEG under the name the
 // developed ones take: found there, they would be shown for ever.
 func forgetUndeveloped(name, edit string) {
