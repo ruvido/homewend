@@ -20,8 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ruvido/homewend/internal/edit"
-
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -91,7 +89,9 @@ type Photo struct {
 	Edit string
 	// Newer: in a list, its edit is one made with tools this program does not
 	// know, kept and not drawn.
-	Newer    bool
+	Newer bool
+	// Copy: in a list, the copy of the photo it is, "" the photo itself.
+	Copy     string
 	Archived bool
 	Favorite bool
 	// Negative: in a list, the bounds a film negative is printed with; ""
@@ -571,11 +571,21 @@ type Filter struct {
 	// Hidden leaves out the photos of these profiles.
 	Hidden []string
 	Limit  int // the first of them; 0 is all
+	// Copies puts after each photo the copies made of it (docs/edit.md,
+	// "Copies"); none in the Trash or with Only, which list files.
+	Copies bool
 }
 
 // Page returns photos newest first, narrowed by the filter: what a list shows
 // of them, without their path, bytes and kind.
 func (c *Catalog) Page(f Filter) ([]Photo, error) {
+	// Only a catalog that keeps them has copies, and hearts on them.
+	if f.Copies {
+		var err error
+		if f.Copies, err = hasTable(c.db, "extra_marks"); err != nil {
+			return nil, err
+		}
+	}
 	query, args := f.where(`SELECT ` + tileColumns + ` FROM library_photos`)
 	// A few are found by the index, in its order; all of them are read as
 	// they lie and sorted here, three times as fast (100,000, 23/11).
@@ -605,7 +615,13 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 	if err := c.giveNegatives(photos); err != nil {
 		return nil, err
 	}
-	return photos, c.giveEdits(photos)
+	if err := c.giveEdits(photos); err != nil {
+		return nil, err
+	}
+	if f.Copies && !f.Trashed && f.Only == nil {
+		return c.withCopies(photos, f.Favorite)
+	}
+	return photos, nil
 }
 
 // BytesByKind is how many bytes the library's files take, by what they are
@@ -705,7 +721,9 @@ func (f Filter) where(query string) (string, []any) {
 	} else if f.Grid {
 		where = append(where, "archived = 0")
 	}
-	if f.Favorite {
+	if f.Favorite && f.Copies {
+		where = append(where, "(favorite = 1 OR "+copyHearted+")")
+	} else if f.Favorite {
 		where = append(where, "favorite = 1")
 	}
 	if f.Video {
@@ -889,11 +907,13 @@ func setState(tx *sql.Tx, state State, photos []Key, on bool) ([]Key, error) {
 	return done, nil
 }
 
-// Turn gives a photo quarters more quarter turns anticlockwise (3: one
-// clockwise), and says how it is shown now, its turn and its edit; fs.ErrNotExist for one the catalog
-// lacks. Of a photo with an edit it is the edit that turns, and a phone hears
-// of it; one this program cannot draw stays as it is, and so does the photo.
-func (c *Catalog) Turn(k Key, quarters int) (turn int, digest string, err error) {
+// Turn gives a photo, or its copy, quarters more quarter turns anticlockwise
+// (3: one clockwise), and says how it is shown now, its turn and its edit;
+// fs.ErrNotExist for one the catalog lacks. Of a photo with an edit it is the
+// edit that turns, and a phone hears of it; one this program cannot draw
+// stays as it is, and so does the photo. A copy always turns by its edit: the
+// file's turn is the photo's.
+func (c *Catalog) Turn(k Key, copy string, quarters int) (turn int, digest string, err error) {
 	err = c.inTx(func(tx *sql.Tx) error {
 		var name string
 		err := tx.QueryRow(`SELECT name, turn FROM library_photos WHERE hash = ? AND profile = ?`, k.Hash, k.Profile).Scan(&name, &turn)
@@ -902,27 +922,28 @@ func (c *Catalog) Turn(k Key, quarters int) (turn int, digest string, err error)
 		} else if err != nil {
 			return err
 		}
-		edits, err := markIn(tx, Edit, false)
+		edits, err := markIn(tx, Edit, copy != "")
 		if err != nil {
 			return err
 		}
-		was, err := edits.of(k, "")
+		was, err := edits.of(k, copy)
 		if err != nil {
 			return err
 		}
-		if !was.on() || IsVideo(name) {
+		if IsVideo(name) && copy != "" {
+			return nil
+		}
+		if copy == "" && (!was.on() || IsVideo(name)) {
 			turn = (turn + quarters) % 4
 			_, err := tx.Exec(`UPDATE library_photos SET turn = ? WHERE id = ?`, turn, was.id)
 			return err
 		}
-		turned := []byte(was.value)
-		for range quarters {
-			if turned, err = edit.TurnLeft(turned); err != nil {
-				return nil
-			}
+		value, err := turned(was.value, turn, quarters)
+		if err != nil {
+			return nil
 		}
-		turn, digest = 0, EditDigest(string(turned))
-		_, err = edits.give(k, "", was, mark{value: string(turned), at: time.Now().UnixMilli()})
+		turn, digest = 0, EditDigest(value)
+		_, err = edits.give(k, copy, was, mark{value: value, at: time.Now().UnixMilli()})
 		return err
 	})
 	return turn, digest, err

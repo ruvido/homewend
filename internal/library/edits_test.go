@@ -499,7 +499,7 @@ func TestAListSaysTheEdits(t *testing.T) {
 		addPhotos(t, c, "ann", n)
 		for i := range 4 {
 			for _, profile := range []string{"ron", "ann"} {
-				if _, _, err := c.Turn(Key{hashed(i), profile}, 1); err != nil {
+				if _, _, err := c.Turn(Key{hashed(i), profile}, "", 1); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -546,7 +546,7 @@ func TestRotateIsAnEdit(t *testing.T) {
 	c, _ := marking(t, 1)
 	k := Key{hashed(0), "ron"}
 	a := tell(t, c, "A", 0, edited(7, bright, 100))
-	turn, digest, err := c.Turn(k, 1)
+	turn, digest, err := c.Turn(k, "", 1)
 	edits, _ := c.Edits([]Key{k})
 	turned := edits[k]
 	if err != nil || turn != 0 || digest == "" || digest != EditDigest(turned) || !strings.Contains(turned, `"turns":3`) {
@@ -564,37 +564,38 @@ func TestRotateIsAnEdit(t *testing.T) {
 	editIs(t, c, "ron", turned)
 	time.Sleep(2 * time.Millisecond)
 	tell(t, c, "A", 0, edited(9, newer, 0))
-	if turn, digest, err := c.Turn(k, 1); turn != 0 || digest != "" || err != nil {
+	if turn, digest, err := c.Turn(k, "", 1); turn != 0 || digest != "" || err != nil {
 		t.Errorf("%d %q %v", turn, digest, err)
 	}
 	editIs(t, c, "ron", newer)
 	// Removed, and turned: its turn.
 	time.Sleep(2 * time.Millisecond)
 	tell(t, c, "A", 0, edited(10, "null", 0))
-	if turn, digest, err := c.Turn(k, 1); turn != 1 || digest != "" || err != nil {
+	if turn, digest, err := c.Turn(k, "", 1); turn != 1 || digest != "" || err != nil {
 		t.Errorf("%d %q %v", turn, digest, err)
 	}
 	// Right is the other way: a quarter left undoes it.
-	if turn, _, err := c.Turn(k, 3); turn != 0 || err != nil {
+	if turn, _, err := c.Turn(k, "", 3); turn != 0 || err != nil {
 		t.Errorf("right: %d %v", turn, err)
 	}
 	time.Sleep(2 * time.Millisecond)
 	tell(t, c, "A", 0, edited(11, bright, 0))
-	if _, _, err := c.Turn(k, 3); err != nil {
+	if _, _, err := c.Turn(k, "", 3); err != nil {
 		t.Fatal(err)
 	}
 	edits, _ = c.Edits([]Key{k})
 	if !strings.Contains(edits[k], `"turns":1`) {
 		t.Errorf("right: %s", edits[k])
 	}
-	c.Turn(k, 1)
+	c.Turn(k, "", 1)
 	edits, _ = c.Edits([]Key{k})
 	if strings.Contains(edits[k], `"turns":1`) || strings.Contains(edits[k], `"turns":3`) {
 		t.Errorf("back: %s", edits[k])
 	}
 }
 
-// BenchmarkPage is the window's list of 100,000, with edits.
+// BenchmarkPage is the window's list of 100,000, with edits, and with a
+// tenth as many copies.
 func BenchmarkPage(b *testing.B) {
 	for _, n := range []int{0, 5_000, 90_000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
@@ -602,8 +603,11 @@ func BenchmarkPage(b *testing.B) {
 			if _, err := c.db.Exec(`INSERT INTO edits (profile, hash, value, at, seq) SELECT profile, hash, '{"adjust":{"Exposure":' || (id % 100) || ',"Warmth":-8},"tools":2,"crop":{"turns":1,"flip":false,"angle":14,"x":0.05,"y":-0.03,"w":0.5,"h":0.' || id || ',"shape":"Free"}}', 0, id FROM library_photos LIMIT ?`, n); err != nil {
 				b.Fatal(err)
 			}
+			if _, err := c.db.Exec(`INSERT INTO extra_marks (profile, hash, copy, state, value, at, seq) SELECT profile, hash, 'c' || id, 'copy', 'true', 0, id FROM library_photos LIMIT ?`, n/10); err != nil {
+				b.Fatal(err)
+			}
 			for b.Loop() {
-				photos, err := c.Page(Filter{Grid: true})
+				photos, err := c.Page(Filter{Grid: true, Copies: true})
 				if err != nil || n > 0 && photos[0].Edit == "" {
 					b.Fatal(err)
 				}

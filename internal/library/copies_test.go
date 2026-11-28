@@ -300,3 +300,96 @@ func TestCopiesWhereNothingCanBeWritten(t *testing.T) {
 		t.Errorf("%+v %v", l, err)
 	}
 }
+
+// A copy made in the window is listed after its photo with the photo's edit,
+// for the window and a phone; its heart and its turn are its own, the
+// photo's are not touched; deleted, it is in no list, and a phone hears it.
+func TestACopyMadeHere(t *testing.T) {
+	c, _ := marking(t, 2)
+	k := Key{hashed(0), "ron"}
+	tell(t, c, "A", 0, edited(1, bright, 0))
+	made, err := c.MakeCopies([]CopyKey{{Key: k}, {Key: Key{hashed(9), "ron"}}})
+	if err != nil || len(made) != 1 || made[0].Key != k || made[0].Copy == "" {
+		t.Fatalf("%+v %v", made, err)
+	}
+	one := made[0]
+	list := func(f Filter) []Photo {
+		t.Helper()
+		f.Copies = true
+		photos, err := c.Page(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return photos
+	}
+	photos := list(Filter{})
+	if len(photos) != 3 || photos[1].Copy != one.Copy || photos[1].Edit == "" || photos[1].Edit != photos[0].Edit {
+		t.Fatalf("%+v", photos)
+	}
+	if photos, _ := c.Page(Filter{}); len(photos) != 2 {
+		t.Errorf("listed without being asked: %+v", photos)
+	}
+	// Its heart alone in the Favorites, the photo with none left out.
+	if err := c.MarkCopies(Favorite, []CopyKey{one}, true); err != nil {
+		t.Fatal(err)
+	}
+	if photos := list(Filter{Favorite: true}); len(photos) != 1 || photos[0].Copy != one.Copy || !photos[0].Favorite {
+		t.Errorf("favorites %+v", photos)
+	}
+	// Turned, the copy's edit turns; the photo's stays.
+	if _, digest, err := c.Turn(k, one.Copy, 1); err != nil || digest == "" {
+		t.Fatal(digest, err)
+	}
+	editIs(t, c, "ron", bright)
+	if photos := list(Filter{}); photos[1].Edit == photos[0].Edit {
+		t.Errorf("not turned: %+v", photos)
+	}
+	listing, _, err := c.Listing("ron")
+	if err != nil || listing.Months[0].Count != 3 {
+		t.Fatalf("%+v %v", listing, err)
+	}
+	if err := c.MarkCopies(Copy, []CopyKey{one}, false); err != nil {
+		t.Fatal(err)
+	}
+	if photos := list(Filter{}); len(photos) != 2 {
+		t.Errorf("deleted, still %+v", photos)
+	}
+	a := tell(t, c, "B", 0)
+	var gone bool
+	for _, m := range a.Marks {
+		gone = gone || m.Copy == one.Copy && m.State == Copy && string(m.Value) == "false"
+	}
+	if gone {
+		t.Errorf("a phone that asks no copies hears one: %+v", a.Marks)
+	}
+	s, _ := c.Shelf("ron")
+	b, err := c.Marks("ron", MarkQuestion{Shelf: s.ID, States: all}, time.Now())
+	for _, m := range b.Marks {
+		gone = gone || m.Copy == one.Copy && m.State == Copy && string(m.Value) == "false"
+	}
+	if err != nil || !gone {
+		t.Errorf("the tombstone not heard: %+v %v", b.Marks, err)
+	}
+}
+
+// A copy of a photo turned and not edited keeps the turn in its own edit;
+// one of a video is not turned.
+func TestACopyOfATurnedPhoto(t *testing.T) {
+	c, _ := marking(t, 1)
+	k := Key{hashed(0), "ron"}
+	if turn, _, err := c.Turn(k, "", 1); turn != 1 || err != nil {
+		t.Fatal(turn, err)
+	}
+	made, err := c.MakeCopies([]CopyKey{{Key: k}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	photos, err := c.Page(Filter{Copies: true})
+	if err != nil || len(photos) != 2 || photos[0].Turn != 1 || photos[1].Turn != 0 || photos[1].Edit == "" {
+		t.Fatalf("%+v %v", photos, err)
+	}
+	edits, err := c.CopyEdits(k.Hash)
+	if want, _ := turned("null", 1, 0); err != nil || edits[made[0]] != want {
+		t.Errorf("%v %v", edits, err)
+	}
+}

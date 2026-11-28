@@ -91,8 +91,10 @@ export const login = (account?: string) =>
 export interface PhotoKey {
 	hash: string;
 	profile: string;
+	/** A copy of the photo: a second edit of its file, with its own heart (docs/edit.md, "Copies"). */
+	copy?: string;
 }
-const keyOf = ({ hash, profile }: PhotoKey): PhotoKey => ({ hash, profile });
+const keyOf = ({ hash, profile, copy }: PhotoKey): PhotoKey => ({ hash, profile, copy });
 // Each profile's end of an address, put together once: a tile's is asked at
 // every row that scrolls in.
 const ends = new Map<string, string>();
@@ -153,7 +155,7 @@ export interface GridPhoto extends PhotoKey, Shown {
 export const asPhotos = ({ profiles, photos }: { profiles: string[]; photos: GridPhoto[] }) => {
 	const named = (p: GridPhoto) => {
 		p.profile = profiles[p.of ?? 0];
-		p.id = `${p.profile}/${p.hash}`;
+		p.id = `${p.profile}/${p.hash}` + (p.copy ? `/${p.copy}` : '');
 	};
 	for (const p of photos) {
 		named(p);
@@ -298,13 +300,18 @@ export const folderOf = (o: { account?: string; profile?: string; year?: string;
 	);
 
 export const getLatest = () => call<Parameters<typeof asPhotos>[0]>('GET', '/api/latest').then(asPhotos);
-export const giveDates = (photos: PhotoKey[], when: string) => call<{ moved: number }>('POST', '/api/dates', { photos: photos.map(keyOf), when });
-/** A quarter turn anticlockwise, or with right clockwise. */
+/** Dates given to the files of photos: a copy has its file's, which moves once. */
+export const giveDates = (photos: PhotoKey[], when: string) =>
+	call<{ moved: number }>('POST', '/api/dates', { photos: [...new Map(photos.map(({ hash, profile }) => [`${profile}/${hash}`, { hash, profile }])).values()], when });
 /** What Convert negative is offered on: a film negative printed here, or one printed already, to show as it came. */
 export const isNegative = (p: { film?: boolean; positive?: string }) => !!p.film || !!p.positive;
 /** Film negatives shown printed, with the bounds of them all, or as they came. */
 export const convertNegatives = (photos: PhotoKey[], on: boolean) => call<unknown>('POST', '/api/negative', { photos: photos.map(keyOf), on });
-export const turn = (p: PhotoKey, right: boolean) => call<Shown>('POST', `/api/turn/${of(p)}${right ? '?right' : ''}`);
+/** A quarter turn anticlockwise, or with right clockwise. */
+export const turn = (p: PhotoKey, right: boolean) =>
+	call<Shown>('POST', `/api/turn/${of(p)}` + (p.copy ? `&copy=${p.copy}` : '') + (right ? '&right' : ''));
+/** A copy of each photo, as it is shown: the copies made. */
+export const makeCopies = (photos: PhotoKey[]) => call<{ copies: PhotoKey[] }>('POST', '/api/copy', { photos: photos.map(keyOf) });
 /** A square picture turned as the person turned the photo. */
 export const turned = (p: { turn?: number }) => (p.turn ? `rotate(${-90 * p.turn}deg)` : undefined);
 export interface PhotoAbout {

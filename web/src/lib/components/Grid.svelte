@@ -278,6 +278,10 @@
 									{#if p.copies}<span class="owners">{#each p.copies as c (c.id)}<span class="avatar" style:background={colourOf(c.of ?? 0)} title={c.profile}>{letterOf(c.profile)}</span>{/each}</span>{/if}
 								</span>
 							{/if}
+							<!-- A copy, and an edited photo: icon only, top right (canvas CP1). -->
+							{#if p.copy || p.edit || p.newer}
+								<span class="marks" in:swap>{#if p.copy}<Icon name="copy" size={14} />{/if}{#if p.edit || p.newer}<Icon name="sliders" size={14} />{/if}</span>
+							{/if}
 							{#if p.missing}<span class="gone" title={text.notOnDisk}><Icon name="file-earmark-x" size={14} /></span>{/if}
 							<!-- Only where it can be seen: a tile is as little as it can be. -->
 							{#if onselect && (selecting || over === p.id)}
@@ -374,6 +378,15 @@
 	}
 	.owners {
 		display: flex;
+	}
+	.marks {
+		position: absolute;
+		top: var(--space-6);
+		right: var(--space-6);
+		display: flex;
+		gap: var(--space-4);
+		color: var(--on-photo);
+		filter: drop-shadow(0 1px var(--space-2) var(--scrim));
 	}
 	.owners .avatar {
 		width: var(--space-20);

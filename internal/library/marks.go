@@ -390,17 +390,20 @@ func (c *Catalog) giveEdits(photos []Photo) error {
 		return nil
 	}
 	for i := range photos {
-		p := &photos[i]
-		d := names[p.Key()]
-		if IsVideo(p.Name) {
-			continue
-		}
-		if d.name != "" {
-			p.Edit, p.Turn = d.name, 0
-		}
-		p.Newer = d.newer
+		photos[i].show(names[photos[i].Key()])
 	}
 	return nil
+}
+
+// show gives p the edit d it is shown with: a video has none.
+func (p *Photo) show(d drawn) {
+	if IsVideo(p.Name) {
+		return
+	}
+	if d.name != "" {
+		p.Edit, p.Turn = d.name, 0
+	}
+	p.Newer = d.newer
 }
 
 // MarkQuestion is what a phone says and asks: its own marks, then what

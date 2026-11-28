@@ -344,28 +344,14 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 	})
 }
 
-// copiesOf are the copies of profile's photos there are, by hash: those with
-// a mark and no tombstone.
+// copiesOf are the copies of profile's photos there are, by hash.
 func (c *Catalog) copiesOf(profile string) (map[string][]string, error) {
-	kept, err := hasTable(c.db, "extra_marks")
-	if err != nil || !kept {
-		return nil, err
-	}
-	rows, err := c.db.Query(`SELECT hash, copy FROM extra_marks WHERE profile = ? AND copy <> '' GROUP BY hash, copy
-		HAVING NOT max(state = '`+string(Copy)+`' AND value = 'false') ORDER BY hash, copy`, profile)
-	if err != nil {
-		return nil, fmt.Errorf("reading the catalog: %w", err)
-	}
-	defer rows.Close()
+	all, err := c.liveCopies(` AND profile = ?`, profile)
 	copies := map[string][]string{}
-	for rows.Next() {
-		var hash, copy string
-		if err := rows.Scan(&hash, &copy); err != nil {
-			return nil, err
-		}
-		copies[hash] = append(copies[hash], copy)
+	for _, k := range all {
+		copies[k.Hash] = append(copies[k.Hash], k.Copy)
 	}
-	return copies, rows.Err()
+	return copies, err
 }
 
 func (p listed) at() time.Time { return time.Unix(p.taken, 0).UTC() }

@@ -142,18 +142,52 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		reply(w, map[string]int{"taken": n}, err)
 	})
 	// Photos picked in the library archived or put in the Trash, or back.
+	// A copy has its own heart, and is deleted alone, for good; it is
+	// archived with its file.
 	mux.HandleFunc("POST /api/mark", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			State  library.State `json:"state"`
-			On     bool          `json:"on"`
-			Photos []library.Key `json:"photos"`
+			State  library.State     `json:"state"`
+			On     bool              `json:"on"`
+			Photos []library.CopyKey `json:"photos"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Photos) == 0 || !slices.Contains([]library.State{library.Archived, library.Trashed, library.Favorite}, body.State) {
 			http.Error(w, "photos and archived, trashed or favorite are needed", http.StatusBadRequest)
 			return
 		}
-		done, err := engine.Mark(body.State, body.Photos, body.On)
-		reply(w, map[string]int{"marked": len(done)}, err)
+		var photos []library.Key
+		var copies []library.CopyKey
+		for _, p := range body.Photos {
+			if p.Copy == "" || body.State == library.Archived {
+				photos = append(photos, p.Key)
+			} else if body.State == library.Favorite || body.On {
+				copies = append(copies, p)
+			}
+		}
+		var err error
+		if len(copies) > 0 {
+			state := body.State
+			if state == library.Trashed {
+				state = library.Copy
+			}
+			err = engine.MarkCopies(state, copies, body.State == library.Favorite && body.On)
+		}
+		done := []library.Key{}
+		if len(photos) > 0 && err == nil {
+			done, err = engine.Mark(body.State, photos, body.On)
+		}
+		reply(w, map[string]int{"marked": len(done) + len(copies)}, err)
+	})
+	// A copy of each photo or copy picked, as it is shown: the copies made.
+	mux.HandleFunc("POST /api/copy", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Photos []library.CopyKey `json:"photos"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Photos) == 0 {
+			http.Error(w, "photos are needed", http.StatusBadRequest)
+			return
+		}
+		made, err := engine.MakeCopies(body.Photos)
+		reply(w, map[string][]library.CopyKey{"copies": made}, err)
 	})
 	// RAWs of film negatives shown printed, or as they came: printing is
 	// in the background, and said as developing.
@@ -243,7 +277,7 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		reply(w, nil, engine.Unpair(r.PathValue("id"), "computer"))
 	})
 	mux.HandleFunc("POST /api/turn/{hash}", func(w http.ResponseWriter, r *http.Request) {
-		turned, err := engine.Turn(photoOf(r), r.URL.Query().Has("right"))
+		turned, err := engine.Turn(photoOf(r), r.URL.Query().Get("copy"), r.URL.Query().Has("right"))
 		reply(w, turned, err)
 	})
 	mux.HandleFunc("GET /api/latest", func(w http.ResponseWriter, r *http.Request) {

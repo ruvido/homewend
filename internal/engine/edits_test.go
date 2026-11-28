@@ -116,7 +116,7 @@ func TestAnEditIsShown(t *testing.T) {
 		return files
 	}
 
-	if _, err := Turn(k, false); err != nil {
+	if _, err := Turn(k, "", false); err != nil {
 		t.Fatal(err)
 	}
 	const (
@@ -146,7 +146,7 @@ func TestAnEditIsShown(t *testing.T) {
 
 	// Turned left, it is another edit: the last one's pictures go.
 	was := p.Edit
-	now, err := Turn(k, false)
+	now, err := Turn(k, "", false)
 	if err != nil || now.Turn != 0 || now.Edit == "" || now.Edit == was || tile(k).Edit != now.Edit {
 		t.Fatalf("%+v %v", now, err)
 	}
@@ -170,7 +170,7 @@ func TestAnEditIsShown(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 	thumbnail("a newer one's", k, "00", false, 256, 170, red)
-	if got, err := Turn(k, false); err != nil || got != (Turned{Turn: 1}) {
+	if got, err := Turn(k, "", false); err != nil || got != (Turned{Turn: 1}) {
 		t.Errorf("%+v %v", got, err)
 	}
 	say(ron, "null")
@@ -244,5 +244,80 @@ func TestASmallFrameIsDrawnFromEnough(t *testing.T) {
 	}
 	if w, h := thumb.Dimensions(large); w != 500 || h != 400 {
 		t.Errorf("%d x %d", w, h)
+	}
+}
+
+// A copy is a tile of its own, with its own edit drawn: asking for one
+// picture keeps the other's, and deleted it leaves the list.
+func TestACopyIsShown(t *testing.T) {
+	config(t)
+	for _, cache := range []string{"XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(cache, t.TempDir())
+	}
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 400, 200))); err != nil {
+		t.Fatal(err)
+	}
+	ron := Phone{ID: "p1", Name: "Pixel", Profile: "ron"}
+	_, hash := send(t, ron, "A.PNG", b.String())
+	k := library.Key{Hash: hash, Profile: "ron"}
+	ctx := context.Background()
+	if _, err := Turn(k, "", false); err != nil {
+		t.Fatal(err)
+	}
+	made, err := MakeCopies([]library.CopyKey{{Key: k}})
+	if err != nil || len(made) != 1 {
+		t.Fatalf("%+v %v", made, err)
+	}
+	tiles := func() []GridPhoto {
+		t.Helper()
+		list, err := Photos(Settings{}, "", "", "", false, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list.Photos
+	}
+	// The copy keeps the photo's turn in its edit; turned again, it is its own.
+	if _, err := Turn(k, made[0].Copy, false); err != nil {
+		t.Fatal(err)
+	}
+	all := tiles()
+	if len(all) != 2 || all[0].Turn != 1 || all[1].Copy != made[0].Copy || all[1].Edit == "" || all[1].Turn != 0 {
+		t.Fatalf("%+v", all)
+	}
+	size := func(file string, err error) image.Point {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		c, _, err := image.DecodeConfig(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return image.Pt(c.Width, c.Height)
+	}
+	file, kept, err := Thumbnail(ctx, k, all[1].Edit, "")
+	if got := size(file, err); !kept || got != image.Pt(256, 128) {
+		t.Errorf("the copy's %v, kept %v", got, kept)
+	}
+	if _, kept, _ := Thumbnail(ctx, k, "", ""); !kept {
+		t.Error("the photo's not kept")
+	}
+	if _, kept, _ := Thumbnail(ctx, k, all[1].Edit, ""); !kept {
+		t.Error("the copy's picture forgotten")
+	}
+	if err := MarkCopies(library.Copy, made, false); err != nil {
+		t.Fatal(err)
+	}
+	if all := tiles(); len(all) != 1 {
+		t.Errorf("deleted, still %+v", all)
 	}
 }

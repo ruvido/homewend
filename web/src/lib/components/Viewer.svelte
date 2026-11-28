@@ -26,7 +26,8 @@
 		onturned,
 		onfavorite,
 		ontakenout,
-		ondated
+		ondated,
+		oncopy
 	}: {
 		photos: GridPhoto[];
 		index: number | null;
@@ -45,6 +46,8 @@
 		onfavorite?: (p: GridPhoto, on: boolean) => void;
 		ontakenout?: () => void;
 		ondated?: (id: string) => void;
+		/** Make a copy: a second edit of the same file. */
+		oncopy?: (p: GridPhoto) => void;
 	} = $props();
 	let takingOut = $state(false);
 	// The photo just given a heart: its bounce, not at every favorite passed.
@@ -215,7 +218,8 @@
 	// "Taken 14 July 2019, 18:32", as the design writes it, or
 	// "26 August 2026, 15:21 · estimated"; then whether it is edited.
 	const dated = $derived(!p?.taken ? date : p.guessed ? text.estimated(date) : text.taken(date));
-	const edited = $derived(p?.newer ? text.editedNewer(dated) : p?.edit ? text.edited(dated) : dated);
+	const copied = $derived(p?.copy ? text.aCopy(dated) : dated);
+	const edited = $derived(p?.newer ? text.editedNewer(copied) : p?.edit ? text.edited(copied) : copied);
 	const taken = $derived(developing ? text.inDevelopment(edited) : edited);
 
 	// "IMG_4471.HEIC · Greece 2019 · James Dean": the file, its albums, whose.
@@ -316,6 +320,9 @@
 						<button class="pill" disabled={developing} onclick={(e) => (e.currentTarget.blur(), convertNegatives([p], !p.positive).catch(() => {}))}><Icon name="circle-half" size={14} />{p.positive ? text.showAsNegative : text.convertNegative}</button>
 					{/if}
 					<button class="pill" onclick={(e) => (e.currentTarget.blur(), (dating = true))}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</button>
+					{#if !video && oncopy}
+						<button class="pill" onclick={(e) => (e.currentTarget.blur(), oncopy(p))}><Icon name="copy" size={14} />{text.makeCopy}</button>
+					{/if}
 				{/if}
 				{#each actsOf([p]) as a (a.label)}
 					<button class="pill" onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>

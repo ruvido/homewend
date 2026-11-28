@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,6 +48,9 @@ type GridPhoto struct {
 	Edit string `json:"edit,omitempty"`
 	// Newer: its edit was made by a newer Homewend, and it is shown without it.
 	Newer bool `json:"newer,omitempty"`
+	// Copy: a copy of the photo, a second edit of its file (docs/edit.md,
+	// "Copies"); none, the photo itself.
+	Copy string `json:"copy,omitempty"`
 	// Positive: the name of the print of a film negative its pictures are
 	// asked with; none for one shown as it came.
 	Positive string `json:"positive,omitempty"`
@@ -106,7 +110,8 @@ func listOf(photos []GridPhoto, profiles []string) PhotoList {
 	for i := range photos {
 		p := &photos[i]
 		p.Of = place[p.Profile]
-		if p.Profile == most {
+		// A copy is its library's alone.
+		if p.Profile == most || p.Copy != "" {
 			continue
 		}
 		if j, twice := first[p.Hash]; twice {
@@ -117,7 +122,7 @@ func listOf(photos []GridPhoto, profiles []string) PhotoList {
 	}
 	if len(first) > 0 {
 		for i := range photos {
-			if p := &photos[i]; p.Profile == most {
+			if p := &photos[i]; p.Profile == most && p.Copy == "" {
 				if j, twice := first[p.Hash]; twice {
 					joined[j] = append(joined[j], i)
 				}
@@ -269,7 +274,7 @@ func Photos(s Settings, year, album, albumOf string, noDate bool, view string, l
 	for _, g := range gone {
 		isGone[g.Key] = true
 	}
-	f := library.Filter{Year: year, Album: album, AlbumOf: albumOf, NoDate: noDate, Limit: limit, Hidden: s.Hidden}
+	f := library.Filter{Year: year, Album: album, AlbumOf: albumOf, NoDate: noDate, Limit: limit, Hidden: s.Hidden, Copies: true}
 	// An archived photo is still in its album, still a favorite and still missing.
 	f.Grid = album == "" && view == ""
 	f.Archived = view == ViewArchive
@@ -286,7 +291,7 @@ func Photos(s Settings, year, album, albumOf string, noDate bool, view string, l
 	out := make([]GridPhoto, len(page))
 	prints := printsHere()
 	for i, p := range page {
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite}
+		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite}
 		if p.Origin != library.OriginCamera && p.Origin != library.OriginOther {
 			out[i].Origin = p.Origin
 		}
@@ -510,6 +515,36 @@ func markIn(c *library.Catalog, state library.State, photos []library.Key, on bo
 	return done, err
 }
 
+// MakeCopies makes a copy of each photo or copy of, as it is shown, and says
+// the copies made.
+func MakeCopies(of []library.CopyKey) ([]library.CopyKey, error) {
+	_, c, err := openHere(library.OpenCatalog)
+	if err != nil || c == nil {
+		return nil, err
+	}
+	defer c.Close()
+	made, err := c.MakeCopies(of)
+	lookNow()
+	return made, err
+}
+
+// MarkCopies gives copies a heart or takes it, or deletes them (library.Copy).
+func MarkCopies(state library.State, copies []library.CopyKey, on bool) error {
+	_, c, err := openHere(library.OpenCatalog)
+	if err != nil || c == nil {
+		return err
+	}
+	defer c.Close()
+	set := func() error { return c.MarkCopies(state, copies, on) }
+	if state == library.Favorite {
+		err = heartsSet(c, set)
+	} else {
+		err = set()
+	}
+	lookNow()
+	return err
+}
+
 // Turned is how a photo is shown: its quarter turns, or its edit.
 type Turned struct {
 	Turn int    `json:"turn"`
@@ -518,7 +553,7 @@ type Turned struct {
 
 // Turn gives a photo of the library a quarter turn, anticlockwise or with
 // right clockwise, kept in the catalog, and says how it is shown now.
-func Turn(k library.Key, right bool) (Turned, error) {
+func Turn(k library.Key, copy string, right bool) (Turned, error) {
 	c, _, err := openLibrary()
 	if err != nil {
 		return Turned{}, err
@@ -531,7 +566,7 @@ func Turn(k library.Key, right bool) (Turned, error) {
 	if right {
 		quarters = 3
 	}
-	turn, digest, err := c.Turn(k, quarters)
+	turn, digest, err := c.Turn(k, copy, quarters)
 	lookNow()
 	return Turned{turn, digest}, err
 }
@@ -601,7 +636,7 @@ func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive st
 			return file, true, nil
 		}
 	}
-	its, all, err := editsOf(k)
+	its, all, err := editsOf(k, asked)
 	if err != nil {
 		return "", false, err
 	}
@@ -631,9 +666,10 @@ type drawing struct {
 	negative string
 }
 
-// editsOf is the edit k is shown with, on the print it is shown as if a
-// negative, and the names of those its content is in any library.
-func editsOf(k library.Key) (its drawing, all []string, err error) {
+// editsOf is the edit named asked, if the content of k has it in a library
+// or a copy, else the one k is shown with, on the print it is shown as if a
+// negative; and the names of those its content is in any library or copy.
+func editsOf(k library.Key, asked string) (its drawing, all []string, err error) {
 	c, _, err := openLibrary()
 	if err != nil {
 		return its, nil, err
@@ -649,6 +685,9 @@ func editsOf(k library.Key) (its drawing, all []string, err error) {
 	if err != nil {
 		return its, nil, err
 	}
+	if len(copies) > 0 && library.IsVideo(copies[0].Name) {
+		return its, nil, nil
+	}
 	keys := make([]library.Key, len(copies))
 	for i, p := range copies {
 		keys[i] = p.Key()
@@ -657,18 +696,22 @@ func editsOf(k library.Key) (its drawing, all []string, err error) {
 	if err != nil {
 		return its, nil, err
 	}
-	for _, p := range copies {
-		value := edits[p.Key()]
-		name := library.EditDigest(value)
-		if name == "" || library.IsVideo(p.Name) {
-			continue
-		}
-		all = append(all, name)
-		if p.Key() == k {
-			its.name = name
-			if its.edit, err = edit.Parse([]byte(value)); err != nil {
-				return its, nil, err
+	made, err := c.CopyEdits(k.Hash)
+	if err != nil {
+		return its, nil, err
+	}
+	shown := edits[k]
+	for _, value := range slices.Concat(slices.Collect(maps.Values(edits)), slices.Collect(maps.Values(made))) {
+		if name := library.EditDigest(value); name != "" {
+			all = append(all, name)
+			if name == asked {
+				shown = value
 			}
+		}
+	}
+	if its.name = library.EditDigest(shown); its.name != "" {
+		if its.edit, err = edit.Parse([]byte(shown)); err != nil {
+			return its, nil, err
 		}
 	}
 	return its, all, nil

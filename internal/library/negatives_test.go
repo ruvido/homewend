@@ -136,7 +136,7 @@ func TestUnprintKeepsThePersonsCrop(t *testing.T) {
 	c, _ := marking(t, 2)
 	frame := [4]float64{0.1, 0.1, 0.9, 0.9}
 	k := Key{hashed(0), "ron"}
-	if _, _, err := c.Turn(k, 1); err != nil {
+	if _, _, err := c.Turn(k, "", 1); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

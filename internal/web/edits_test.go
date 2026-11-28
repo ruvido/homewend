@@ -68,3 +68,67 @@ func TestTheWindowIsGivenTheEdit(t *testing.T) {
 		t.Error("the phone's list moved")
 	}
 }
+
+// A copy made in the window is listed to the phone; its heart is its own,
+// Delete is its tombstone alone, Archive is its file's; it turns by its edit.
+func TestTheWindowMakesACopy(t *testing.T) {
+	lib, url := phonesLibrary(t)
+	hash := shelve(t, lib, "ron/2026/11/IMG_1.JPG", jpegOf(300, 200), november)
+	ron := pairWith(t, url, "ron")
+	tag, _ := ron.list()
+	page := httptest.NewServer(apiRoutes(nil, nil, nil, nil))
+	defer page.Close()
+	send := func(method, path, body string) []byte {
+		t.Helper()
+		r, err := http.NewRequest(method, page.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var b bytes.Buffer
+		b.ReadFrom(res.Body)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, b.String())
+		}
+		return b.Bytes()
+	}
+	post := func(path, body string) []byte { t.Helper(); return send("POST", path, body) }
+	tiles := func() []engine.GridPhoto {
+		t.Helper()
+		var list engine.PhotoList
+		if err := json.Unmarshal(send("GET", "/api/photos", ""), &list); err != nil {
+			t.Fatal(err)
+		}
+		return list.Photos
+	}
+	var made struct{ Copies []struct{ Copy string } }
+	if err := json.Unmarshal(post("/api/copy", fmt.Sprintf(`{"photos":[{"hash":%q,"profile":"ron"}]}`, hash)), &made); err != nil || len(made.Copies) != 1 {
+		t.Fatalf("%+v %v", made, err)
+	}
+	one := fmt.Sprintf(`{"hash":%q,"profile":"ron","copy":%q}`, hash, made.Copies[0].Copy)
+	if now, _ := ron.list(); now == tag {
+		t.Error("the phone's list did not move")
+	}
+	post("/api/mark", `{"state":"favorite","on":true,"photos":[`+one+`]}`)
+	var turned engine.Turned
+	if err := json.Unmarshal(post("/api/turn/"+hash+"?profile=ron&copy="+made.Copies[0].Copy+"&right", ""), &turned); err != nil || turned.Edit == "" {
+		t.Fatalf("%+v %v", turned, err)
+	}
+	all := tiles()
+	if len(all) != 2 || all[0].Favorite || all[0].Edit != "" || !all[1].Favorite || all[1].Edit != turned.Edit {
+		t.Fatalf("%+v", all)
+	}
+	post("/api/mark", `{"state":"archived","on":true,"photos":[`+one+`]}`)
+	if all := tiles(); len(all) != 0 {
+		t.Errorf("archived with its file, still %+v", all)
+	}
+	post("/api/mark", `{"state":"archived","on":false,"photos":[`+one+`]}`)
+	post("/api/mark", `{"state":"trashed","on":true,"photos":[`+one+`]}`)
+	if all := tiles(); len(all) != 1 || all[0].Copy != "" {
+		t.Errorf("deleted, %+v", all)
+	}
+}

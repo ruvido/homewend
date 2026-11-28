@@ -52,6 +52,7 @@ import phone from 'bootstrap-icons/icons/phone.svg?raw';
 import plug from 'bootstrap-icons/icons/plug.svg?raw';
 import playFill from 'bootstrap-icons/icons/play-fill.svg?raw';
 import plusLg from 'bootstrap-icons/icons/plus-lg.svg?raw';
+import sliders from 'bootstrap-icons/icons/sliders.svg?raw';
 import sdCard from 'bootstrap-icons/icons/sd-card.svg?raw';
 import stopwatch from 'bootstrap-icons/icons/stopwatch.svg?raw';
 import sun from 'bootstrap-icons/icons/sun.svg?raw';
@@ -93,6 +94,7 @@ const raw = {
 	'cloud-arrow-down': cloudArrowDown,
 	'code-slash': codeSlash,
 	'copy': copy,
+	'sliders': sliders,
 	'display': display,
 	'download': download,
 	'eject': eject,

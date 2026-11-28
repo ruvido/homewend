@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
-	import { convertNegatives, copiesOf, getPhotos, holds, isNegative, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
+	import { convertNegatives, copiesOf, getPhotos, holds, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { placeOf, urlOf } from '#lib/places.js';
@@ -138,6 +138,20 @@
 		} catch {
 			markFailed = text.markFailed;
 		}
+	}
+	// Make a copy (canvas CP2-CP4): a second edit of each file, beside it; the
+	// viewer goes to the copy just made.
+	const copyable = $derived(pickedCopies.filter((p) => !p.video));
+	async function copy(of: GridPhoto[], open: boolean) {
+		markFailed = '';
+		try {
+			const { copies } = await makeCopies(of);
+			if (open && copies[0]) reopen = `${copies[0].profile}/${copies[0].hash}/${copies[0].copy}`;
+		} catch {
+			markFailed = text.markFailed;
+			return;
+		}
+		reload++;
 	}
 	const turned = (turns: Map<string, Shown>) => (list = patched(list, (p) => (turns.has(p.id) ? { ...p, edit: undefined, ...turns.get(p.id) } : p)));
 	// A heart shows at once, and is taken back if it could not be kept. One
@@ -367,6 +381,9 @@
 				<SecondaryButton small onclick={() => turnPicked(false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
 				<SecondaryButton small onclick={() => turnPicked(true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
 				<SecondaryButton small onclick={() => (dating = true)}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</SecondaryButton>
+				{#if copyable.length > 0}
+					<SecondaryButton small onclick={() => copy(copyable, false)}><Icon name="copy" size={14} />{text.makeCopy}</SecondaryButton>
+				{/if}
 				{#if negatives}
 					<SecondaryButton small disabled={converting} onclick={convertPicked}><Icon name="circle-half" size={14} />{printedAll ? text.showAsNegative : text.convertNegative}</SecondaryButton>
 				{/if}
@@ -407,16 +424,19 @@
 	</Grid>
 	</div>
 	</div>
-	<Viewer {photos} bind:index={open} {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={favorite} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} />
+	<Viewer {photos} bind:index={open} {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={favorite} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,
 		     counted as the grid shows them: each shown person's copy goes. -->
-		<Dialog title={text.trashAsk(photosIn(asking.photos))}>
-			<p>{text.trashAskLead}</p>
+		<!-- A copy is deleted alone, for good (CP5); with photos, they go to the Trash. -->
+		{@const files = asking.photos.filter((p) => !p.copy)}
+		{@const copies = asking.photos.length - files.length}
+		<Dialog title={files.length ? text.trashAsk(photosIn(files)) : text.deleteCopiesAsk(copies)}>
+			<p>{files.length ? text.trashAskLead + (copies ? ' ' + text.copiesGoLead : '') : text.deleteCopiesLead(copies)}</p>
 			{#if markFailed}<p class="failed">{markFailed}</p>{/if}
 			{#snippet actions()}
 				<SecondaryButton onclick={() => (asking = null)}>{text.cancel}</SecondaryButton>
-				<PrimaryButton danger onclick={() => asking && act(asking.act, asking.photos)}>{text.moveToTrash}</PrimaryButton>
+				<PrimaryButton danger onclick={() => asking && act(asking.act, asking.photos)}>{files.length ? text.moveToTrash : text.deleteIt}</PrimaryButton>
 			{/snippet}
 		</Dialog>
 	{/if}
