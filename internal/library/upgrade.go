@@ -4,6 +4,7 @@
 package library
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -140,10 +141,13 @@ func upgrade(db *sql.DB, path string) error {
 	}
 	upgrading.Lock()
 	defer upgrading.Unlock()
-	db.SetMaxOpenConns(1)
-	defer db.SetMaxOpenConns(0)
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 	for try := 1; ; try++ {
-		again, err := upgradeOnce(db, path, try >= upgradeTries)
+		again, err := upgradeOnce(conn, path, try >= upgradeTries)
 		if err != nil && version >= librariesSince && unwritable(err) {
 			return nil // where nothing can be written, it is shown without what it lacks
 		}
@@ -162,11 +166,11 @@ const upgradeTries = 3
 // upgradeOnce is upgrade, or again when the catalog changed between its copy
 // and the lock: a copy cannot be made inside a transaction. With anyway, the
 // copy is taken even so.
-func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
+func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error) {
 	// What other connections committed moves it; what this one does not.
 	const changed = `PRAGMA data_version`
 	var before, now, version int
-	if err := db.QueryRow(changed).Scan(&before); err != nil {
+	if err := db.QueryRowContext(context.Background(), changed).Scan(&before); err != nil {
 		return false, err
 	}
 	part, err := copyBefore(db, path)
@@ -179,7 +183,7 @@ func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
 	if part != "" {
 		defer os.Remove(part) // left only when it was not needed
 	}
-	tx, err := db.Begin()
+	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return false, err
 	}
@@ -264,9 +268,9 @@ func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
 // hasTable is whether the catalog has the table: photos, one from before
 // libraries.
 func hasTable(db interface {
-	QueryRow(query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }, name string) (has bool, err error) {
-	err = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)`, name).Scan(&has)
+	err = db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)`, name).Scan(&has)
 	return has, err
 }
 
@@ -314,10 +318,10 @@ var errTakenAway = errors.New("the copy was taken away")
 
 // copyBefore copies an older catalog, when it holds photos, into a file of its
 // own beside it: "" when none is needed.
-func copyBefore(db *sql.DB, path string) (string, error) {
+func copyBefore(db *sql.Conn, path string) (string, error) {
 	some, err := hasTable(db, "photos")
 	if err == nil && some {
-		err = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM photos)`).Scan(&some)
+		err = db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM photos)`).Scan(&some)
 	}
 	if err != nil || !some {
 		return "", err
@@ -330,7 +334,7 @@ func copyBefore(db *sql.DB, path string) (string, error) {
 	f.Close()
 	// VACUUM INTO writes into an empty file, and reads one snapshot of the
 	// catalog: a copy as it was at one moment.
-	if _, err := db.Exec(`VACUUM INTO ?`, f.Name()); err != nil {
+	if _, err := db.ExecContext(context.Background(), `VACUUM INTO ?`, f.Name()); err != nil {
 		if !exists(f.Name()) {
 			return "", errTakenAway
 		}

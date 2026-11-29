@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -127,13 +128,26 @@ type Catalog struct {
 	held func() (*sql.Stmt, error)
 	// partners is partnersOf, prepared once.
 	partners func() (*sql.Stmt, error)
+	// Closed with the catalog: its connections outlive it (openPool).
+	prepared   []*sql.Stmt
+	preparedMu sync.Mutex
 }
 
 func newCatalog(db *sql.DB, path string) *Catalog {
-	c := &Catalog{db: db, path: path, held: sync.OnceValues(func() (*sql.Stmt, error) {
-		return db.Prepare(`SELECT profile, path, ` + inTheTrash + `, archived, ` + deletedForGood + ` FROM library_photos WHERE hash = ?`)
-	})}
-	c.partners = sync.OnceValues(func() (*sql.Stmt, error) { return db.Prepare(partnersOf) })
+	c := &Catalog{db: db, path: path}
+	prepare := func(query string) func() (*sql.Stmt, error) {
+		return sync.OnceValues(func() (*sql.Stmt, error) {
+			st, err := db.Prepare(query)
+			if err == nil {
+				c.preparedMu.Lock()
+				c.prepared = append(c.prepared, st)
+				c.preparedMu.Unlock()
+			}
+			return st, err
+		})
+	}
+	c.held = prepare(`SELECT profile, path, ` + inTheTrash + `, archived, ` + deletedForGood + ` FROM library_photos WHERE hash = ?`)
+	c.partners = prepare(partnersOf)
 	// Not kept where an older catalog could not be brought up to date.
 	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&c.lives)
 	return c
@@ -278,7 +292,7 @@ func sqliteCode(err error) int {
 // SQLite is asked which mode it is in, never the file: on Linux closing a
 // file drops every lock the process holds on it, an import's among them.
 func openCatalog(path, options string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", catalogDSN(path, options))
+	db, err := openPool(path, options)
 	if err != nil {
 		return nil, err
 	}
@@ -287,9 +301,61 @@ func openCatalog(path, options string) (*sql.DB, error) {
 	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err == nil && mode != "wal" {
 		return db, nil
 	}
-	db.Close()
+	closePool(path)
 	_ = leaveWAL(path) // not left, using the catalog says whether it can be used
-	return sql.Open("sqlite", catalogDSN(path, options))
+	return openPool(path, options)
+}
+
+// opened is every catalog this process has open, by path: a pool of
+// connections for each way it is opened, and how many openings use them.
+// SQLite lets go of a process's locks on a file when one of its connections
+// to it is closed, a lock another connection takes meanwhile among them
+// (os_unix.c, unixClose): that one goes on writing unlocked, and another
+// process, a command in a terminal, takes its write for one cut short and
+// undoes it, half of it already in the catalog. So no connection to a
+// catalog is closed while it is open here: the last opening closes them all.
+var opened = struct {
+	sync.Mutex
+	users map[string]int
+	pools map[string]map[string]*sql.DB
+}{users: map[string]int{}, pools: map[string]map[string]*sql.DB{}}
+
+// openPool is the pool that opens the catalog at path with options, for one
+// opening more; closePool is that opening done with it.
+func openPool(path, options string) (*sql.DB, error) {
+	opened.Lock()
+	defer opened.Unlock()
+	dsn := catalogDSN(path, options)
+	db := opened.pools[path][dsn]
+	if db == nil {
+		var err error
+		if db, err = sql.Open("sqlite", dsn); err != nil {
+			return nil, err
+		}
+		// A connection the pool has no room to keep idle, it closes.
+		db.SetMaxIdleConns(math.MaxInt)
+		if opened.pools[path] == nil {
+			opened.pools[path] = map[string]*sql.DB{}
+		}
+		opened.pools[path][dsn] = db
+	}
+	opened.users[path]++
+	return db, nil
+}
+
+func closePool(path string) error {
+	opened.Lock()
+	defer opened.Unlock()
+	if opened.users[path]--; opened.users[path] > 0 {
+		return nil
+	}
+	var err error
+	for _, db := range opened.pools[path] {
+		err = cmp.Or(err, db.Close())
+	}
+	delete(opened.users, path)
+	delete(opened.pools, path)
+	return err
 }
 
 // leaveWAL takes the catalog at path out of WAL mode, with what its -wal
@@ -317,7 +383,7 @@ func OpenCatalog(path string) (*Catalog, error) {
 		return nil, fmt.Errorf("opening the catalog: %w", err)
 	}
 	if err := patient(func() error { return upgrade(db, path) }); err != nil {
-		db.Close()
+		closePool(path)
 		return nil, fmt.Errorf("preparing the catalog: %w", err)
 	}
 	return newCatalog(db, path), nil
@@ -378,10 +444,11 @@ func OpenCatalogReadOnly(path string) (*Catalog, error) {
 	err = patient(func() error { return db.QueryRow(`PRAGMA user_version`).Scan(&version) }) // the first look at the file
 	var e *sqlite.Error
 	if fi, serr := os.Stat(path + "-wal"); errors.As(err, &e) && (e.Code()&0xff == sqlite3.SQLITE_CANTOPEN || e.Code() == sqlite3.SQLITE_READONLY_DIRECTORY) && (serr != nil || fi.Size() == 0) {
-		db.Close()
-		if db, err = sql.Open("sqlite", catalogDSN(path, "mode=ro&immutable=1")); err == nil {
-			err = db.QueryRow(`PRAGMA user_version`).Scan(&version)
+		closePool(path)
+		if db, err = openPool(path, "mode=ro&immutable=1"); err != nil {
+			return nil, fmt.Errorf("opening the catalog: %w", err)
 		}
+		err = db.QueryRow(`PRAGMA user_version`).Scan(&version)
 	}
 	if err == nil && version < editsSince {
 		c, err := OpenCatalog(path)
@@ -389,7 +456,7 @@ func OpenCatalogReadOnly(path string) (*Catalog, error) {
 			c.Close()
 		}
 		if version < librariesSince {
-			db.Close()
+			closePool(path)
 			if err != nil {
 				return nil, err
 			}
@@ -397,13 +464,21 @@ func OpenCatalogReadOnly(path string) (*Catalog, error) {
 		}
 	}
 	if err != nil {
-		db.Close()
+		closePool(path)
 		return nil, fmt.Errorf("opening the catalog: %w", err)
 	}
 	return newCatalog(db, path), nil
 }
 
-func (c *Catalog) Close() error { return c.db.Close() }
+func (c *Catalog) Close() error {
+	c.preparedMu.Lock()
+	for _, st := range c.prepared {
+		st.Close()
+	}
+	c.prepared = nil
+	c.preparedMu.Unlock()
+	return closePool(c.path)
+}
 
 // Put records a photo, replacing whatever was known about it before. Safe to
 // run again over a library that was already indexed: a second pass corrects,

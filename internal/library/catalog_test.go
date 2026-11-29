@@ -666,6 +666,37 @@ func TestTwoProcessesWriteTheSameCatalog(t *testing.T) {
 	}
 }
 
+// A catalog's connections stay open while another opening of this process
+// has it, and the last one done closes them: one closed sooner takes the
+// others' locks with it (opened).
+func TestTheLastOpeningClosesTheCatalog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	w, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenCatalogReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Page(Filter{}); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	if r.db.Stats().OpenConnections == 0 {
+		t.Error("closed while the catalog is still open here")
+	}
+	w.Close()
+	if n := r.db.Stats().OpenConnections + w.db.Stats().OpenConnections; n != 0 {
+		t.Errorf("%d connections left open", n)
+	}
+	opened.Lock()
+	defer opened.Unlock()
+	if opened.users[path] != 0 || opened.pools[path] != nil {
+		t.Errorf("%d openings, %d pools left", opened.users[path], len(opened.pools[path]))
+	}
+}
+
 func look(path string) error {
 	c, err := OpenCatalogReadOnly(path)
 	if err != nil {
