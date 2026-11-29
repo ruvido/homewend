@@ -19,6 +19,10 @@ function between(seconds: number): string {
 	return count(Math.round(seconds / 86400), 'day');
 }
 
+const mac = /Mac/.test(globalThis.navigator?.platform ?? '');
+/** The modifier as the system writes it: ⌘Z on a Mac, Ctrl+Z elsewhere. */
+const mod = mac ? '⌘' : 'Ctrl+';
+
 export const text = {
 	brand: 'Homewend',
 	menu: 'Show or hide the sidebar',
@@ -124,7 +128,7 @@ export const text = {
 	bringHome: 'Bring your photos home',
 
 	bringingTitle: 'Bringing your photos home.',
-	bringingLead: (/Mac/.test(globalThis.navigator?.platform ?? '') ? 'You can close this window, or quit Homewend: the download carries on by itself when you open it again. ' : 'You can close Homewend: the download carries on by itself when you open it again. ') + 'Homewend keeps the computer awake while it downloads; if it sleeps anyway, with the lid closed, it picks up at the same byte.',
+	bringingLead: (mac ? 'You can close this window, or quit Homewend: the download carries on by itself when you open it again. ' : 'You can close Homewend: the download carries on by itself when you open it again. ') + 'Homewend keeps the computer awake while it downloads; if it sleeps anyway, with the lid closed, it picks up at the same byte.',
 	preparingTitle: (y: number) => (y ? `Google is preparing\nyour photos of ${y}.` : 'Google is preparing\nall your photos.'),
 	preparingLead: "A few minutes for a year with few photos, about an hour for an entire library. The download starts by itself as soon as it's ready, and Google also sends you an email.",
 	pausedTitle: 'Paused.',
@@ -433,6 +437,23 @@ export const text = {
 	save: 'Save',
 	undo: 'Undo',
 	original: 'Original',
+	/** A tooltip that names its key, as desktop apps write it: "Undo (⌘Z)". */
+	withKey: (label: string, key: string) => `${label} (${key})`,
+	keys: {
+		esc: 'Esc',
+		left: '←',
+		right: '→',
+		enter: mac ? '↩' : 'Enter',
+		rotateLeft: `${mod}[`,
+		rotateRight: `${mod}]`,
+		favorite: '.',
+		info: `${mod}I`,
+		zoom: 'Z',
+		del: mac ? '⌫' : 'Del',
+		undo: `${mod}Z`,
+		save: `${mod}S`,
+		original: '\\'
+	},
 	adjust: 'Adjust',
 	crop: 'Crop',
 	presets: 'Presets',
@@ -544,7 +565,7 @@ export const text = {
 	changeDateEllipsis: 'Change date…',
 	changeDateOf: (n: number) => `Change the date of ${count(n, 'photo')}`,
 	changeDateFailed: 'The date could not be changed.',
-	openInFolder: /Mac/.test(globalThis.navigator?.platform ?? '')
+	openInFolder: mac
 		? 'Open in Finder'
 		: /Win/.test(globalThis.navigator?.platform ?? '')
 			? 'Show in Explorer'
@@ -591,8 +612,8 @@ export const text = {
 		week: '1 week ago'
 	},
 	// On the Mac the closed window leaves the app running; elsewhere closing it quits.
-	canClose: /Mac/.test(globalThis.navigator?.platform ?? '') ? 'You can close this window now.' : 'You can close Homewend now.',
-	canCloseDesc: /Mac/.test(globalThis.navigator?.platform ?? '')
+	canClose: mac ? 'You can close this window now.' : 'You can close Homewend now.',
+	canCloseDesc: mac
 		? 'Homewend carries on in the background, and tells you with a notification when your photos are home. To see this page again, click Homewend in the Dock.'
 		: 'Open it again whenever you like: the download carries on by itself, where it was, without asking Google twice.',
 	quitStops: 'You can also quit Homewend. Open it again whenever you like: the download carries on by itself, where it was.',

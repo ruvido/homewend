@@ -1,6 +1,7 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- B7: one photo, over the grid. ← and → move, Esc or Space closes; a click zooms in. -->
+<!-- B7: one photo, over the grid. ← and → move, Esc or Space closes; a click or Z zooms in.
+     Each action has the key desktop photo apps give it, named in its tooltip. -->
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -165,6 +166,11 @@
 		if (zoomSrc !== asked?.src) asked = null;
 		if (id !== beat) beat = '';
 	});
+	// Z, as Lightroom's: at its own size from the middle, or fitted back.
+	function zoomKey() {
+		if (zoomed || asked) zoomed = asked = null;
+		else if (fitted && p) asked = { src: zoomSrc, fx: 0.5, fy: 0.5 };
+	}
 	function zoomIn(e: MouseEvent) {
 		if (!fitted || !p) return;
 		// Where the click fell on the picture, as object-fit: contain draws it.
@@ -302,6 +308,27 @@
 		}
 		if (e.key === 'ArrowLeft') move(-1);
 		if (e.key === 'ArrowRight') move(1);
+		if (!p || e.altKey) return;
+		const mod = e.metaKey || e.ctrlKey;
+		// What the header offers, by the keys desktop photo apps use (Apple
+		// Photos, Lightroom); a key with no button here does nothing.
+		const can = editable && !p.missing;
+		const turnable = can && !video && !p.newer;
+		const del = actsOf([p]).find((a) => a.state === 'trashed' && a.on);
+		const run: (() => void) | false =
+			mod && e.key.toLowerCase() === 'i' ? () => (info = !info)
+			: mod && e.key === '[' ? turnable && (() => turnIt(false))
+			: mod && e.key === ']' ? turnable && (() => turnIt(true))
+			: mod && e.key === 'Backspace' ? !!del && (() => onact?.(del, p))
+			: mod ? false
+			: e.key === '.' ? can && (() => ((beat = p.id), onfavorite?.(p, !p.favorite)))
+			: e.key === 'Enter' ? turnable && !(e.target as Element).closest?.('.viewer button') && (() => (editing = true))
+			: e.key.toLowerCase() === 'z' ? !video && !p.missing && zoomKey
+			: e.key === 'Delete' || e.key === 'Backspace' ? !p.missing && !!del && (() => onact?.(del, p))
+			: false;
+		if (!run) return;
+		e.preventDefault();
+		run();
 	}
 </script>
 
@@ -310,7 +337,7 @@
 {#if p}
 	<div class="viewer" data-theme="dark" in:swap out:swap={{ leaving: true }}>
 		<header>
-			<button class="pill icon" aria-label={text.backToLibrary} title={text.backToLibrary} onclick={() => (index = null)}><Icon name="arrow-left" size={16} /></button>
+			<button class="pill icon" aria-label={text.backToLibrary} title={text.withKey(text.backToLibrary, text.keys.esc)} onclick={() => (index = null)}><Icon name="arrow-left" size={16} /></button>
 			<div class="meta">
 				<b>{taken}{#if developing}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}</b>
 				<span>{p.name}{beside}</span>
@@ -336,9 +363,9 @@
 				{#if editable}
 					<!-- An edit not known here cannot be turned or edited: the photo stays as it came. -->
 					{#if !video && !p.newer}
-						<button class="pill" onclick={(e) => (e.currentTarget.blur(), (editing = true))}><Icon name="sliders" size={14} />{text.edit}</button>
-						<button class="pill" onclick={(e) => (e.currentTarget.blur(), turnIt(false))}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</button>
-						<button class="pill" onclick={(e) => (e.currentTarget.blur(), turnIt(true))}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</button>
+						<button class="pill" title={text.withKey(text.edit, text.keys.enter)} onclick={(e) => (e.currentTarget.blur(), (editing = true))}><Icon name="sliders" size={14} />{text.edit}</button>
+						<button class="pill" title={text.withKey(text.rotateLeft, text.keys.rotateLeft)} onclick={(e) => (e.currentTarget.blur(), turnIt(false))}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</button>
+						<button class="pill" title={text.withKey(text.rotateRight, text.keys.rotateRight)} onclick={(e) => (e.currentTarget.blur(), turnIt(true))}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</button>
 					{/if}
 					{#if isNegative(p) && !p.newer}
 						<button class="pill" disabled={developing} onclick={(e) => (e.currentTarget.blur(), convertNegatives([p], !p.positive).catch(() => {}))}><Icon name="circle-half" size={14} />{p.positive ? text.showAsNegative : text.convertNegative}</button>
@@ -349,15 +376,15 @@
 					{/if}
 				{/if}
 				{#each actsOf([p]) as a (a.label)}
-					<button class="pill" onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
+					<button class="pill" title={a.state === 'trashed' && a.on ? text.withKey(a.label, text.keys.del) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
 				{/each}
 			{/if}
 			{#if editable && !p.missing}
-				<button class="pill icon heart" class:beat={beat === p.id && p.favorite} aria-label={text.favorite} title={text.favorite} aria-pressed={!!p.favorite} onclick={(e) => (e.currentTarget.blur(), (beat = p.id), onfavorite?.(p, !p.favorite))}>
+				<button class="pill icon heart" class:beat={beat === p.id && p.favorite} aria-label={text.favorite} title={text.withKey(text.favorite, text.keys.favorite)} aria-pressed={!!p.favorite} onclick={(e) => (e.currentTarget.blur(), (beat = p.id), onfavorite?.(p, !p.favorite))}>
 					<Icon name={p.favorite ? 'heart-fill' : 'heart'} size={16} />
 				</button>
 			{/if}
-			<button class="pill icon" aria-label={text.info} title={text.info} aria-pressed={info} onclick={(e) => (e.currentTarget.blur(), (info = !info))}><Icon name="info-circle" size={16} /></button>
+			<button class="pill icon" aria-label={text.info} title={text.withKey(text.info, text.keys.info)} aria-pressed={info} onclick={(e) => (e.currentTarget.blur(), (info = !info))}><Icon name="info-circle" size={16} /></button>
 		</header>
 		<div class="body">
 			<div class="main">
@@ -413,8 +440,8 @@
 						{/if}
 					{/key}
 				</div>
-				<button class="round nav left" aria-label={text.previous} onclick={(e) => (e.currentTarget.blur(), move(-1))}><Icon name="chevron-left" size={20} /></button>
-				<button class="round nav right" aria-label={text.next} onclick={(e) => (e.currentTarget.blur(), move(1))}><Icon name="chevron-right" size={20} /></button>
+				<button class="round nav left" aria-label={text.previous} title={text.withKey(text.previous, text.keys.left)} onclick={(e) => (e.currentTarget.blur(), move(-1))}><Icon name="chevron-left" size={20} /></button>
+				<button class="round nav right" aria-label={text.next} title={text.withKey(text.next, text.keys.right)} onclick={(e) => (e.currentTarget.blur(), move(1))}><Icon name="chevron-right" size={20} /></button>
 			</div>
 			{#if info}
 				<aside in:pane out:pane={{ leaving: true }}>
@@ -690,6 +717,11 @@
 	}
 	.pill[aria-pressed='true'] {
 		background: #ffffff29;
+	}
+	/* The pointer over a button lights it, as the pressed one is lit. */
+	.pill:hover:not(:disabled),
+	.round:hover {
+		background: var(--on-photo-soft);
 	}
 	/* A heart given bounces. */
 	.heart.beat :global(svg) {
