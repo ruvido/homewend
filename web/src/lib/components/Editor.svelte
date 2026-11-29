@@ -66,9 +66,10 @@
 		future = [];
 		show({ edit: to, on: null });
 	}
+	// A preset deleted since is not on again.
 	function show(to: Step) {
 		edit = to.edit;
-		on = to.on;
+		on = to.on && presets.some((p) => p.id === to.on!.id) ? to.on : null;
 		held = false;
 	}
 	// The first change of a move; one of the strength keeps the preset on.
@@ -166,7 +167,9 @@
 		const s = Math.min(stageW / f.fw, stageH / f.fh);
 		return { w: Math.round(f.fw * s), h: Math.round(f.fh * s) };
 	});
-	const dpr = $derived(moving && box.w ? Math.min(density, Math.sqrt(moved / (box.w * box.h))) : density);
+	// The photo's place moving with the strip: drawn as during a move.
+	let sliding = $state(false);
+	const dpr = $derived((moving || sliding) && box.w ? Math.min(density, Math.sqrt(moved / (box.w * box.h))) : density);
 	let frame = 0;
 	$effect(() => {
 		const e = shown, c = cropping, b = box, d = dpr;
@@ -278,7 +281,8 @@
 		const side = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-action')) * density;
 		const f = frameOf(crop, W, H);
 		const s = side / Math.min(f.fw, f.fh);
-		thumbDev ??= createImageBitmap(bmp, { resizeWidth: Math.ceil(W * s), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then((small) => {
+		// shortcut: the copy is four pictures' worth on its short side, sharp down to a crop a quarter of the photo; size it by the crop if tighter crops matter.
+		thumbDev ??= createImageBitmap(bmp, { resizeWidth: Math.ceil(W * Math.min(1, (4 * side) / Math.min(W, H))), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then((small) => {
 			const d = new Developer(thumbCanvas);
 			d.setPhoto(small, W, H);
 			return d;
@@ -296,7 +300,7 @@
 		if (!stripShown || !ready) return;
 		void cropNow;
 		const list = presets;
-		untrack(() => drawThumbs(edit.crop, list.map((p) => ({ id: p.id, e: { ...edit, adjust: p.adjust } }))));
+		untrack(() => drawThumbs(edit.crop, list.map((p) => ({ id: p.id, e: withPreset(p, 100, {}) }))));
 	});
 	$effect(() => {
 		if (!stripShown || !ready || moving) return;
@@ -444,7 +448,7 @@
 		<ToolbarButton variant="primary" label={text.save} title={text.withKey(text.save, text.keys.save)} disabled={!changed || saving} onclick={save} />
 	</Toolbar>
 	<div class="body">
-		<div class="stage" style:--strip="{stripShown ? stripH : 0}px">
+		<div class="stage" style:--strip={stripShown ? `calc(${stripH}px + var(--space-8))` : '0px'} ontransitionrun={() => (sliding = true)} ontransitionend={() => (sliding = false)} ontransitioncancel={() => (sliding = false)} role="presentation">
 			<div class="fit" bind:clientWidth={stageW} bind:clientHeight={stageH}>
 				<canvas bind:this={canvas} class:ready style:width="{box.w}px" style:height="{box.h}px"></canvas>
 				{#if held || nothing}<span class="note" in:swap out:swap={{ leaving: true }}>{held ? text.original : text.nothingToChange}</span>{/if}
@@ -625,7 +629,7 @@
 		top: 0;
 		left: 0;
 		/* Above the strip, moving as it rises and sinks. */
-		bottom: calc(var(--strip) + var(--space-8));
+		bottom: var(--strip);
 		right: var(--beside);
 		transition: bottom var(--motion-base) var(--ease-out);
 	}

@@ -497,7 +497,6 @@ export const text = {
 	straighten: 'Straighten',
 	rotate: 'Rotate',
 	flip: 'Flip',
-	strength: 'Strength',
 	savePreset: 'Save preset',
 	savePresetEllipsis: 'Save preset…',
 	deleteEllipsis: 'Delete…',

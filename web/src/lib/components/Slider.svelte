@@ -49,7 +49,9 @@
 		const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
 		if (!by || !e.shiftKey) return;
 		e.preventDefault();
-		oninput(Math.max(min, Math.min(max, value + 10 * by)));
+		const to = Math.max(min, Math.min(max, value + 10 * by));
+		if (to === value) return;
+		oninput(to);
 		onchange?.();
 	}
 </script>
