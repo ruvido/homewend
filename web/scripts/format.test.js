@@ -29,3 +29,10 @@ test('how long ago says now, minutes, hours, yesterday, days, a week, then the d
 	// Late last night is hours ago, not yesterday.
 	assert.equal(module.ago(new Date(2026, 10, 28, 23, 0), new Date(2026, 10, 29, 1, 0)), '2 h ago');
 });
+
+test('a time ahead of the clock is now; six days are days, seven a week', () => {
+	const now = new Date(2026, 10, 29, 15, 0);
+	assert.equal(module.ago(new Date(2026, 10, 29, 15, 20), now), 'now');
+	assert.equal(module.ago(new Date(2026, 10, 23, 15, 0), now), '6 days ago');
+	assert.equal(module.ago(new Date(2026, 10, 22, 15, 0), now), '1 week ago');
+});

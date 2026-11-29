@@ -101,7 +101,6 @@
 	// P1: the computer counts what a phone said it would send (app.backups).
 	const backingOf = (p: Phone) => app.backups.find((b) => b.id === p.id);
 	function stateOf(p: Phone): State {
-		const now = Date.now();
 		if (p.seen && now - Date.parse(p.seen) > 7 * 24 * 60 * minute) return 'away';
 		if (backingOf(p)) return 'going';
 		return p.photos > 0 ? 'up' : 'paired';
@@ -249,7 +248,8 @@
 		vertical-align: top;
 	}
 	@container (max-width: 860px) {
-		table {
+		table,
+		tr:global([inert]) {
 			table-layout: auto;
 		}
 		.unpaired :is(th, td):nth-child(6) {
