@@ -7,7 +7,7 @@
 	import { app, jobsKnown, resumeJob, shownJob, personOfAccount } from '#lib/app.svelte.js';
 	import { getLatest, getTakeouts, stopJob, type GridPhoto, type Takeout } from '#lib/api.js';
 	import { onMount } from 'svelte';
-	import { bytes, clock, day, roughly } from '#lib/format.js';
+	import { ago, bytes, clock, day, roughly } from '#lib/format.js';
 	import { arrived, busy, failure, fraction, headline } from '#lib/job.js';
 	import { text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
@@ -161,7 +161,7 @@
 						<div><b>{waited}</b><span>{sameDay(asked) ? text.waitingAskedAt(clock(asked)) : text.waitingAskedOn(day(asked))}</span></div>
 					{/if}
 					{#if job.lastLooked}
-						<div><b>{text.minAgo(Math.floor((now - new Date(job.lastLooked).getTime()) / 60000))}</b><span>{text.lastLooked}</span></div>
+						<div><b>{ago(new Date(job.lastLooked), new Date(now))}</b><span>{text.lastLooked}</span></div>
 					{/if}
 					<div><b>{text.sevenDays}</b><span>{text.keepsOnceReady}</span></div>
 				</div>

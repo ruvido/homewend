@@ -14,3 +14,18 @@ test('a span says the year only of a day not in this one', () => {
 	assert.equal(span(new Date(2026, 0, 1), new Date(2026, 9, 2)), '1 Jan → 2 Oct');
 	assert.equal(span(new Date(2023, 0, 5), new Date(2025, 11, 31)), 'Jan 2023 → Dec 2025');
 });
+
+test('how long ago says now, minutes, hours, yesterday, days, a week, then the day', () => {
+	const now = new Date(2026, 10, 29, 15, 0);
+	const ago = (d) => module.ago(d, now);
+	assert.equal(ago(new Date(2026, 10, 29, 14, 59, 30)), 'now');
+	assert.equal(ago(new Date(2026, 10, 29, 14, 45)), '15 min ago');
+	assert.equal(ago(new Date(2026, 10, 29, 9, 0)), '6 h ago');
+	assert.equal(ago(new Date(2026, 10, 28, 15, 0)), 'yesterday');
+	assert.equal(ago(new Date(2026, 10, 26, 10, 0)), '3 days ago');
+	assert.equal(ago(new Date(2026, 10, 22, 10, 0)), '1 week ago');
+	assert.equal(ago(new Date(2026, 10, 2, 10, 0)), '2 Nov');
+	assert.equal(ago(new Date(2025, 4, 2, 10, 0)), '2 May 2025');
+	// Late last night is hours ago, not yesterday.
+	assert.equal(module.ago(new Date(2026, 10, 28, 23, 0), new Date(2026, 10, 29, 1, 0)), '2 h ago');
+});

@@ -542,7 +542,14 @@ export const text = {
 	lastLooked: 'last looked',
 	keepsOnceReady: 'Google keeps it, once ready',
 	sevenDays: '7 days',
-	minAgo: (n: number) => (n < 1 ? 'just now' : `${n} min ago`),
+	ago: {
+		now: 'now',
+		min: (n: number) => `${n} min ago`,
+		h: (n: number) => `${n} h ago`,
+		yesterday: 'yesterday',
+		days: (n: number) => `${n} days ago`,
+		week: '1 week ago'
+	},
 	// On the Mac the closed window leaves the app running; elsewhere closing it quits.
 	canClose: /Mac/.test(globalThis.navigator?.platform ?? '') ? 'You can close this window now.' : 'You can close Homewend now.',
 	canCloseDesc: /Mac/.test(globalThis.navigator?.platform ?? '')

@@ -12,7 +12,7 @@
 	import Whose from '#lib/components/Whose.svelte';
 	import AskWhose from '#lib/components/AskWhose.svelte';
 	import { ApiError, getPhones, startPairing, stopPairing, unpair, type Phone, type Unpaired } from '#lib/api.js';
-	import { clock, day, span } from '#lib/format.js';
+	import { ago, span } from '#lib/format.js';
 	import { text } from '#lib/strings.js';
 	import { app } from '#lib/app.svelte.js';
 
@@ -59,12 +59,14 @@
 			failed = String(e);
 		}
 	}
+	// The clock "5 min ago" is read against: moved on with each look.
+	let now = $state(Date.now());
 	onMount(() => {
 		look();
 		// Faster while a phone is awaited, so its row comes as it pairs.
 		let t: ReturnType<typeof setTimeout>;
 		let gone = false;
-		const tick = () => (t = setTimeout(async () => (await look(), gone || tick()), code ? 1000 : 10000));
+		const tick = () => (t = setTimeout(async () => (await look(), (now = Date.now()), gone || tick()), code ? 1000 : 10000));
 		tick();
 		return () => {
 			gone = true;
@@ -146,7 +148,7 @@
 	<!-- Inside the first answer's block: what it brings does not move in. -->
 	{#if phones}
 		{#if phones.length}
-			<div in:reveal out:reveal={{ leaving: true }}>
+			<div class="paired" in:reveal out:reveal={{ leaving: true }}>
 				<table>
 					<thead>
 						<tr><th>{text.phoneCol}</th><th>{text.accountCol}</th><th>{text.lastBackupCol}</th><th>{text.backedUpCol}</th><th>{text.statusCol}</th><th></th></tr>
@@ -158,7 +160,7 @@
 							<tr out:swap={{ leaving: true }} animate:flip={moving()}>
 								<td><span class="name"><Icon name="phone" size={16} /><b>{p.name}</b></span></td>
 								<td>{p.profile}</td>
-								<td>{p.backup ? `${day(new Date(p.backup))}, ${clock(new Date(p.backup))}` : '—'}</td>
+								<td>{p.backup ? ago(new Date(p.backup), new Date(now)) : '—'}</td>
 								<td>{b ? text.ofTotal(b.done, b.of) : p.photos.toLocaleString('en')}</td>
 								<td><span class="status {s.tone}"><i></i><b>{s.status}</b></span></td>
 								<td class="act">
@@ -237,7 +239,8 @@
 		width: 96px;
 	}
 	/* Too narrow for equal columns to hold the two dates (135px with their
-	   gap): each takes its content, the empty one nothing. */
+	   gap), or a status whole: each takes its content, the empty one nothing. */
+	.paired,
 	.unpaired {
 		container-type: inline-size;
 	}
@@ -246,7 +249,7 @@
 		vertical-align: top;
 	}
 	@container (max-width: 860px) {
-		.unpaired table {
+		table {
 			table-layout: auto;
 		}
 		.unpaired :is(th, td):nth-child(6) {
