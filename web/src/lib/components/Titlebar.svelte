@@ -14,11 +14,11 @@
 		onmenu
 	}: { menu?: boolean; /** the sidebar is open */ open?: boolean; onmenu?: () => void } = $props();
 
-	// On the Mac the corner belongs to the traffic lights: the sidebar opens
-	// from the View menu and ⌃⌘S there, as in Apple's own apps.
 </script>
 
 <header>
+	<!-- On the Mac the corner belongs to the traffic lights: the sidebar opens
+	     from the View menu and ⌃⌘S there, as in Apple's own apps. -->
 	{#if menu && !mac}
 		<button class="menu" aria-label={text.menu} class:open onclick={onmenu}
 			><i></i><i></i><i></i></button

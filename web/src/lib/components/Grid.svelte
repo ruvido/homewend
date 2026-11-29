@@ -114,11 +114,12 @@
 		const across = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
 		const down = { ArrowUp: -1, ArrowDown: 1 }[e.key];
 		if (!across && !down) return;
+		const i = photos.findIndex((p) => p.id === id);
 		const rows = layout.rows.filter((r): r is Extract<Row, { kind: 'photos' }> => r.kind === 'photos');
 		const r = rows.findIndex((x) => x.items.some((p) => p.id === id));
 		const col = rows[r].items.findIndex((p) => p.id === id);
 		let to: GridPhoto | undefined;
-		if (across) to = photos[photos.findIndex((p) => p.id === id) + across];
+		if (across) to = photos[i + across];
 		else {
 			const items = rows[r + down!]?.items;
 			to = items?.[Math.min(col, items.length - 1)];
@@ -128,7 +129,7 @@
 		scroller.querySelector<HTMLElement>(`.tile[data-id="${CSS.escape(to.id)}"]`)?.focus();
 		if (!e.shiftKey || !onselect) return;
 		// The range starts where the keyboard was.
-		if (!selected?.has(id)) onselect(photos.findIndex((p) => p.id === id), false);
+		if (!selected?.has(id)) onselect(i, false);
 		onselect(photos.indexOf(to), true);
 	}
 
