@@ -22,7 +22,7 @@ function token(name: string): string {
 const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** A duration token in ms, 0 under reduced motion. The build writes 200ms as .2s. */
-const ms = (name: 'motion-fast' | 'motion-base') => {
+export const ms = (name: 'motion-fast' | 'motion-base') => {
 	const d = token(name);
 	return still() ? 0 : (parseFloat(d) || 0) * (d.endsWith('ms') ? 1 : 1000);
 };
@@ -72,3 +72,9 @@ export const pop = (node: Element, { leaving = false } = {}) =>
 
 /** A list's rows moving to their new places (animate:flip). */
 export const moving = () => timing(false);
+
+/** A bar rising from the bottom edge as it shows, sinking as it goes. */
+export const rise = (_: Element, { leaving = false } = {}): TransitionConfig => ({
+	...timing(leaving),
+	css: (t) => `translate: 0 ${(1 - t) * 100}%; opacity: ${t}`
+});

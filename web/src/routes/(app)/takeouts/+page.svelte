@@ -13,7 +13,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { moving, reveal, swap } from '#lib/motion.js';
-	import ContextMenu, { folderItems, type MenuItem } from '#lib/components/ContextMenu.svelte';
+	import Menu, { folderItems, type MenuItem } from '#lib/components/Menu.svelte';
 	import { app, signIn, sidebarOf, signInAgain, signingInAgain, startFailure, startJob, personOfAccount } from '#lib/app.svelte.js';
 	import { ApiError, folderOf, getTakeouts, readContents, type Takeout } from '#lib/api.js';
 	import { bytes, clock, day } from '#lib/format.js';
@@ -298,7 +298,7 @@
 	<td>{inLibrary(t)}</td>
 {/snippet}
 
-{#if menu}<ContextMenu items={menu.items} anchor={menu.anchor} onclose={() => (menu = null)} />{/if}
+{#if menu}<Menu items={menu.items} anchor={menu.anchor} onclose={() => (menu = null)} />{/if}
 
 <style>
 	.line {

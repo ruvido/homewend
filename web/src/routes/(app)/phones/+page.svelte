@@ -5,7 +5,7 @@
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { moving, reveal, swap } from '#lib/motion.js';
-	import ContextMenu, { type MenuItem } from '#lib/components/ContextMenu.svelte';
+	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import PairCard from '#lib/components/PairCard.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
@@ -199,7 +199,7 @@
 	{/if}
 </div>
 
-{#if menu}<ContextMenu items={menu.items} anchor={menu.anchor} onclose={() => (menu = null)} />{/if}
+{#if menu}<Menu items={menu.items} anchor={menu.anchor} onclose={() => (menu = null)} />{/if}
 
 <style>
 	/* One box for the block to open in: the listing's column, again inside it. */

@@ -5,6 +5,10 @@
 // rest of the set stays out of the bundle. The phone draws the same set.
 import archive from 'bootstrap-icons/icons/archive.svg?raw';
 import arrow90degLeft from 'bootstrap-icons/icons/arrow-90deg-left.svg?raw';
+import arrow90degRight from 'bootstrap-icons/icons/arrow-90deg-right.svg?raw';
+import aspectRatio from 'bootstrap-icons/icons/aspect-ratio.svg?raw';
+import crop from 'bootstrap-icons/icons/crop.svg?raw';
+import layoutSplit from 'bootstrap-icons/icons/layout-split.svg?raw';
 import palette from 'bootstrap-icons/icons/palette.svg?raw';
 import magic from 'bootstrap-icons/icons/magic.svg?raw';
 import clockHistory from 'bootstrap-icons/icons/clock-history.svg?raw';
@@ -81,6 +85,10 @@ import xLg from 'bootstrap-icons/icons/x-lg.svg?raw';
 const raw = {
 	'archive': archive,
 	'arrow-90deg-left': arrow90degLeft,
+	'arrow-90deg-right': arrow90degRight,
+	'aspect-ratio': aspectRatio,
+	'crop': crop,
+	'layout-split': layoutSplit,
 	'palette': palette,
 	'magic': magic,
 	'clock-history': clockHistory,

@@ -5,7 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import Avatar from './Avatar.svelte';
-	import ContextMenu, { folderItems, type MenuItem } from './ContextMenu.svelte';
+	import Menu, { folderItems, type MenuItem } from './Menu.svelte';
 	import RenamePerson from './RenamePerson.svelte';
 	import { ejectCard, folderOf, type Card } from '#lib/api.js';
 	import { app, cards as cardList, lookCards, watchCards } from '#lib/app.svelte.js';
@@ -319,7 +319,7 @@
 	</div>
 </nav>
 
-{#if opener.menu}<ContextMenu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
+{#if opener.menu}<Menu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
 {#if renaming}<RenamePerson profile={renaming} onclose={() => (renaming = null)} />{/if}
 
 <style>

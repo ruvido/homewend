@@ -1,15 +1,25 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- ED2–ED12: the editor, in the viewer's place. The photo drawn live by the
-     GPU; what Save keeps is drawn again by the engine, and a phone hears it. -->
+<!-- EDB2: the editor, in the viewer's place, after Photomator for Mac: a
+     toolbar, the photo drawn live by the GPU, a panel floating over it, and
+     the presets in a strip under the photo. What Save keeps is drawn again
+     by the engine, and a phone hears it. -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import Icon from './Icon.svelte';
+	import { fade } from 'svelte/transition';
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
-	import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
-	import { swap } from '#lib/motion.js';
+	import Menu, { type MenuItem } from './Menu.svelte';
+	import Toolbar from './Toolbar.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
+	import ToolbarTitle from './ToolbarTitle.svelte';
+	import Segmented from './Segmented.svelte';
+	import Panel from './Panel.svelte';
+	import PanelSection from './PanelSection.svelte';
+	import Slider from './Slider.svelte';
+	import ImageChoices from './ImageChoices.svelte';
+	import { ms, rise, swap } from '#lib/motion.js';
 	import { autoOf, getEdit, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
 	import { Developer, dragged, fitted, flipped, frameOf, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
 	import { text } from '#lib/strings.js';
@@ -17,8 +27,20 @@
 
 	let { photo, taken, onclose }: { photo: GridPhoto; taken: string; onclose: (now?: Shown) => void } = $props();
 
-	const tabs = ['adjust', 'crop', 'presets'] as const;
-	let tab = $state<(typeof tabs)[number]>('adjust');
+	let tab = $state<'adjust' | 'crop'>('adjust');
+	// The presets' strip under the photo, shown by its toggle (⌥P).
+	let strip = $state(false);
+	const stripShown = $derived(strip && tab === 'adjust');
+	// The panel's sections, as Photomator groups its adjustments.
+	const sections = [
+		{ id: 'light', tools: ['Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks'] },
+		{ id: 'color', tools: ['Warmth', 'Vibrance', 'BlackWhite'] },
+		{ id: 'effects', tools: ['Clarity', 'Vignette'] }
+	] as const satisfies { id: keyof typeof text.sections; tools: Tool[] }[];
+	// Effects folded, as the panel fits a window then; opened on a photo that has them.
+	let opened = $state({ light: true, color: true, effects: false });
+	const tracks: Partial<Record<Tool, 'warmth' | 'vivid'>> = { Warmth: 'warmth', Vibrance: 'vivid' };
+
 	// The edit as it stands, as it was opened, the steps Undo walks back and
 	// those Redo walks forward again; a new change forgets the second.
 	let edit = $state.raw<Edit>(readEdit(null));
@@ -76,11 +98,17 @@
 		begin();
 		edit = { ...edit, adjust: { ...edit.adjust, [t]: v } };
 	}
+	// Tools back to zero, one step of Undo.
+	const setCount = (ts: readonly Tool[]) => ts.filter((t) => edit.adjust[t]).length;
+	function zero(ts: readonly Tool[]) {
+		if (setCount(ts)) step({ ...edit, adjust: { ...edit.adjust, ...Object.fromEntries(ts.map((t) => [t, 0])) } });
+	}
 
 	let canvas = $state<HTMLCanvasElement>();
 	let stageW = $state(0);
 	let stageH = $state(0);
 	let dev: Developer | undefined;
+	let bmp: ImageBitmap | undefined;
 	let W = $state(0);
 	let H = $state(0);
 	onMount(() => {
@@ -95,13 +123,14 @@
 					}),
 					getEdit(photo)
 				]);
-				const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+				bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 				if (left || !canvas) return;
 				dev = new Developer(canvas);
 				dev.setPhoto(bmp);
 				[W, H] = [bmp.width, bmp.height];
 				turn = now.turn;
 				edit = kept = readEdit(now.value, turn);
+				opened.effects = setCount(sections[2].tools) > 0;
 				versions = now.versions.map((v) => ({ at: v.at, edit: readEdit(v.value) })).reverse();
 				ready = true;
 			} catch (e) {
@@ -171,6 +200,7 @@
 		end();
 	}
 	const crop = (to: Edit['crop']) => step({ ...edit, crop: to });
+	const uncropped = $derived(same({ ...edit, crop: readEdit(null, turn).crop }, edit));
 
 	// Presets: the one on, its strength, and the tools before it.
 	let presets = $state<Preset[]>([]);
@@ -183,8 +213,15 @@
 		}
 		return { ...edit, adjust };
 	}
-	function pick(p: Preset) {
+	// None takes the one on off: the tools as they were before it.
+	const none = '';
+	function pick(id: string) {
 		const before = on ? on.before : edit.adjust;
+		const p = presets.find((x) => x.id === id);
+		if (!p) {
+			if (on) step({ ...edit, adjust: before });
+			return;
+		}
 		step(withPreset(p, 100, before));
 		on = { id: p.id, strength: 100, before };
 	}
@@ -215,6 +252,33 @@
 		naming = null;
 		keepPresets([...presets, { id: crypto.randomUUID(), name, adjust: Object.fromEntries(tools.map((t) => [t, edit.adjust[t] ?? 0])) }]);
 	}
+
+	// The strip's pictures: the photo under its crop with each preset on,
+	// drawn by a second, small developer while the strip shows, again when
+	// the photo changes under them, never during a move.
+	let thumbs = $state.raw<Record<string, string>>({});
+	let thumbDev: Developer | undefined;
+	const thumbCanvas = typeof document === 'undefined' ? undefined : document.createElement('canvas');
+	$effect(() => {
+		if (!stripShown || !ready || moving || !bmp || !thumbCanvas) return;
+		const before = on ? on.before : edit.adjust;
+		const list = presets;
+		untrack(() => {
+			if (!thumbDev) {
+				thumbDev = new Developer(thumbCanvas);
+				thumbDev.setPhoto(bmp!);
+			}
+			// As big as a picture of the strip, its short side, on this screen.
+			const side = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-action')) * density;
+			const f = frameOf(edit.crop, W, H);
+			const s = side / Math.min(f.fw, f.fh);
+			thumbCanvas.width = Math.round(f.fw * s);
+			thumbCanvas.height = Math.round(f.fh * s);
+			const draw = (e: Edit) => (thumbDev!.draw(e, false), thumbCanvas.toDataURL('image/jpeg'));
+			thumbs = Object.fromEntries([[none, draw({ ...edit, adjust: before })], ...list.map((p) => [p.id, draw(withPreset(p, 100, before))])]);
+		});
+	});
+	let presetMenu = $state<{ anchor: Element; preset: Preset } | null>(null);
 
 	// Auto, as on the phone: the light tools it reads for the photo under its
 	// crop; pressed again while they are as it set them, they go back.
@@ -267,15 +331,18 @@
 	function versionItems(): MenuItem[] {
 		const original = readEdit(null, turn);
 		const shown = versions.find((v) => same(v.edit, edit));
-		const item = (label: string, e: Edit, icon: MenuItem['icon'], on: boolean): MenuItem => ({ label, icon: on ? 'check-lg' : icon, run: () => {
+		const item = (label: string, e: Edit, check: boolean, detail?: string): MenuItem => ({ label, check, detail, run: () => {
 			if (!same(e, edit)) step(e);
 		} });
-		const now = same(edit, original) || shown ? [] : [item(text.now, edit, 'clock-history', true)];
+		const now = same(edit, original) || shown ? [] : [item(text.now, edit, true, text.unsaved)];
 		// Two kept in one minute are told apart by their seconds.
 		const minutes = versions.map((v) => keptAt(new Date(v.at)));
 		const label = (v: { at: number }, i: number) => (minutes.indexOf(minutes[i]) !== minutes.lastIndexOf(minutes[i]) ? keptAt(new Date(v.at), true) : minutes[i]);
-		return [...now, ...versions.map((v, i) => item(label(v, i), v.edit, 'clock-history', v === shown)), item(text.original, original, 'image', same(edit, original))];
+		return [...now, ...versions.map((v, i) => item(label(v, i), v.edit, v === shown)), { separator: true }, item(text.original, original, same(edit, original))];
 	}
+	// The crop's shapes, as a pop-up.
+	let aspectAt = $state<HTMLElement | null>(null);
+	const aspectItems = (): MenuItem[] => shapes.map((s) => ({ label: text.shapes[s], check: edit.crop.shape === s, run: () => crop(shaped(edit.crop, s, W, H)) }));
 
 	async function save() {
 		if (!changed || saving) return;
@@ -293,31 +360,30 @@
 	}
 
 	function key(e: KeyboardEvent) {
-		// A dialog or the Versions menu has the keys.
-		if (naming !== null || deleting || versionsAt) return;
+		// A dialog or a menu has the keys.
+		if (naming !== null || deleting || versionsAt || aspectAt || presetMenu) return;
 		const mod = e.metaKey || e.ctrlKey;
+		const k = e.key.toLowerCase();
+		const typing = e.target instanceof HTMLInputElement && e.target.type === 'text';
 		// Redo is ⇧⌘Z on a Mac, Ctrl+Y or Ctrl+Shift+Z elsewhere.
-		if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
-			e.preventDefault();
-			redo();
-		} else if (mod && e.key.toLowerCase() === 'z') {
-			e.preventDefault();
-			undo();
-		} else if (mod && e.key.toLowerCase() === 'u') {
+		const run: (() => void) | false =
+			mod && (k === 'y' || (e.shiftKey && k === 'z')) ? redo
+			: mod && k === 'z' ? undo
 			// Auto Tone's key in Lightroom Classic.
-			e.preventDefault();
-			toggleAuto();
-		} else if (mod && e.key.toLowerCase() === 's') {
-			e.preventDefault();
-			save();
-		} else if (e.key === '\\' && !mod && !(e.target instanceof HTMLInputElement && e.target.type === 'text')) {
+			: mod && k === 'u' ? toggleAuto
+			: mod && k === 's' ? save
+			// By the key's place: ⌥P types π on a Mac.
+			: e.altKey && !mod && e.code === 'KeyP' ? () => tab === 'adjust' && (strip = !strip)
+			: mod || e.altKey || typing ? false
 			// The before and after key of desktop editors.
-			e.preventDefault();
-			held = !held;
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			onclose();
-		}
+			: e.key === '\\' ? () => (held = !held)
+			: k === 'a' ? () => (tab = 'adjust')
+			: k === 'c' ? () => (tab = 'crop')
+			: e.key === 'Escape' ? () => onclose()
+			: false;
+		if (!run) return;
+		e.preventDefault();
+		run();
 	}
 	// A slider by the keys: ← → one, with Shift ten; each press one step of Undo.
 	function nudge(e: KeyboardEvent, t: Tool, lo: number) {
@@ -326,104 +392,159 @@
 		e.preventDefault();
 		step({ ...edit, adjust: { ...edit.adjust, [t]: Math.max(lo, Math.min(100, (edit.adjust[t] ?? 0) + 10 * by)) } });
 	}
-	const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
 	const degrees = (half: number) => (half > 0 ? '+' : half < 0 ? '−' : '') + Math.abs(half) / 2 + '°';
+	// The panel's content cross-fades when the tool changes.
+	const crossfade = (node: Element) => fade(node, { duration: ms('motion-fast') });
 </script>
 
 <svelte:window onkeydown={key} />
 
-<div class="editor" data-theme="dark" in:swap out:swap={{ leaving: true }}>
-	<header>
-		<button class="pill" title={text.withKey(text.cancel, text.keys.esc)} onclick={() => onclose()}>{text.cancel}</button>
-		<div class="meta"><b>{taken}</b><span>{photo.name}</span></div>
+<div class="editor" data-theme="viewer" in:swap out:swap={{ leaving: true }}>
+	<Toolbar>
+		<ToolbarButton label={text.cancel} title={text.withKey(text.cancel, text.keys.esc)} onclick={() => onclose()} />
+		<ToolbarButton icon="layout-split" label={text.original} pressed={held} title={text.withKey(text.original, text.keys.original)} onclick={() => (held = !held)} />
+		<ToolbarButton variant="secondary" icon="clock-history" label={text.versions} menu open={!!versionsAt} disabled={!ready} onclick={(e) => (versionsAt = versionsAt ? null : e.currentTarget)} />
+		<ToolbarTitle title={taken} detail={photo.name} />
 		{#if failed}<span class="failed">{failed}</span>{/if}
-		<button class="pill" aria-pressed={held} title={text.withKey(text.original, text.keys.original)} onclick={() => (held = !held)}>{text.original}</button>
-		<button class="pill icon" aria-label={text.undo} title={text.withKey(text.undo, text.keys.undo)} disabled={!past.length} onclick={undo}><Icon name="arrow-90deg-left" size={16} /></button>
-		<button class="pill icon" aria-label={text.versions} title={text.versions} aria-haspopup="menu" aria-expanded={!!versionsAt} disabled={!ready} onclick={(e) => (versionsAt = versionsAt ? null : e.currentTarget)}><Icon name="clock-history" size={16} /></button>
-		<button class="pill accent" title={text.withKey(text.save, text.keys.save)} disabled={!changed || saving} onclick={save}>{text.save}</button>
-	</header>
+		<span class="grow"></span>
+		<ToolbarButton icon="arrow-90deg-left" title={text.withKey(text.undo, text.keys.undo)} disabled={!past.length} onclick={undo} />
+		<ToolbarButton icon="arrow-90deg-right" title={text.withKey(text.redo, text.keys.redo)} disabled={!future.length} onclick={redo} />
+		<span class="gap"></span>
+		<Segmented
+			bind:selected={tab}
+			options={[
+				{ value: 'adjust', label: text.adjust, icon: 'sliders', title: text.withKey(text.adjust, text.keys.adjust) },
+				{ value: 'crop', label: text.crop, icon: 'crop', title: text.withKey(text.crop, text.keys.crop) }
+			]}
+		/>
+		<ToolbarButton icon="palette" pressed={stripShown} disabled={tab !== 'adjust'} title={text.withKey(text.presets, text.keys.presets)} onclick={() => (strip = !strip)} />
+		<span class="gap"></span>
+		<ToolbarButton variant="primary" label={text.save} title={text.withKey(text.save, text.keys.save)} disabled={!changed || saving} onclick={save} />
+	</Toolbar>
 	<div class="body">
-		<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH}>
-			<canvas
-				bind:this={canvas}
-				class:ready
-				style:width="{box.w}px"
-				style:height="{box.h}px"
-			></canvas>
-			{#if held || nothing}<span class="pill note" in:swap out:swap={{ leaving: true }}>{held ? text.original : text.nothingToChange}</span>{/if}
-			{#if cropRect}
-				<div
-					class="frame"
-					in:swap
-					style:left="{(stageW - box.w) / 2 + cropRect.x}px"
-					style:top="{(stageH - box.h) / 2 + cropRect.y}px"
-					style:width="{cropRect.w}px"
-					style:height="{cropRect.h}px"
-					onpointerdown={(e) => grab(e, 0, 0)}
-					onpointermove={pull}
-					onpointerup={letGo}
-					onpointercancel={letGo}
-					role="presentation"
-				>
-					{#each [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as [hx, hy] (`${hx},${hy}`)}
-						<i class="handle" class:corner={hx && hy} style:left="{50 + 50 * hx}%" style:top="{50 + 50 * hy}%" style:cursor={hx && hy ? (hx === hy ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize'} onpointerdown={(e) => grab(e, hx, hy)} onpointermove={pull} onpointerup={letGo} onpointercancel={letGo} role="presentation"></i>
-					{/each}
-				</div>
-			{/if}
-		</div>
-		<aside>
-			<div class="segmented" role="tablist">
-				{#each tabs as t (t)}
-					<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)}>{text[t]}</button>
-				{/each}
-			</div>
-			{#if tab === 'adjust'}
-				<button class="pill auto" aria-pressed={autoOn} title={text.withKey(text.auto, text.keys.auto)} disabled={!ready} onclick={toggleAuto}><Icon name="magic" size={14} />{text.auto}</button>
-				{#each tools as t (t)}
-					{@const lo = t === 'BlackWhite' ? 0 : -100}
-					{@const v = edit.adjust[t] ?? 0}
-					<label class="slider" class:set={v !== 0} style:--at="{((v - lo) / (100 - lo)) * 100}%" style:--zero="{(-lo / (100 - lo)) * 100}%">
-						<span>{text.tools[t]}</span><b>{lo ? signed(v) : v}</b>
-						<input type="range" min={lo} max="100" step="1" value={v} disabled={!ready} onkeydown={(e) => nudge(e, t, lo)} oninput={(e) => setTool(t, +e.currentTarget.value)} onchange={end} ondblclick={() => step({ ...edit, adjust: { ...edit.adjust, [t]: 0 } })} />
-					</label>
-				{/each}
-			{:else if tab === 'crop'}
-				<div class="chips">
-					{#each shapes as s (s)}
-						<button aria-pressed={edit.crop.shape === s} onclick={() => crop(shaped(edit.crop, s, W, H))}>{text.shapes[s]}</button>
-					{/each}
-				</div>
-				{@const a = edit.crop.angle}
-				<label class="slider" class:set={a !== 0} style:--at="{((a + 90) / 180) * 100}%" style:--zero="50%">
-					<span>{text.straighten}</span><b>{degrees(a)}</b>
-					<input type="range" min="-90" max="90" step="1" value={a} disabled={!ready} oninput={(e) => (begin(), (edit = { ...edit, crop: fitted({ ...edit.crop, angle: +e.currentTarget.value }, W, H) }))} onchange={end} ondblclick={() => crop(fitted({ ...edit.crop, angle: 0 }, W, H))} />
-				</label>
-				<div class="row">
-					<button class="pill" onclick={() => crop(turnedLeft(edit.crop))}><Icon name="arrow-counterclockwise" size={14} />{text.rotate}</button>
-					<button class="pill" onclick={() => crop(flipped(edit.crop))}><Icon name="symmetry-vertical" size={14} />{text.flip}</button>
-				</div>
-			{:else}
-				{#if presets.length === 0}<p class="none">{text.noPresets}</p>{/if}
-				<div class="presets">
-					{#each presets as p (p.id)}
-						<div class="preset" class:on={on?.id === p.id}>
-							<button class="name" onclick={() => pick(p)}>{p.name}</button>
-							<button class="drop" aria-label={text.deleteIt} title={text.deleteIt} onclick={() => (deleting = p)}><Icon name="trash" size={14} /></button>
-						</div>
-					{/each}
-				</div>
-				{#if on}
-					<label class="slider set" style:--at="{on.strength}%" style:--zero="0%">
-						<span>{text.strength}</span><b>{on.strength}%</b>
-						<input type="range" min="0" max="100" step="1" value={on.strength} oninput={(e) => strengthTo(+e.currentTarget.value)} onchange={end} />
-					</label>
+		<div class="stage" class:above={stripShown}>
+			<div class="fit" bind:clientWidth={stageW} bind:clientHeight={stageH}>
+				<canvas bind:this={canvas} class:ready style:width="{box.w}px" style:height="{box.h}px"></canvas>
+				{#if held || nothing}<span class="note" in:swap out:swap={{ leaving: true }}>{held ? text.original : text.nothingToChange}</span>{/if}
+				{#if cropRect}
+					<!-- CropFrame: the thirds, the corners, and around it the photo dimmed. -->
+					<div
+						class="frame"
+						in:swap
+						style:left="{(stageW - box.w) / 2 + cropRect.x}px"
+						style:top="{(stageH - box.h) / 2 + cropRect.y}px"
+						style:width="{cropRect.w}px"
+						style:height="{cropRect.h}px"
+						onpointerdown={(e) => grab(e, 0, 0)}
+						onpointermove={pull}
+						onpointerup={letGo}
+						onpointercancel={letGo}
+						role="presentation"
+					>
+						{#each [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as [hx, hy] (`${hx},${hy}`)}
+							<i
+								class="handle"
+								class:corner={hx && hy}
+								class:l={hx < 0}
+								class:r={hx > 0}
+								class:t={hy < 0}
+								class:b={hy > 0}
+								style:cursor={hx && hy ? (hx === hy ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize'}
+								onpointerdown={(e) => grab(e, hx, hy)}
+								onpointermove={pull}
+								onpointerup={letGo}
+								onpointercancel={letGo}
+								role="presentation"
+							></i>
+						{/each}
+					</div>
 				{/if}
-				<button class="pill" disabled={!ready} onclick={() => (naming = '')}><Icon name="plus-lg" size={14} />{text.savePreset}</button>
-			{/if}
-		</aside>
+			</div>
+		</div>
+		{#if stripShown}
+			<div class="strip" in:rise out:rise={{ leaving: true }}>
+				<ImageChoices
+					items={[{ id: none, label: text.noPreset, src: thumbs[none] }, ...presets.map((p) => ({ id: p.id, label: p.name, src: thumbs[p.id] }))]}
+					selected={on?.id ?? none}
+					onpick={pick}
+					onmenu={(e, id) => {
+						const p = presets.find((x) => x.id === id);
+						if (p) presetMenu = { anchor: e.currentTarget as Element, preset: p };
+					}}
+				/>
+				<span class="grow"></span>
+				<ToolbarButton variant="secondary" icon="plus-lg" label={text.savePresetEllipsis} disabled={!ready} onclick={() => (naming = '')} />
+			</div>
+		{/if}
 	</div>
+	<Panel>
+		{#key tab}
+			<div in:crossfade>
+				{#if tab === 'adjust'}
+					{#each sections as s (s.id)}
+						{@const n = setCount(s.tools)}
+						<PanelSection title={text.sections[s.id]} bind:open={opened[s.id]} summary={n ? text.setCount(n) : undefined}>
+							{#snippet actions()}
+								{#if n}<ToolbarButton small icon="arrow-counterclockwise" title={text.resetIt(text.sections[s.id])} onclick={() => zero(s.tools)} />{/if}
+								{#if s.id === 'light'}<ToolbarButton small icon="magic" label={text.auto} pressed={autoOn} disabled={!ready} title={text.withKey(text.auto, text.keys.auto)} onclick={toggleAuto} />{/if}
+							{/snippet}
+							{#each s.tools as t (t)}
+								{@const lo = t === 'BlackWhite' ? 0 : -100}
+								<Slider
+									label={text.tools[t]}
+									value={edit.adjust[t] ?? 0}
+									min={lo}
+									track={tracks[t]}
+									disabled={!ready}
+									oninput={(v) => setTool(t, v)}
+									onchange={end}
+									onreset={() => zero([t])}
+									onkeydown={(e) => nudge(e, t, lo)}
+								/>
+							{/each}
+						</PanelSection>
+					{/each}
+				{:else}
+					<PanelSection title={text.crop} collapsible={false}>
+						{#snippet actions()}
+							{#if !uncropped}<ToolbarButton small icon="arrow-counterclockwise" title={text.resetIt(text.crop)} onclick={() => crop(readEdit(null, turn).crop)} />{/if}
+						{/snippet}
+						<ToolbarButton variant="secondary" icon="aspect-ratio" label={text.shapes[edit.crop.shape]} title={text.aspect} menu open={!!aspectAt} disabled={!ready} onclick={(e) => (aspectAt = aspectAt ? null : e.currentTarget)} />
+						<Slider
+							label={text.straighten}
+							value={edit.crop.angle}
+							min={-90}
+							max={90}
+							shown={degrees(edit.crop.angle)}
+							disabled={!ready}
+							oninput={(v) => (begin(), (edit = { ...edit, crop: fitted({ ...edit.crop, angle: v }, W, H) }))}
+							onchange={end}
+							onreset={() => crop(fitted({ ...edit.crop, angle: 0 }, W, H))}
+						/>
+						<div class="row">
+							<ToolbarButton variant="secondary" icon="arrow-counterclockwise" label={text.rotate} disabled={!ready} onclick={() => crop(turnedLeft(edit.crop))} />
+							<ToolbarButton variant="secondary" icon="symmetry-vertical" label={text.flip} disabled={!ready} onclick={() => crop(flipped(edit.crop))} />
+						</div>
+					</PanelSection>
+				{/if}
+			</div>
+		{/key}
+		{#snippet foot()}
+			{#if on}
+				{@const p = presets.find((x) => x.id === on?.id)}
+				<Slider label={p ? text.strengthOf(p.name) : text.strength} value={on.strength} min={0} shown="{on.strength}%" oninput={strengthTo} onchange={end} />
+			{/if}
+			<ToolbarButton variant="secondary" label={text.reset} title={text.resetAll} disabled={!setCount(tools)} onclick={() => zero(tools)} />
+		{/snippet}
+	</Panel>
+	<!-- Inside, so they take the editor's theme. -->
+	{#if versionsAt}<Menu items={versionItems()} anchor={versionsAt} pulldown onclose={() => (versionsAt = null)} />{/if}
+	{#if aspectAt}<Menu items={aspectItems()} anchor={aspectAt} pulldown onclose={() => (aspectAt = null)} />{/if}
+	{#if presetMenu}
+		{@const p = presetMenu.preset}
+		<Menu items={[{ label: text.deleteEllipsis, danger: true, run: () => void (deleting = p) }]} anchor={presetMenu.anchor} onclose={() => (presetMenu = null)} />
+	{/if}
 </div>
-{#if versionsAt}<ContextMenu items={versionItems()} anchor={versionsAt} below onclose={() => (versionsAt = null)} />{/if}
 {#if naming !== null}
 	<Dialog title={text.savePreset}>
 		<form onsubmit={(e) => (e.preventDefault(), savePreset())}>
@@ -454,86 +575,40 @@
 		-webkit-app-region: no-drag;
 		display: flex;
 		flex-direction: column;
-		background: var(--viewer-bg);
-		color: var(--on-photo);
+		background: var(--bg);
+		color: var(--text);
 	}
-	/* The viewer's header, its pills and its clearance of the window buttons. */
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-16);
-		padding: var(--space-12) var(--space-16);
-		padding-left: calc(env(titlebar-area-x, 0px) + var(--space-16));
-		padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--space-16));
-	}
-	.meta {
+	.grow {
 		flex: 1;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
 	}
-	.meta b {
-		font-size: var(--text-body);
-	}
-	.meta span {
-		font-family: var(--font-mono);
-		font-size: var(--text-subheadline);
-		color: var(--on-photo-muted);
-	}
-	.pill {
-		height: var(--size-chip);
-		padding: 0 var(--space-12);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: var(--space-6);
-		border-radius: var(--radius-full);
-		background: var(--on-photo-soft);
-		color: var(--on-photo);
-		font-size: var(--text-callout);
-		font-weight: var(--weight-semibold);
-		transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), filter var(--motion-fast) var(--ease-out);
-	}
-	.pill[aria-pressed='true'] {
-		background: var(--on-photo);
-		color: var(--bg);
-	}
-	/* Under the pointer one step up; a toggle that is on keeps its fill. */
-	.pill:hover:not(:disabled):not([aria-pressed='true']):not(.accent) {
-		background: var(--on-photo-hover);
-	}
-	.pill.accent:hover:not(:disabled) {
-		filter: brightness(1.06);
-	}
-	.auto {
-		align-self: flex-start;
+	.gap {
+		width: var(--space-8);
 		flex-shrink: 0;
-	}
-	.pill.icon {
-		width: var(--size-chip);
-		padding: 0;
-	}
-	.pill.accent {
-		background: var(--accent);
-		color: var(--on-accent);
-	}
-	.pill:disabled {
-		opacity: 0.4;
 	}
 	.failed {
 		color: var(--err);
 		font-size: var(--text-body);
+		white-space: nowrap;
 	}
 	.body {
 		flex: 1;
 		min-height: 0;
-		display: flex;
-	}
-	.stage {
-		flex: 1;
-		min-width: 0;
 		position: relative;
-		margin: 0 var(--space-24) var(--space-24);
+	}
+	/* The photo's place: what the panel, and the strip when it shows, leave. */
+	.stage {
+		position: absolute;
+		top: 0;
+		left: 0;
+		bottom: 0;
+		right: calc(var(--size-panel-editor) + 2 * var(--space-8));
+	}
+	.stage.above {
+		bottom: calc(var(--size-action) + var(--space-64) + var(--space-24));
+	}
+	.fit {
+		position: absolute;
+		inset: var(--space-24);
 		display: grid;
 		place-items: center;
 		overflow: hidden;
@@ -551,11 +626,18 @@
 		top: var(--space-16);
 		left: 50%;
 		translate: -50% 0;
+		padding: var(--space-6) var(--space-12);
+		border-radius: var(--radius-full);
+		background: var(--material);
+		backdrop-filter: blur(var(--size-blur));
+		color: var(--fg);
+		font-size: var(--text-callout);
+		line-height: var(--lh-callout);
+		font-weight: var(--weight-semibold);
 	}
-	/* CropFrame: the thirds, the corners, and around it the photo dimmed. */
 	.frame {
 		position: absolute;
-		box-shadow: 0 0 0 100vmax var(--scrim-photo-mid);
+		box-shadow: 0 0 0 100vmax var(--scrim);
 		outline: var(--size-hairline) solid var(--on-photo);
 		background:
 			linear-gradient(var(--on-photo-muted), var(--on-photo-muted)) 33.33% 0 / var(--size-hairline) 100% no-repeat,
@@ -565,156 +647,72 @@
 		cursor: move;
 		touch-action: none;
 	}
+	/* A side's grip, unseen, on its middle. */
 	.handle {
 		position: absolute;
+		left: 50%;
+		top: 50%;
 		width: var(--space-16);
 		height: var(--space-16);
 		translate: -50% -50%;
 	}
-	.handle.corner {
-		border: calc(2 * var(--size-stroke)) solid var(--on-photo);
+	.l {
+		left: 0;
 	}
-	aside {
-		width: var(--size-panel);
-		flex-shrink: 0;
-		box-sizing: border-box;
-		padding: var(--space-16) var(--space-24);
-		border-left: var(--size-hairline) solid var(--on-photo-soft);
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-20);
-		overflow-y: auto;
+	.r {
+		left: 100%;
 	}
-	.segmented {
-		flex-shrink: 0;
-		display: flex;
-		padding: var(--space-2);
-		height: var(--size-phone-segmented);
-		box-sizing: border-box;
-		border-radius: var(--radius-full);
-		background: var(--on-photo-soft);
+	.t {
+		top: 0;
 	}
-	.segmented button {
-		flex: 1;
-		border-radius: var(--radius-full);
-		color: var(--on-photo-muted);
-		font-size: var(--text-body);
-		transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+	.b {
+		top: 100%;
 	}
-	.segmented button:hover,
-	.chips button:hover {
-		color: var(--on-photo);
+	/* A corner: a bracket over the frame's corner, as CropFrame draws it. */
+	.corner {
+		translate: none;
+		border: 0 solid var(--on-photo);
 	}
-	.segmented button[aria-selected='true'] {
-		background: var(--field);
-		color: var(--on-photo);
-		font-weight: var(--weight-semibold);
+	.corner.l {
+		left: calc(-1 * var(--space-2));
+		border-left-width: calc(2 * var(--size-stroke));
 	}
-	/* Slider: the name, the value, and the track filled from zero to it. */
-	.slider {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		row-gap: var(--space-8);
-		font-size: var(--text-body);
-		color: var(--on-photo-muted);
+	.corner.r {
+		left: auto;
+		right: calc(-1 * var(--space-2));
+		border-right-width: calc(2 * var(--size-stroke));
 	}
-	.slider.set {
-		color: var(--on-photo);
+	.corner.t {
+		top: calc(-1 * var(--space-2));
+		border-top-width: calc(2 * var(--size-stroke));
 	}
-	.slider b {
-		font-family: var(--font-mono);
-		font-size: var(--text-subheadline);
-		font-weight: var(--weight-regular);
-		font-variant-numeric: tabular-nums;
+	.corner.b {
+		top: auto;
+		bottom: calc(-1 * var(--space-2));
+		border-bottom-width: calc(2 * var(--size-stroke));
 	}
-	.slider input {
-		grid-column: 1 / -1;
-		margin: 0;
-		height: var(--space-12);
-		appearance: none;
-		background:
-			linear-gradient(var(--on-photo), var(--on-photo)) min(var(--at), var(--zero)) 50% / calc(max(var(--at), var(--zero)) - min(var(--at), var(--zero))) var(--space-4) no-repeat,
-			linear-gradient(var(--on-photo-soft), var(--on-photo-soft)) 0 50% / 100% var(--space-4) no-repeat;
-		border-radius: var(--radius-full);
-		outline: none;
-	}
-	.slider input::-webkit-slider-thumb {
-		appearance: none;
-		width: var(--space-12);
-		height: var(--space-12);
-		border-radius: var(--radius-full);
-		background: var(--on-photo);
-		transition: box-shadow var(--motion-fast) var(--ease-out);
-	}
-	.slider input:focus-visible::-webkit-slider-thumb {
-		box-shadow: 0 0 0 var(--space-2) var(--accent);
-	}
-	.chips,
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-4);
-	}
-	.row {
-		gap: var(--space-8);
-	}
-	.chips button {
-		height: var(--size-chip);
-		padding: 0 var(--space-12);
-		border-radius: var(--radius-full);
-		color: var(--on-photo-muted);
-		font-size: var(--text-body);
-	}
-	.chips button[aria-pressed='true'] {
-		background: var(--on-photo-soft);
-		color: var(--on-photo);
-		font-weight: var(--weight-semibold);
-	}
-	.presets {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-4);
-	}
-	.preset {
-		height: var(--size-row-single);
+	/* The presets' strip, along the bottom of the photo's place, on the panel's material. */
+	.strip {
+		position: absolute;
+		left: var(--space-8);
+		bottom: var(--space-8);
+		right: calc(var(--size-panel-editor) + 3 * var(--space-8));
+		padding: var(--space-8);
 		display: flex;
 		align-items: center;
-		border-radius: var(--radius-8);
+		gap: var(--space-8);
+		background: var(--material);
+		backdrop-filter: blur(var(--size-blur));
+		border: var(--size-hairline) solid var(--border);
+		border-radius: var(--radius-12);
 	}
-	.preset.on {
-		background: var(--on-photo-soft);
-		font-weight: var(--weight-semibold);
-	}
-	.preset .name {
-		flex: 1;
-		min-width: 0;
-		height: 100%;
-		padding: 0 var(--space-12);
-		text-align: left;
-		color: var(--on-photo);
-		font-size: var(--text-body);
-		font-weight: inherit;
-	}
-	.drop {
-		width: var(--size-chip);
-		height: var(--size-chip);
-		display: grid;
-		place-items: center;
-		color: var(--on-photo-muted);
-		opacity: 0;
-		transition: opacity var(--motion-fast) var(--ease-out);
-	}
-	.preset:hover .drop,
-	.drop:focus-visible {
-		opacity: 1;
-	}
-	.none,
-	.why {
-		color: var(--on-photo-muted);
-		font-size: var(--text-body);
+	.row {
+		display: flex;
+		gap: var(--space-8);
 	}
 	.why {
 		color: var(--muted);
+		font-size: var(--text-body);
 	}
 	.field {
 		display: flex;
@@ -737,9 +735,7 @@
 		user-select: text;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		canvas.ready,
-		.pill,
-		.segmented button {
+		canvas.ready {
 			transition: none;
 		}
 	}

@@ -1,0 +1,340 @@
+<!-- homewend — Copyright (C) 2026 ruvido -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The window's one menu, as macOS draws one: a right click's, whose arrow
+     touches the end of the row it is for, its first item on the row's centre
+     line, or a toolbar button's pull-down, under it. -->
+<script module lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
+	import type { IconName } from '#lib/icons.js';
+	import { text } from '#lib/strings.js';
+
+	/** A row, or a hairline between groups of rows. Once any row has a
+	 *  check (on or off), every row keeps the column for it. */
+	export type MenuItem =
+		| {
+				label: string;
+				icon?: IconName;
+				check?: boolean;
+				/** Said after the label, in grey: "not saved". */
+				detail?: string;
+				shortcut?: string;
+				danger?: boolean;
+				disabled?: boolean;
+				run: () => void | Promise<void>;
+		  }
+		| { separator: true };
+
+	/** A folder's two items, or a photo's: open it, copy its path. The path
+	 *  may be asked of the engine only when an item is chosen. */
+	export function folderItems(path: string | (() => Promise<string>), file = false): MenuItem[] {
+		const where = async () => (typeof path === 'string' ? path : path());
+		return [
+			{
+				icon: 'folder2-open',
+				label: text.openInFolder,
+				// A photo's folder opens with the photo picked in it.
+				run: async () => {
+					const p = await where();
+					if (file) window.shell?.showInFolder(p);
+					else window.shell?.openFolder(p);
+				}
+			},
+			{
+				icon: 'copy',
+				label: text.copyFolderPath,
+				// The folder's path, as the item says, also for a photo.
+				run: async () => {
+					const p = await where();
+					await navigator.clipboard.writeText(file ? p.replace(/[\\/][^\\/]*$/, '') : p);
+				}
+			}
+		];
+	}
+</script>
+
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { ms, swap } from '#lib/motion.js';
+	let {
+		items,
+		anchor,
+		pulldown = false,
+		onclose
+	}: {
+		items: MenuItem[];
+		/** What opened it, a row, a tile or a button: the arrow touches its
+		 *  end, the keyboard goes back to it when the menu closes, and a
+		 *  button that pops it up (aria-haspopup) closes it when pressed again. */
+		anchor: Element;
+		/** A toolbar button's pull-down: under the button, its left edge on
+		 *  the button's, with no arrow. */
+		pulldown?: boolean;
+		onclose: () => void;
+	} = $props();
+
+	// Kept here: while the menu fades out its parent's anchor is gone already.
+	let opener = $state.raw(untrack(() => anchor));
+	$effect.pre(() => {
+		opener = anchor;
+	});
+	const at = $derived(opener.getBoundingClientRect());
+	let innerWidth = $state(Infinity);
+	let width = $state(0);
+	// The first row's centre from the menu's top, measured: the arrow points
+	// from there, and that is the line put on the row's centre.
+	let first = $state(0);
+	// Where the window ends, the menu opens to the left of its row instead.
+	let arrow = $state(0);
+	const flip = $derived(at.right + arrow + width > innerWidth);
+	const checks = $derived(items.some((i) => 'check' in i && i.check !== undefined));
+
+	let bubble = $state<HTMLElement>();
+	$effect(() => {
+		if (!bubble) return;
+		const row = bubble.querySelector('button');
+		if (row) first = bubble.clientTop + row.offsetTop + row.offsetHeight / 2;
+		// The arrow sticks out half its diagonal: its box is turned 45°.
+		arrow = parseFloat(getComputedStyle(bubble, '::before').width) / Math.SQRT2 || 0;
+		// It takes the keyboard, with no row lit until a key or the pointer
+		// picks one, as a menu opened by a click.
+		bubble.focus({ preventScroll: true });
+	});
+	// A button that pops the menu up (aria-haspopup) is not outside: pressed
+	// again, it closes it itself. A row or a tile that opened it is outside,
+	// as any other click.
+	const outside = (target: EventTarget | null) =>
+		!bubble?.contains(target as Node) &&
+		!(opener.hasAttribute('aria-haspopup') && opener.contains(target as Node));
+	// Its opener gone from the page, a row read again or scrolled away, the
+	// menu goes too, rather than point at nothing.
+	$effect(() => {
+		const gone = new MutationObserver(() => !opener.isConnected && onclose());
+		gone.observe(document.body, { childList: true, subtree: true });
+		return () => gone.disconnect();
+	});
+
+	const rows = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+	// The arrows walk the rows, round from the last to the first.
+	function step(by: number) {
+		const all = rows();
+		const i = all.indexOf(document.activeElement as HTMLButtonElement);
+		// With none of them lit, down starts at the first, up at the last.
+		const next = i < 0 ? (by > 0 ? 0 : all.length - 1) : (i + by + all.length) % all.length;
+		all[next]?.focus();
+	}
+	// A letter typed lights the next row that starts with it.
+	function jump(letter: string) {
+		const all = rows();
+		const from = all.indexOf(document.activeElement as HTMLButtonElement);
+		const order = [...all.slice(from + 1), ...all.slice(0, from + 1)];
+		order.find((b) => b.textContent?.trim().toLowerCase().startsWith(letter))?.focus();
+	}
+	// Closed by the keyboard or by a choice, the keyboard goes back to what
+	// opened it; where the person scrolled to stays.
+	function back() {
+		onclose();
+		(opener as HTMLElement).focus({ preventScroll: true });
+	}
+
+	// The row picked flashes once, then the menu fades and it runs.
+	let picked = $state(-1);
+	function pick(item: Extract<MenuItem, { run: unknown }>, i: number) {
+		if (picked >= 0) return;
+		picked = i;
+		setTimeout(() => {
+			back();
+			item.run();
+		}, ms('motion-fast'));
+	}
+</script>
+
+<svelte:window
+	bind:innerWidth
+	onkeydown={(e) => {
+		// Fading out, the keys are no longer its.
+		if (bubble?.inert || picked >= 0) return;
+		if (e.key === 'Escape' || (e.key === 'Tab' && bubble?.contains(document.activeElement))) {
+			e.preventDefault();
+			back();
+		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			step(e.key === 'ArrowDown' ? 1 : -1);
+		} else if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+			e.preventDefault();
+			jump(e.key.toLowerCase());
+		}
+	}}
+	onscrollcapture={(e) => {
+		// A long menu scrolls itself; anything else scrolling closes it.
+		if (bubble?.contains(e.target as Node)) return;
+		if (bubble?.contains(document.activeElement)) back();
+		else onclose();
+	}}
+	onresize={onclose}
+	onmousedown={(e) => outside(e.target) && onclose()}
+/>
+
+<!-- It appears at once, as macOS menus do, and fades out. -->
+<div
+	bind:this={bubble}
+	bind:offsetWidth={width}
+	out:swap={{ leaving: true }}
+	class="menu"
+	class:arrow={!pulldown}
+	class:flip={!pulldown && flip}
+	style:--tip="{first}px"
+	style:left={pulldown ? `min(${at.left}px, calc(100vw - ${width}px - var(--space-8)))` : `${flip ? at.left - arrow - width : at.right + arrow}px`}
+	style:top={pulldown ? `calc(${at.bottom}px + var(--space-4))` : `${at.top + at.height / 2 - first}px`}
+	style:max-height={pulldown ? `calc(100vh - ${at.bottom}px - var(--space-4) - var(--space-8))` : undefined}
+	role="menu"
+	tabindex="-1"
+	onpointerleave={() => picked < 0 && bubble?.focus({ preventScroll: true })}
+>
+	{#each items as item, i (i)}
+		{#if 'separator' in item}
+			<hr />
+		{:else}
+			<button
+				role={checks ? 'menuitemradio' : 'menuitem'}
+				aria-checked={checks ? !!item.check : undefined}
+				class:danger={item.danger}
+				class:flash={picked === i}
+				disabled={item.disabled}
+				onpointermove={(e) => picked < 0 && e.currentTarget.focus({ preventScroll: true })}
+				onclick={() => pick(item, i)}
+			>
+				{#if checks}<span class="check">{#if item.check}<Icon name="check-lg" />{/if}</span>{/if}
+				{#if item.icon}<Icon name={item.icon} />{/if}
+				<span class="label">{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>
+				{#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
+			</button>
+		{/if}
+	{/each}
+</div>
+
+<style>
+	.menu {
+		position: fixed;
+		/* Over the editor (31), under a dialog (40). */
+		z-index: 35;
+		min-width: var(--size-menu);
+		width: max-content;
+		padding: var(--space-4);
+		display: flex;
+		flex-direction: column;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		background: var(--raised);
+		border: var(--size-hairline) solid var(--border);
+		border-radius: var(--radius-8);
+		box-shadow: var(--shadow-menu);
+		outline: none;
+	}
+	/* The arrow: a square turned, its tip on the row's end. */
+	.arrow::before {
+		content: '';
+		position: absolute;
+		left: calc(-1 * var(--space-6));
+		top: calc(var(--tip) - var(--space-6) - var(--size-hairline));
+		width: var(--space-12);
+		height: var(--space-12);
+		box-sizing: border-box;
+		background: var(--raised);
+		border-left: var(--size-hairline) solid var(--border);
+		border-bottom: var(--size-hairline) solid var(--border);
+		transform: rotate(45deg);
+	}
+	.flip::before {
+		left: auto;
+		right: calc(-1 * var(--space-6));
+		transform: rotate(225deg);
+	}
+	/* The scroll a long menu needs clips the arrow: a long one is a pull-down. */
+	.arrow {
+		overflow: visible;
+	}
+	button {
+		flex-shrink: 0;
+		height: var(--size-menu-item);
+		display: flex;
+		align-items: center;
+		gap: var(--space-8);
+		padding: 0 var(--space-8);
+		border-radius: var(--radius-4);
+		color: var(--fg);
+		font-size: var(--text-body);
+		line-height: var(--lh-body);
+		text-align: left;
+		outline: none;
+		transition: none;
+	}
+	button :global(svg) {
+		flex-shrink: 0;
+		color: var(--muted);
+	}
+	.check {
+		width: var(--size-icon-sm);
+		flex-shrink: 0;
+		display: grid;
+		place-items: center;
+	}
+	.check :global(svg) {
+		color: var(--accent);
+	}
+	.label {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-8);
+		white-space: nowrap;
+	}
+	small {
+		color: var(--muted);
+		font-size: var(--text-callout);
+	}
+	kbd {
+		margin-left: var(--space-24);
+		color: var(--muted);
+		font: inherit;
+	}
+	/* The row under the pointer or the keys takes the system's selection grey;
+	   the check stays in the accent. */
+	button:focus {
+		background: var(--state-pressed);
+	}
+	button:focus > :global(svg) {
+		color: var(--fg);
+	}
+	button:disabled,
+	button:disabled :global(svg),
+	button:disabled kbd {
+		color: var(--faint);
+	}
+	.danger,
+	.danger :global(svg) {
+		color: var(--err);
+	}
+	.danger:focus {
+		background: var(--err-soft);
+	}
+	/* The row picked flashes once before the menu fades. */
+	.flash {
+		animation: flash var(--motion-fast) steps(2, jump-none);
+	}
+	@keyframes flash {
+		50% {
+			background: transparent;
+		}
+	}
+	hr {
+		margin: var(--space-4) var(--space-8);
+		border: 0;
+		border-top: var(--size-hairline) solid var(--line);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.flash {
+			animation: none;
+		}
+	}
+</style>

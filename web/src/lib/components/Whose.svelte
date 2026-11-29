@@ -5,7 +5,7 @@
      that takes its place. The import's (J1) and a phone's pairing (P2). -->
 <script lang="ts">
 	import Avatar from '#lib/components/Avatar.svelte';
-	import ContextMenu from '#lib/components/ContextMenu.svelte';
+	import Menu from '#lib/components/Menu.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { app, personOf } from '#lib/app.svelte.js';
 	import { text } from '#lib/strings.js';
@@ -46,12 +46,14 @@
 	{/if}
 </div>
 {#if menu}
-	<ContextMenu
+	<Menu
 		anchor={menu}
+		pulldown
 		onclose={() => (menu = null)}
 		items={[
-			...profiles.map((p) => ({ icon: p === profile ? ('check-lg' as const) : ('person' as const), label: p, run: () => void (typed = p) })),
-			{ icon: 'person-plus' as const, label: text.someoneElse, run: () => void ((typed = ''), (naming = true)) }
+			...profiles.map((p) => ({ check: p === profile, label: p, run: () => void (typed = p) })),
+			{ separator: true },
+			{ check: false, label: text.someoneElse, run: () => void ((typed = ''), (naming = true)) }
 		]}
 	/>
 {/if}

@@ -27,7 +27,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { pathOf, pictureOf, turned, type GridPhoto } from '#lib/api.js';
-	import ContextMenu, { folderItems } from './ContextMenu.svelte';
+	import Menu, { folderItems } from './Menu.svelte';
 	import { Opener } from '#lib/menu.svelte.js';
 	import { colourOf, initials } from '#lib/library.js';
 	import { swap } from '#lib/motion.js';
@@ -323,7 +323,7 @@
 		{/each}
 	</div>
 </div>
-{#if opener.menu}<ContextMenu items={folderItems(opener.menu.path, true)} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
+{#if opener.menu}<Menu items={folderItems(opener.menu.path, true)} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
 
 <style>
 	/* Its own ground: one the compositor scrolls by itself. */
