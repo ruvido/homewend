@@ -581,8 +581,9 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-		background: #ffffff14;
+		background: var(--on-photo-soft);
 		color: #fff;
+		transition: background var(--motion-fast) var(--ease-out);
 	}
 	.pill {
 		height: 32px;
@@ -591,10 +592,11 @@
 		align-items: center;
 		gap: 6px;
 		border-radius: 999px;
-		background: #ffffff14;
+		background: var(--on-photo-soft);
 		color: #fff;
 		font-size: var(--text-callout);
 		font-weight: 600;
+		transition: background var(--motion-fast) var(--ease-out);
 	}
 	/* Greyed when it cannot be done now, as the app's buttons are. */
 	.pill:disabled {
@@ -718,12 +720,13 @@
 		justify-content: center;
 	}
 	.pill[aria-pressed='true'] {
-		background: var(--on-photo-soft);
+		background: var(--field);
 	}
-	/* The pointer over a button lights it, as the pressed one is lit. */
-	.pill:hover:not(:disabled),
+	/* Under the pointer a button steps up one fill; a toggle that is on
+	   keeps its own, so one off never looks on. */
+	.pill:hover:not(:disabled):not([aria-pressed='true']),
 	.round:hover {
-		background: var(--on-photo-soft);
+		background: var(--on-photo-hover);
 	}
 	/* A heart given bounces. */
 	.heart.beat :global(svg) {
@@ -748,13 +751,13 @@
 	}
 	/* As wide as the sidebar; its text does not reflow while it opens. */
 	aside {
-		width: 248px;
+		width: var(--size-panel);
 		flex-shrink: 0;
 		overflow: hidden;
 	}
 	.rows {
 		box-sizing: border-box;
-		width: 248px;
+		width: var(--size-panel);
 		height: 100%;
 		padding: 16px 24px;
 		border-left: 1px solid var(--on-photo-soft);

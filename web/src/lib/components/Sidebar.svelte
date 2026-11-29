@@ -324,7 +324,7 @@
 
 <style>
 	nav {
-		width: 248px;
+		width: var(--size-panel);
 		height: 100%;
 		flex-shrink: 0;
 		display: flex;
