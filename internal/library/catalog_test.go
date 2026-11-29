@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -679,12 +680,20 @@ func TestTheLastOpeningClosesTheCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Page(Filter{}); err != nil {
-		t.Fatal(err)
+	// Pages at once: more connections than a pool keeps idle by default.
+	var pages sync.WaitGroup
+	for range 4 {
+		pages.Go(func() {
+			if _, err := r.Page(Filter{}); err != nil {
+				t.Error(err)
+			}
+		})
 	}
+	pages.Wait()
 	r.Close()
-	if r.db.Stats().OpenConnections == 0 {
-		t.Error("closed while the catalog is still open here")
+	r.Close() // a second time ends no one else's
+	if s := r.db.Stats(); s.OpenConnections == 0 || s.MaxIdleClosed > 0 {
+		t.Errorf("%d connections closed while the catalog is still open here", s.MaxIdleClosed)
 	}
 	w.Close()
 	if n := r.db.Stats().OpenConnections + w.db.Stats().OpenConnections; n != 0 {

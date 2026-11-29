@@ -131,6 +131,8 @@ type Catalog struct {
 	// Closed with the catalog: its connections outlive it (openPool).
 	prepared   []*sql.Stmt
 	preparedMu sync.Mutex
+	// A second Close would end another opening's (closePool).
+	closing sync.Once
 }
 
 func newCatalog(db *sql.DB, path string) *Catalog {
@@ -301,9 +303,16 @@ func openCatalog(path, options string) (*sql.DB, error) {
 	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err == nil && mode != "wal" {
 		return db, nil
 	}
-	closePool(path)
+	opened.Lock()
+	defer opened.Unlock()
+	// Its closing would cut another connection of this process off (opened):
+	// it is left by an opening that finds none.
+	if opened.users[path] > 1 {
+		return db, nil
+	}
+	release(path)
 	_ = leaveWAL(path) // not left, using the catalog says whether it can be used
-	return openPool(path, options)
+	return pool(path, options)
 }
 
 // opened is every catalog this process has open, by path: a pool of
@@ -325,6 +334,17 @@ var opened = struct {
 func openPool(path, options string) (*sql.DB, error) {
 	opened.Lock()
 	defer opened.Unlock()
+	return pool(path, options)
+}
+
+func closePool(path string) error {
+	opened.Lock()
+	defer opened.Unlock()
+	return release(path)
+}
+
+// pool and release are openPool and closePool, opened held.
+func pool(path, options string) (*sql.DB, error) {
 	dsn := catalogDSN(path, options)
 	db := opened.pools[path][dsn]
 	if db == nil {
@@ -343,9 +363,7 @@ func openPool(path, options string) (*sql.DB, error) {
 	return db, nil
 }
 
-func closePool(path string) error {
-	opened.Lock()
-	defer opened.Unlock()
+func release(path string) error {
 	if opened.users[path]--; opened.users[path] > 0 {
 		return nil
 	}
@@ -470,14 +488,17 @@ func OpenCatalogReadOnly(path string) (*Catalog, error) {
 	return newCatalog(db, path), nil
 }
 
-func (c *Catalog) Close() error {
-	c.preparedMu.Lock()
-	for _, st := range c.prepared {
-		st.Close()
-	}
-	c.prepared = nil
-	c.preparedMu.Unlock()
-	return closePool(c.path)
+func (c *Catalog) Close() (err error) {
+	c.closing.Do(func() {
+		c.preparedMu.Lock()
+		for _, st := range c.prepared {
+			st.Close()
+		}
+		c.prepared = nil
+		c.preparedMu.Unlock()
+		err = closePool(c.path)
+	})
+	return err
 }
 
 // Put records a photo, replacing whatever was known about it before. Safe to

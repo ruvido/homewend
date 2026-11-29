@@ -143,7 +143,7 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 	}
 	years.report(emit)
 
-	catalog, err := library.OpenCatalog(filepath.Join(f.Library, library.WorkDir, "catalog.db"))
+	catalog, err := library.OpenCatalog(catalogPath(f.Library))
 	if err != nil {
 		return Result{}, err
 	}
