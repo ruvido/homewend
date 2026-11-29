@@ -7,11 +7,12 @@
 		small = false,
 		onclick,
 		disabled = false,
+		title,
 		children
-	}: { small?: boolean; onclick?: () => void; disabled?: boolean; children: Snippet } = $props();
+	}: { small?: boolean; onclick?: () => void; disabled?: boolean; title?: string; children: Snippet } = $props();
 </script>
 
-<button class:small {onclick} {disabled}>{@render children()}</button>
+<button class:small {onclick} {disabled} {title}>{@render children()}</button>
 
 <style>
 	/* The primary button's size (see there). */

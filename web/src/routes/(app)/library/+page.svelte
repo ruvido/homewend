@@ -223,7 +223,9 @@
 		await refresh();
 	}
 	// Esc closes the date's dialog, else lets the photos go, else closes the search; the viewer has its own.
-	// Ctrl+A or ⌘A picks all the photos shown, Ctrl+F or ⌘F searches them.
+	// Ctrl+A or ⌘A picks all the photos shown, Ctrl+F or ⌘F searches them;
+	// Ctrl+[ and Ctrl+] (⌘ on a Mac) turn the ones picked, as in Lightroom;
+	// Delete or ⌫ (⌘⌫ too, as in Photos) asks to delete them.
 	function key(e: KeyboardEvent) {
 		const free = open === null && !dating && !asking && !takingOut && !emptying && place.kind !== 'missing';
 		const ctrl = e.ctrlKey || e.metaKey;
@@ -235,6 +237,14 @@
 			e.preventDefault();
 			selected = new Set(photos.map((p) => p.id));
 			return;
+		}
+		if ((e.key === '[' || e.key === ']') && ctrl && free && selected.size > 0 && editable) {
+			e.preventDefault();
+			return turnPicked(e.key === ']');
+		}
+		if ((e.key === 'Delete' || e.key === 'Backspace') && free && selected.size > 0 && !(e.target instanceof HTMLInputElement) && actsOf(pickedCopies).includes(del)) {
+			e.preventDefault();
+			return act(del, pickedCopies);
 		}
 		// A menu open takes its own Esc.
 		if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element).closest?.('[role=menu]')) return;
@@ -393,7 +403,7 @@
 	{/if}
 	{#if selected.size > 0}
 		<div class="selbar">
-			<button class="close" aria-label={text.clearSelection} onclick={() => (selected = new Set())}><Icon name="x-lg" size={20} /></button>
+			<button class="close" aria-label={text.clearSelection} title={text.withKey(text.clearSelection, text.keys.esc)} onclick={() => (selected = new Set())}><Icon name="x-lg" size={20} /></button>
 			<b>{text.selected(selected.size)}</b>
 			{#if applied}
 				{@const a = applied}
@@ -402,8 +412,8 @@
 			{/if}
 			{#if markFailed && !asking}<span class="failed">{markFailed}</span>{/if}
 			{#if editable}
-				<SecondaryButton small onclick={() => turnPicked(false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
-				<SecondaryButton small onclick={() => turnPicked(true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
+				<SecondaryButton small title={text.withKey(text.rotateLeft, text.keys.rotateLeft)} onclick={() => turnPicked(false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
+				<SecondaryButton small title={text.withKey(text.rotateRight, text.keys.rotateRight)} onclick={() => turnPicked(true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
 				<SecondaryButton small onclick={() => (dating = true)}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</SecondaryButton>
 				<SecondaryButton small onclick={() => (presetting = true)}><Icon name="palette" size={14} />{text.applyPreset}</SecondaryButton>
 				{#if copyable.length > 0}
@@ -414,7 +424,7 @@
 				{/if}
 			{/if}
 			{#each actsOf(pickedCopies) as a (a.label)}
-				<SecondaryButton small onclick={() => act(a, pickedCopies)}><Icon name={a.icon} size={14} />{a.label}</SecondaryButton>
+				<SecondaryButton small title={a === del ? text.withKey(a.label, text.keys.del) : undefined} onclick={() => act(a, pickedCopies)}><Icon name={a.icon} size={14} />{a.label}</SecondaryButton>
 			{/each}
 		</div>
 	{/if}
