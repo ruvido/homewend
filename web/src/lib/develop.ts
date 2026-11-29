@@ -40,9 +40,16 @@ const none = (c: Crop) => c.turns === 0 && !c.flip && c.angle === 0 && c.w > 0.9
  *  computer's turn (anticlockwise) starts turned as it is shown. */
 export function readEdit(value: unknown, turn = 0): Edit {
 	const v = (value ?? {}) as { adjust?: Record<string, number>; crop?: Partial<Crop> };
+	// As edit.md reads them: whole numbers, cut towards 0, a value past a range its end.
+	const int = (x: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.trunc(Number(x)) || 0));
 	const adjust: Edit['adjust'] = {};
-	for (const t of tools) if (v.adjust?.[t]) adjust[t] = v.adjust[t];
-	const crop = v.crop ? { ...whole, ...v.crop, turns: ((v.crop.turns ?? 0) % 4 + 4) % 4 } : { ...whole, turns: value ? 0 : (4 - (turn % 4)) % 4 };
+	for (const t of tools) {
+		const n = int(v.adjust?.[t], t === 'BlackWhite' ? 0 : -100, 100);
+		if (n) adjust[t] = n;
+	}
+	const crop = v.crop
+		? { ...whole, ...v.crop, turns: ((int(v.crop.turns, -1e9, 1e9) % 4) + 4) % 4, angle: int(v.crop.angle, -90, 90) }
+		: { ...whole, turns: value ? 0 : (4 - (turn % 4)) % 4 };
 	if (!shapes.includes(crop.shape)) crop.shape = 'Free';
 	return { adjust, crop };
 }
@@ -123,7 +130,7 @@ export function fitted(c: Crop, W: number, H: number): Crop {
 }
 
 /** The farthest of the way from a crop to another that keeps the frame on the photo. */
-export function towards(from: Crop, to: Crop, W: number, H: number): Crop {
+function towards(from: Crop, to: Crop, W: number, H: number): Crop {
 	if (fits(to, W, H)) return to;
 	const at = (s: number): Crop => ({ ...to, x: from.x + (to.x - from.x) * s, y: from.y + (to.y - from.y) * s, w: from.w + (to.w - from.w) * s, h: from.h + (to.h - from.h) * s });
 	let lo = 0, hi = 1;
@@ -157,7 +164,7 @@ export function shaped(c: Crop, to: Shape, W: number, H: number): Crop {
 }
 
 /** The ratio a shape holds the frame to, width over height, for a crop; none for Free. */
-export function ratioOf(c: Crop, W: number, H: number): number | undefined {
+function ratioOf(c: Crop, W: number, H: number): number | undefined {
 	if (c.shape === 'Free') return undefined;
 	const f = frameOf(c, W, H);
 	return f.fw / f.fh;
@@ -290,10 +297,15 @@ function daylight(m: number) {
 }
 const enc = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 
+/** The size of Clarity's base of a picture w × h: 96 on the long side. */
+function baseSize(w: number, h: number) {
+	const long = Math.max(w, h);
+	return [Math.max(Math.floor((192 * w + long) / (2 * long)), 1), Math.max(Math.floor((192 * h + long) / (2 * long)), 1)];
+}
+
 /** Clarity's base: the light of the whole picture, blurred, 96 on the long side (edit.md, d). */
 function baseOf(px: Uint8ClampedArray, w: number, h: number) {
-	const long = Math.max(w, h);
-	const bw = Math.max(Math.floor((192 * w + long) / (2 * long)), 1), bh = Math.max(Math.floor((192 * h + long) / (2 * long)), 1);
+	const [bw, bh] = baseSize(w, h);
 	let values = new Float32Array(bw * bh), other = new Float32Array(bw * bh);
 	for (let j = 0; j < 8 * bh; j++) {
 		const row = Math.floor(((2 * j + 1) * h) / (16 * bh)) * w;
@@ -317,12 +329,6 @@ function baseOf(px: Uint8ClampedArray, w: number, h: number) {
 		blur(values, other, bw, bh, bw);
 	}
 	return { bw, bh, bytes: Uint8Array.from(values, (v) => Math.min(Math.max(Math.trunc(v + 0.5), 0), 255)) };
-}
-
-/** Where what is drawn stands: the frame alone, filling the canvas, or, while
- *  cropping, the whole photo turned about its middle with the frame on it. */
-export interface View {
-	cropping: boolean;
 }
 
 /** The photo developed with an edit into a canvas, by the GPU. */
@@ -396,8 +402,7 @@ export class Developer {
 		const gl = this.gl;
 		// Only the px the base reads: the grid of 8 a base px, each the px under its
 		// middle, as a drawing without smoothing takes them.
-		const long = Math.max(this.W, this.H);
-		const gw = 8 * Math.max(Math.floor((192 * this.W + long) / (2 * long)), 1), gh = 8 * Math.max(Math.floor((192 * this.H + long) / (2 * long)), 1);
+		const [gw, gh] = baseSize(this.W, this.H).map((n) => 8 * n);
 		const c = new OffscreenCanvas(gw, gh).getContext('2d')!;
 		c.imageSmoothingEnabled = false;
 		c.drawImage(this.img, 0, 0, gw, gh);
@@ -426,15 +431,16 @@ export class Developer {
 		return { k, o: [(x0 + x1) / 2 - (cw * k) / 2, (y0 + y1) / 2 - (ch * k) / 2], frame: f };
 	}
 
-	/** Draws the edit into the canvas, as large as it is. */
-	draw(e: Edit, view: View) {
+	/** Draws the edit into the canvas, as large as it is: the frame alone, filling it,
+	 *  or, cropping, the whole photo turned about its middle with the frame on it. */
+	draw(e: Edit, cropping: boolean) {
 		const gl = this.gl;
 		const cw = this.canvas.width, ch = this.canvas.height;
 		const f = frameOf(e.crop, this.W, this.H);
 		const [m0, m1, m3, m4] = f.m;
 		// From a canvas px to S: S = o + px·k.
 		let kx: number, ky: number, o: number[];
-		if (view.cropping) {
+		if (cropping) {
 			const v = this.cropView(e, cw, ch);
 			kx = ky = v.k;
 			o = v.o;
@@ -450,7 +456,7 @@ export class Developer {
 		gl.uniform2f(this.at('size'), this.W, this.H);
 		gl.uniform2f(this.at('frameSize'), f.w, f.h);
 		gl.uniform1f(this.at('height'), ch);
-		gl.uniform1i(this.at('cropping'), view.cropping ? 1 : 0);
+		gl.uniform1i(this.at('cropping'), cropping ? 1 : 0);
 		const v = tools.map((t) => (e.adjust[t] ?? 0) / 100);
 		gl.uniform1fv(this.at('v'), v);
 		// a: Exposure and Warmth, worked once per edit.
@@ -467,15 +473,5 @@ export class Developer {
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-	}
-
-	/** The pixels drawn, top row first: for the probe that compares them with the engine's. */
-	read() {
-		const gl = this.gl, w = this.canvas.width, h = this.canvas.height;
-		const out = new Uint8Array(w * h * 4);
-		gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
-		const flipped = new Uint8Array(out.length);
-		for (let y = 0; y < h; y++) flipped.set(out.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
-		return flipped;
 	}
 }

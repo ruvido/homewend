@@ -3,24 +3,26 @@
 <!-- ED9: a preset on the photos picked, each keeping its crop. What each was
      comes back, for Undo. -->
 <script lang="ts">
-	import { adjustPhotos, getSettings, photosIn, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
+	import { adjustPhotos, getSettings, photosIn, type GridPhoto, type Preset, type Shown, type Undo } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
 
-	let { photos, onclose }: { photos: GridPhoto[]; onclose: (done?: { name: string; before: (object | null)[]; shown: Shown[] }) => void } = $props();
+	let { photos, onclose }: { photos: GridPhoto[]; onclose: (done?: { name: string; undo: Undo; shown: Shown[] }) => void } = $props();
 	let presets = $state<Preset[]>([]);
 	let picked = $state<Preset>();
 	let busy = $state(false);
 	let failed = $state('');
-	getSettings().then((s) => ((presets = s.presets ?? []), (picked = presets[0])));
+	getSettings()
+		.then((s) => ((presets = s.presets ?? []), (picked = presets[0])))
+		.catch(() => (failed = text.notOpened));
 	async function apply() {
 		if (!picked) return;
 		busy = true;
 		try {
-			const { before, shown } = await adjustPhotos(photos, picked.adjust);
-			onclose({ name: picked.name, before, shown });
+			const { undo, shown } = await adjustPhotos(photos, picked.adjust);
+			onclose({ name: picked.name, undo, shown });
 		} catch {
 			failed = text.notSaved;
 		} finally {

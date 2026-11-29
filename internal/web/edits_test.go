@@ -158,8 +158,9 @@ func TestTheWindowSavesAnEdit(t *testing.T) {
 	editIs := func(want string) {
 		t.Helper()
 		_, body := window.gets("/api/edit/" + hash + "?profile=ron")
-		if got := string(body); got != `{"value":`+want+"}\n" && got != `{"value":`+want+"}" {
-			t.Errorf("read back %s, want %s", got, want)
+		var got struct{ Value json.RawMessage }
+		if json.Unmarshal(body, &got) != nil || string(got.Value) != want {
+			t.Errorf("read back %s, want %s", body, want)
 		}
 	}
 	photo := fmt.Sprintf(`{"hash":%q,"profile":"ron"}`, hash)
@@ -175,14 +176,15 @@ func TestTheWindowSavesAnEdit(t *testing.T) {
 		t.Fatalf("the phone heard %d %+v", code, a)
 	}
 	var preset struct {
-		Before []json.RawMessage
-		Shown  []library.Shown
+		Shown []library.Shown
+		Undo  json.RawMessage
 	}
 	send("/api/adjust", `{"photos":[`+photo+`],"adjust":{"Warmth":30}}`, &preset)
-	if len(preset.Before) != 1 || string(preset.Before[0]) != value || preset.Shown[0].Edit == saved.Shown[0].Edit {
+	if len(preset.Shown) != 1 || preset.Shown[0].Edit == saved.Shown[0].Edit {
 		t.Fatalf("%+v", preset)
 	}
 	editIs(`{"adjust":{"Warmth":30},"tools":2}`)
-	send("/api/edits", `{"photos":[`+photo+`],"edits":[`+string(preset.Before[0])+`]}`, &saved)
+	// Undo sends back what it was given.
+	send("/api/edits", string(preset.Undo), &saved)
 	editIs(value)
 }

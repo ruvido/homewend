@@ -21,21 +21,18 @@ type Shown struct {
 }
 
 // EditOf is the edit of a photo, or of its copy, as its JSON, "null" for
+// none, and the quarter turns the computer gave the photo, drawn while it has
 // none; fs.ErrNotExist for a photo the catalog lacks.
-func (c *Catalog) EditOf(k Key, copy string) (value string, err error) {
+func (c *Catalog) EditOf(k Key, copy string) (value string, turn int, err error) {
 	err = c.inTx(func(tx *sql.Tx) error {
-		edits, err := markIn(tx, Edit, copy != "")
-		if err != nil {
-			return err
-		}
-		was, err := edits.of(k, copy)
-		if err == nil && was.id == 0 {
+		row, err := newEditor(tx).change(CopyKey{k, copy}, 0, nil)
+		if err == nil && !row.found {
 			err = fs.ErrNotExist
 		}
-		value = was.value
+		value, turn = row.before, row.turn
 		return err
 	})
-	return value, err
+	return value, turn, err
 }
 
 // SetEdits gives photos, or their copies, the edits made in the window, each
@@ -49,71 +46,118 @@ func (c *Catalog) SetEdits(photos []CopyKey, values []string) ([]Shown, error) {
 		if _, err := edit.Parse([]byte(v)); err != nil {
 			return nil, fmt.Errorf("the edit of %s: %w", photos[i].Hash, err)
 		}
-		if edit.Removes([]byte(v)) {
-			values[i] = "null"
-		}
 	}
-	_, shown, err := c.changeEdits(photos, func(i int, _ string, _ int) (string, bool) { return values[i], true })
+	shown := make([]Shown, len(photos))
+	err := c.inTx(func(tx *sql.Tx) error {
+		ed, now := newEditor(tx), time.Now().UnixMilli()
+		for i, p := range photos {
+			row, err := ed.change(p, now, func(string, int) (string, bool) { return values[i], true })
+			if err != nil {
+				return err
+			}
+			shown[i] = row.shown
+		}
+		return nil
+	})
 	return shown, err
 }
 
 // Adjust gives photos, or their copies, the tools of a preset, each keeping
 // its crop; a photo the computer turned keeps its turn in its edit. It says
-// what each edit was, to put back, and how each is shown now. A video, or an
-// edit this program cannot read, is left as it was.
-func (c *Catalog) Adjust(photos []CopyKey, adjust map[string]int) (before []string, shown []Shown, err error) {
-	return c.changeEdits(photos, func(_ int, was string, turn int) (string, bool) {
-		if was == "null" && turn != 0 {
-			var err error
-			if was, err = turned(was, turn, 0); err != nil {
-				return "", false
-			}
-		}
-		out, err := edit.Adjusted([]byte(was), adjust)
-		return string(out), err == nil
-	})
-}
-
-// changeEdits gives each photo, or copy, the edit to makes of the one it has
-// and its turn, when ok; one the catalog lacks is left out, and so is a video.
-// It says what each was ("null" for none) and how each is shown now.
-func (c *Catalog) changeEdits(photos []CopyKey, to func(i int, was string, turn int) (value string, ok bool)) (before []string, shown []Shown, err error) {
-	before, shown = make([]string, len(photos)), make([]Shown, len(photos))
+// how each is shown now, and, to put back with SetEdits, those it changed and
+// what their edits were. A video, or an edit this program cannot read, is
+// left as it was.
+func (c *Catalog) Adjust(photos []CopyKey, adjust map[string]int) (shown []Shown, changed []CopyKey, before []string, err error) {
+	shown = make([]Shown, len(photos))
 	err = c.inTx(func(tx *sql.Tx) error {
-		now := time.Now().UnixMilli()
+		ed, now := newEditor(tx), time.Now().UnixMilli()
 		for i, p := range photos {
-			var name string
-			var turn int
-			err := tx.QueryRow(`SELECT name, turn FROM library_photos WHERE hash = ? AND profile = ?`, p.Hash, p.Profile).Scan(&name, &turn)
-			if errors.Is(err, sql.ErrNoRows) {
-				before[i] = "null"
-				continue
-			} else if err != nil {
-				return err
-			}
-			edits, err := markIn(tx, Edit, p.Copy != "")
+			row, err := ed.change(p, now, func(was string, turn int) (string, bool) {
+				if was == "null" && turn != 0 {
+					var err error
+					if was, err = turned(was, turn, 0); err != nil {
+						return "", false
+					}
+				}
+				out, err := edit.Adjusted([]byte(was), adjust)
+				return string(out), err == nil
+			})
 			if err != nil {
 				return err
 			}
-			was, err := edits.of(p.Key, p.Copy)
-			if err != nil {
-				return err
-			}
-			before[i] = was.value
-			value, ok := to(i, was.value, turn)
-			if !ok || IsVideo(name) {
-				value = was.value
-			} else if _, err := edits.give(p.Key, p.Copy, was, mark{value: value, at: now}); err != nil {
-				return err
-			}
-			// A photo's own turn is drawn only while it has no edit.
-			if value == "null" {
-				shown[i] = Shown{Turn: turn}
-			} else {
-				shown[i] = Shown{Edit: EditDigest(value)}
+			shown[i] = row.shown
+			if row.given {
+				changed, before = append(changed, p), append(before, row.before)
 			}
 		}
 		return nil
 	})
-	return before, shown, err
+	return shown, changed, before, err
+}
+
+// editor reads and gives the edits of photos and copies in one write, its
+// two markers prepared once.
+type editor struct {
+	tx      *sql.Tx
+	markers map[bool]*marker
+}
+
+func newEditor(tx *sql.Tx) *editor { return &editor{tx: tx, markers: map[bool]*marker{}} }
+
+// editRow is a photo's edit changed, or not.
+type editRow struct {
+	found, video, given bool
+	before              string // its edit as it was, "null" for none
+	turn                int    // the computer's turn
+	shown               Shown
+}
+
+// change gives the photo p, or its copy, the edit to makes of the one it has
+// and its turn, when ok; with no to, it only reads. A video is left as it is.
+// An edit that changes nothing is none, as edit.md asks writers to say.
+func (e *editor) change(p CopyKey, now int64, to func(was string, turn int) (value string, ok bool)) (row editRow, err error) {
+	var name string
+	err = e.tx.QueryRow(`SELECT name, turn FROM library_photos WHERE hash = ? AND profile = ?`, p.Hash, p.Profile).Scan(&name, &row.turn)
+	if errors.Is(err, sql.ErrNoRows) {
+		return editRow{before: "null"}, nil
+	} else if err != nil {
+		return row, err
+	}
+	row.found, row.video = true, IsVideo(name)
+	m := e.markers[p.Copy != ""]
+	if m == nil {
+		made, err := markIn(e.tx, Edit, p.Copy != "")
+		if err != nil {
+			return row, err
+		}
+		m = &made
+		e.markers[p.Copy != ""] = m
+	}
+	was, err := m.of(p.Key, p.Copy)
+	if err != nil {
+		return row, err
+	}
+	row.before = was.value
+	value := was.value
+	if to != nil && !row.video {
+		if v, ok := to(was.value, row.turn); ok {
+			if edit.Removes([]byte(v)) {
+				v = "null"
+			}
+			if row.given, err = m.give(p.Key, p.Copy, was, mark{value: v, at: now}); err != nil {
+				return row, err
+			}
+			if row.given {
+				value = v
+			}
+		}
+	}
+	// A photo's own turn is drawn only while it has no edit drawn here: one
+	// by a newer program is kept, and the photo shown as it came, turned.
+	if digest := EditDigest(value); digest != "" {
+		row.shown = Shown{Edit: digest}
+	} else {
+		row.shown = Shown{Turn: row.turn}
+	}
+	return row, nil
 }

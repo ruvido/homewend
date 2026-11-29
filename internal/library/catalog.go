@@ -920,35 +920,21 @@ func setState(tx *sql.Tx, state State, photos []Key, on bool) ([]Key, error) {
 // file's turn is the photo's.
 func (c *Catalog) Turn(k Key, copy string, quarters int) (turn int, digest string, err error) {
 	err = c.inTx(func(tx *sql.Tx) error {
-		var name string
-		err := tx.QueryRow(`SELECT name, turn FROM library_photos WHERE hash = ? AND profile = ?`, k.Hash, k.Profile).Scan(&name, &turn)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fs.ErrNotExist
-		} else if err != nil {
-			return err
+		row, err := newEditor(tx).change(CopyKey{k, copy}, time.Now().UnixMilli(), func(was string, turn int) (string, bool) {
+			if copy == "" && was == "null" {
+				return "", false // the photo's own turn, below
+			}
+			value, err := turned(was, turn, quarters)
+			return value, err == nil
+		})
+		if err != nil || !row.found {
+			return cmp.Or(err, fs.ErrNotExist)
 		}
-		edits, err := markIn(tx, Edit, copy != "")
-		if err != nil {
-			return err
+		turn, digest = row.shown.Turn, row.shown.Edit
+		if copy == "" && (row.before == "null" || row.video) {
+			turn = (row.turn + quarters) % 4
+			_, err = tx.Exec(`UPDATE library_photos SET turn = ? WHERE hash = ? AND profile = ?`, turn, k.Hash, k.Profile)
 		}
-		was, err := edits.of(k, copy)
-		if err != nil {
-			return err
-		}
-		if copy == "" && (!was.on() || IsVideo(name)) {
-			turn = (turn + quarters) % 4
-			_, err := tx.Exec(`UPDATE library_photos SET turn = ? WHERE id = ?`, turn, was.id)
-			return err
-		}
-		if IsVideo(name) {
-			return nil
-		}
-		value, err := turned(was.value, turn, quarters)
-		if err != nil {
-			return nil
-		}
-		turn, digest = 0, EditDigest(value)
-		_, err = edits.give(k, copy, was, mark{value: value, at: time.Now().UnixMilli()})
 		return err
 	})
 	return turn, digest, err

@@ -766,7 +766,7 @@ func TestAdjusted(t *testing.T) {
 	if _, err := Adjusted([]byte(`{"adjust":{},"tools":3}`), map[string]int{"Warmth": 30}); !errors.Is(err, ErrNewer) {
 		t.Errorf("newer: %v", err)
 	}
-	if _, err := Adjusted(nil, map[string]int{"Warmth": 300}); err != nil {
-		t.Errorf("past the end is the end: %v", err)
+	if got, err := Adjusted(nil, map[string]int{"Warmth": 300, "BlackWhite": -5}); err != nil || string(got) != `{"adjust":{"Warmth":100},"tools":2}` {
+		t.Errorf("past the end is the end: %s %v", got, err)
 	}
 }

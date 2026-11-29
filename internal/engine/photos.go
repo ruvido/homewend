@@ -560,13 +560,13 @@ func Turn(k library.Key, copy string, right bool) (shown library.Shown, err erro
 }
 
 // EditOf is the edit of a photo of the library, or of its copy, as its
-// JSON: "null" for none.
-func EditOf(k library.Key, copy string) (value string, err error) {
+// JSON, "null" for none, and the turn the computer gave the photo.
+func EditOf(k library.Key, copy string) (value string, turn int, err error) {
 	err = withCatalog(func(c *library.Catalog) error {
-		value, err = c.EditOf(k, copy)
+		value, turn, err = c.EditOf(k, copy)
 		return err
 	})
-	return value, err
+	return value, turn, err
 }
 
 // SetEdits keeps the edits made in the window, values[i] of photos[i], and
@@ -581,15 +581,15 @@ func SetEdits(photos []library.CopyKey, values []string) ([]library.Shown, error
 	return shown, err
 }
 
-// Adjust gives photos a preset's tools, each keeping its crop, and says what
-// their edits were, to put back, and how each is shown now.
-func Adjust(photos []library.CopyKey, adjust map[string]int) (before []string, shown []library.Shown, err error) {
+// Adjust gives photos a preset's tools, each keeping its crop, and says how
+// each is shown now, and those it changed with their edits before, to put back.
+func Adjust(photos []library.CopyKey, adjust map[string]int) (shown []library.Shown, changed []library.CopyKey, before []string, err error) {
 	err = withCatalog(func(c *library.Catalog) (err error) {
-		before, shown, err = c.Adjust(photos, adjust)
+		shown, changed, before, err = c.Adjust(photos, adjust)
 		return err
 	})
 	lookNow()
-	return before, shown, err
+	return shown, changed, before, err
 }
 
 // withCatalog runs do on the library's catalog; fs.ErrNotExist when there is

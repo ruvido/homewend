@@ -242,8 +242,16 @@ func Adjusted(data []byte, adjust map[string]int) ([]byte, error) {
 			return nil, err
 		}
 	}
+	// Written as writers keep them: in range, and none at 0.
 	set := map[string]int{}
 	for name, v := range adjust {
+		if tool := slices.Index(toolNames[:], name); tool >= 0 {
+			low := -100
+			if tool == blackWhite {
+				low = 0
+			}
+			v = min(max(v, low), 100)
+		}
 		if v != 0 {
 			set[name] = v
 		}

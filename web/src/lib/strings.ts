@@ -464,6 +464,7 @@ export const text = {
 	apply: 'Apply',
 	presetOn: (name: string, n: number) => `${name} on ${count(n, 'photo')}`,
 	notSaved: 'Not saved. Try again.',
+	notOpened: 'The photo could not be opened.',
 	noEditor: 'This computer cannot draw the editor (no WebGL 2).',
 	inDevelopment: (line: string) => `${line} · Developing`,
 	editedNewer: (line: string) => `${line} · Edited in a newer Homewend`,

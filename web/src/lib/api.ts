@@ -322,15 +322,18 @@ export const turn = (p: PhotoKey, right: boolean) =>
 	call<Shown>('POST', `/api/turn/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : '') + (right ? '&right' : ''));
 /** A copy of each photo, as it is shown: the copies made. */
 export const makeCopies = (photos: PhotoKey[]) => call<{ copies: PhotoKey[] }>('POST', '/api/copy', { photos: photos.map(keyOf) });
-/** A photo's edit, or its copy's, as its JSON object: null for none. */
-export const getEdit = (p: PhotoKey) =>
-	call<{ value: object | null }>('GET', `/api/edit/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : '')).then((r) => r.value);
+/** A photo's edit, or its copy's, as its JSON object (null for none), and the turn the computer gave the photo, drawn while it has none. */
+export const getEdit = (p: PhotoKey) => call<{ value: object | null; turn: number }>('GET', `/api/edit/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : ''));
 /** Edits saved, or put back: each photo its own JSON, null for none; how each is shown now. */
 export const saveEdits = (photos: PhotoKey[], edits: (string | null)[]) =>
 	call<{ shown: Shown[] }>('POST', '/api/edits', { photos: photos.map(keyOf), edits: edits.map((e) => (e === null ? null : JSON.parse(e))) }).then((r) => r.shown);
-/** A preset's tools on photos picked, each keeping its crop: their edits before, to put back, and how each is shown now. */
+/** What puts edits back as they were: those changed, and their edits. */
+export type Undo = { photos: PhotoKey[] | null; edits: (object | null)[] | null };
+/** A preset's tools on photos picked, each keeping its crop: how each is shown now, and what Undo sends back. */
 export const adjustPhotos = (photos: PhotoKey[], adjust: Record<string, number>) =>
-	call<{ before: (object | null)[]; shown: Shown[] }>('POST', '/api/adjust', { photos: photos.map(keyOf), adjust });
+	call<{ shown: Shown[]; undo: Undo }>('POST', '/api/adjust', { photos: photos.map(keyOf), adjust });
+/** Edits put back as they were. */
+export const undoEdits = (u: Undo) => call<{ shown: Shown[] }>('POST', '/api/edits', u).then((r) => r.shown);
 /** A square picture turned as the person turned the photo. */
 export const turned = (p: { turn?: number }) => (p.turn ? `rotate(${-90 * p.turn}deg)` : undefined);
 export interface PhotoAbout {

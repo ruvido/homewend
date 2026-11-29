@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
-	import { convertNegatives, copiesOf, getPhotos, saveEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown } from '#lib/api.js';
+	import { convertNegatives, copiesOf, getPhotos, undoEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown, type Undo } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { placeOf, urlOf } from '#lib/places.js';
@@ -84,7 +84,21 @@
 	let dating = $state(false);
 	// ED9: a preset on the photos picked, and what they were, for Undo.
 	let presetting = $state(false);
-	let applied = $state<{ line: string; photos: GridPhoto[]; before: (object | null)[] } | null>(null);
+	let applied = $state<{ line: string; undo: Undo } | null>(null);
+	// Offered for the photos it was done to, while they are the ones picked.
+	$effect(() => {
+		void selected;
+		untrack(() => (applied = null));
+	});
+	async function undoPreset(u: Undo) {
+		applied = null;
+		try {
+			const shown = await undoEdits(u);
+			turned(new Map((u.photos ?? []).map((p, i) => [idOf(p), shown[i]])));
+		} catch {
+			markFailed = text.notSaved;
+		}
+	}
 	// A photo given a date in the viewer: it is opened again where the list,
 	// loaded again, now has it.
 	let reopen: string | null = null;
@@ -95,7 +109,6 @@
 		void hidden;
 		void filter;
 		selected = new Set();
-		applied = null;
 		anchor = -1;
 		markFailed = '';
 	});
@@ -385,7 +398,7 @@
 			{#if applied}
 				{@const a = applied}
 				<span>{a.line}</span>
-				<SecondaryButton small onclick={() => ((applied = null), saveEdits(a.photos, a.before.map((b) => (b ? JSON.stringify(b) : null))).then((shown) => turned(new Map(a.photos.map((p, i) => [p.id, shown[i]])))))}>{text.undo}</SecondaryButton>
+				<SecondaryButton small onclick={() => undoPreset(a.undo)}>{text.undo}</SecondaryButton>
 			{/if}
 			{#if markFailed && !asking}<span class="failed">{markFailed}</span>{/if}
 			{#if editable}
@@ -459,8 +472,8 @@
 				presetting = false;
 				if (!done) return;
 				const photos = pickedCopies;
-				applied = { line: text.presetOn(done.name, photosIn(photos)), photos, before: done.before };
 				turned(new Map(photos.map((p, i) => [p.id, done.shown[i]])));
+				applied = { line: text.presetOn(done.name, photosIn(photos)), undo: done.undo };
 			}}
 		/>
 	{/if}

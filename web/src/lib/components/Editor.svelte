@@ -22,7 +22,9 @@
 	let kept = $state.raw<Edit>(readEdit(null));
 	let past = $state.raw<Edit[]>([]);
 	// A slider, a frame or the strength being moved: what was there before it.
-	let moving: Edit | null = null;
+	let moving = $state.raw<Edit | null>(null);
+	// The turn the computer gave the photo, drawn while it has no edit.
+	let turn = 0;
 	let held = $state(false);
 	let saving = $state(false);
 	let failed = $state('');
@@ -33,9 +35,12 @@
 	function step(to: Edit) {
 		past = [...past, edit];
 		edit = to;
+		on = null;
 	}
-	function begin() {
+	// The first change of a move; one of the strength keeps the preset on.
+	function begin(strength = false) {
 		moving ??= edit;
+		if (!strength) on = null;
 	}
 	function end() {
 		if (moving && !same(moving, edit)) past = [...past, moving];
@@ -45,8 +50,12 @@
 		if (!past.length) return;
 		edit = past[past.length - 1];
 		past = past.slice(0, -1);
+		on = null;
 	}
-	const setTool = (t: Tool, v: number) => (edit = { ...edit, adjust: { ...edit.adjust, [t]: v } });
+	function setTool(t: Tool, v: number) {
+		begin();
+		edit = { ...edit, adjust: { ...edit.adjust, [t]: v } };
+	}
 
 	let canvas = $state<HTMLCanvasElement>();
 	let stageW = $state(0);
@@ -59,16 +68,23 @@
 		(async () => {
 			try {
 				// The photo as the engine edits it: its preview with no edit, upright.
-				const [blob, value] = await Promise.all([fetch(pictureOf({ ...photo, edit: undefined }, 'preview')).then((r) => r.blob()), getEdit(photo)]);
+				const [blob, now] = await Promise.all([
+					fetch(pictureOf({ ...photo, edit: undefined }, 'preview')).then((r) => {
+						if (!r.ok) throw new Error(r.statusText);
+						return r.blob();
+					}),
+					getEdit(photo)
+				]);
 				const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 				if (left || !canvas) return;
 				dev = new Developer(canvas);
 				dev.setPhoto(bmp);
 				[W, H] = [bmp.width, bmp.height];
-				edit = kept = readEdit(value, photo.turn);
+				turn = now.turn;
+				edit = kept = readEdit(now.value, turn);
 				ready = true;
 			} catch (e) {
-				failed = e instanceof Error && e.message === 'no WebGL 2' ? text.noEditor : text.notSaved;
+				failed = e instanceof Error && e.message === 'no WebGL 2' ? text.noEditor : text.notOpened;
 			}
 		})();
 		getSettings().then((s) => (presets = s.presets ?? [])).catch(() => {});
@@ -76,9 +92,10 @@
 	});
 
 	// Drawn once a frame at most, with the newest values: a fast slider skips values, never frames.
-	const shown = $derived(held ? readEdit(null, photo.turn) : edit);
+	const shown = $derived(held ? readEdit(null, turn) : edit);
 	const cropping = $derived(tab === 'crop' && !held);
-	const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+	// While something moves, one canvas px a css px: on a dense screen the drag keeps its frames.
+	const dpr = $derived(moving ? 1 : typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
 	// The canvas: the frame fitted to the stage, or the whole stage while cropping.
 	const box = $derived.by(() => {
 		if (!W || !stageW || !stageH) return { w: 0, h: 0 };
@@ -89,15 +106,15 @@
 	});
 	let frame = 0;
 	$effect(() => {
-		const e = shown, c = cropping, b = box;
+		const e = shown, c = cropping, b = box, d = dpr;
 		if (!ready || !canvas || !b.w) return;
 		untrack(() => {
 			// Set only when it changes: set at all, the canvas is cleared and made again.
-			const w = Math.round(b.w * dpr), h = Math.round(b.h * dpr);
+			const w = Math.round(b.w * d), h = Math.round(b.h * d);
 			if (canvas!.width !== w) canvas!.width = w;
 			if (canvas!.height !== h) canvas!.height = h;
 			cancelAnimationFrame(frame);
-			frame = requestAnimationFrame(() => dev?.draw(e, { cropping: c }));
+			frame = requestAnimationFrame(() => dev?.draw(e, c));
 		});
 	});
 	// While cropping: the frame on the stage, in its px.
@@ -143,13 +160,14 @@
 		return { ...edit, adjust };
 	}
 	function pick(p: Preset) {
-		const before = on?.id === p.id ? on.before : on ? on.before : edit.adjust;
-		on = { id: p.id, strength: 100, before };
+		const before = on ? on.before : edit.adjust;
 		step(withPreset(p, 100, before));
+		on = { id: p.id, strength: 100, before };
 	}
 	function strengthTo(v: number) {
 		const p = presets.find((x) => x.id === on?.id);
 		if (!p || !on) return;
+		begin(true);
 		on = { ...on, strength: v };
 		edit = withPreset(p, v, on.before);
 	}
@@ -179,7 +197,7 @@
 		saving = true;
 		failed = '';
 		try {
-			const [now] = await saveEdits([photo], [writeEdit(edit, photo.turn)]);
+			const [now] = await saveEdits([photo], [writeEdit(edit, turn)]);
 			onclose(now);
 		} catch {
 			// The edit stays, to try again.
@@ -248,10 +266,11 @@
 					onpointerdown={(e) => grab(e, 0, 0)}
 					onpointermove={pull}
 					onpointerup={letGo}
+					onpointercancel={letGo}
 					role="presentation"
 				>
 					{#each [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as [hx, hy] (`${hx},${hy}`)}
-						<i class="handle" class:corner={hx && hy} style:left="{50 + 50 * hx}%" style:top="{50 + 50 * hy}%" style:cursor={hx && hy ? (hx === hy ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize'} onpointerdown={(e) => grab(e, hx, hy)} onpointermove={pull} onpointerup={letGo} role="presentation"></i>
+						<i class="handle" class:corner={hx && hy} style:left="{50 + 50 * hx}%" style:top="{50 + 50 * hy}%" style:cursor={hx && hy ? (hx === hy ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize'} onpointerdown={(e) => grab(e, hx, hy)} onpointermove={pull} onpointerup={letGo} onpointercancel={letGo} role="presentation"></i>
 					{/each}
 				</div>
 			{/if}
@@ -268,7 +287,7 @@
 					{@const v = edit.adjust[t] ?? 0}
 					<label class="slider" class:set={v !== 0} style:--at="{((v - lo) / (100 - lo)) * 100}%" style:--zero="{(-lo / (100 - lo)) * 100}%">
 						<span>{text.tools[t]}</span><b>{lo ? signed(v) : v}</b>
-						<input type="range" min={lo} max="100" step="1" value={v} disabled={!ready} onpointerdown={begin} onkeydown={(e) => (begin(), nudge(e, t, lo))} oninput={(e) => setTool(t, +e.currentTarget.value)} onchange={end} ondblclick={() => step({ ...edit, adjust: { ...edit.adjust, [t]: 0 } })} />
+						<input type="range" min={lo} max="100" step="1" value={v} disabled={!ready} onkeydown={(e) => nudge(e, t, lo)} oninput={(e) => setTool(t, +e.currentTarget.value)} onchange={end} ondblclick={() => step({ ...edit, adjust: { ...edit.adjust, [t]: 0 } })} />
 					</label>
 				{/each}
 			{:else if tab === 'crop'}
@@ -280,7 +299,7 @@
 				{@const a = edit.crop.angle}
 				<label class="slider" class:set={a !== 0} style:--at="{((a + 90) / 180) * 100}%" style:--zero="50%">
 					<span>{text.straighten}</span><b>{degrees(a)}</b>
-					<input type="range" min="-90" max="90" step="1" value={a} disabled={!ready} onpointerdown={begin} onkeydown={begin} oninput={(e) => (edit = { ...edit, crop: fitted({ ...edit.crop, angle: +e.currentTarget.value }, W, H) })} onchange={end} ondblclick={() => crop(fitted({ ...edit.crop, angle: 0 }, W, H))} />
+					<input type="range" min="-90" max="90" step="1" value={a} disabled={!ready} oninput={(e) => (begin(), (edit = { ...edit, crop: fitted({ ...edit.crop, angle: +e.currentTarget.value }, W, H) }))} onchange={end} ondblclick={() => crop(fitted({ ...edit.crop, angle: 0 }, W, H))} />
 				</label>
 				<div class="row">
 					<button class="pill" onclick={() => crop(turnedLeft(edit.crop))}><Icon name="arrow-counterclockwise" size={14} />{text.rotate}</button>
@@ -299,7 +318,7 @@
 				{#if on}
 					<label class="slider set" style:--at="{on.strength}%" style:--zero="0%">
 						<span>{text.strength}</span><b>{on.strength}%</b>
-						<input type="range" min="0" max="100" step="1" value={on.strength} onpointerdown={begin} onkeydown={begin} oninput={(e) => strengthTo(+e.currentTarget.value)} onchange={end} />
+						<input type="range" min="0" max="100" step="1" value={on.strength} oninput={(e) => strengthTo(+e.currentTarget.value)} onchange={end} />
 					</label>
 				{/if}
 				<button class="pill" disabled={!ready} onclick={() => (naming = '')}><Icon name="plus-lg" size={14} />{text.savePreset}</button>
