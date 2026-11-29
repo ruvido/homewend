@@ -36,10 +36,12 @@
 		past = [...past, edit];
 		edit = to;
 		on = null;
+		held = false;
 	}
 	// The first change of a move; one of the strength keeps the preset on.
 	function begin(strength = false) {
 		moving ??= edit;
+		held = false;
 		if (!strength) on = null;
 	}
 	function end() {
@@ -51,6 +53,7 @@
 		edit = past[past.length - 1];
 		past = past.slice(0, -1);
 		on = null;
+		held = false;
 	}
 	function setTool(t: Tool, v: number) {
 		begin();
@@ -219,6 +222,10 @@
 		} else if (mod && e.key.toLowerCase() === 's') {
 			e.preventDefault();
 			save();
+		} else if (e.key === '\\' && !mod && !(e.target instanceof HTMLInputElement && e.target.type === 'text')) {
+			// The before and after key of desktop editors.
+			e.preventDefault();
+			held = !held;
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			onclose();
@@ -242,20 +249,17 @@
 		<button class="pill" onclick={() => onclose()}>{text.cancel}</button>
 		<div class="meta"><b>{taken}</b><span>{photo.name}</span></div>
 		{#if failed}<span class="failed">{failed}</span>{/if}
+		<button class="pill" aria-pressed={held} title="{text.original} (\)" onclick={() => (held = !held)}>{text.original}</button>
 		<button class="pill icon" aria-label={text.undo} title={text.undo} disabled={!past.length} onclick={undo}><Icon name="arrow-90deg-left" size={16} /></button>
 		<button class="pill accent" disabled={!changed || saving} onclick={save}>{text.save}</button>
 	</header>
 	<div class="body">
 		<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH}>
-			<!-- Held down, the photo as it came. -->
 			<canvas
 				bind:this={canvas}
 				class:ready
 				style:width="{box.w}px"
 				style:height="{box.h}px"
-				onpointerdown={() => !cropping && (held = true)}
-				onpointerup={() => (held = false)}
-				onpointerleave={() => (held = false)}
 			></canvas>
 			{#if held}<span class="pill note" in:swap out:swap={{ leaving: true }}>{text.original}</span>{/if}
 			{#if cropRect}
@@ -398,6 +402,10 @@
 		font-size: var(--text-callout);
 		font-weight: var(--weight-semibold);
 		transition: opacity var(--motion-fast) var(--ease-out);
+	}
+	.pill[aria-pressed='true'] {
+		background: var(--on-photo);
+		color: var(--bg);
 	}
 	.pill.icon {
 		width: var(--size-chip);
