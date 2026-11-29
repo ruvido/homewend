@@ -17,10 +17,12 @@
 
 	const tabs = ['adjust', 'crop', 'presets'] as const;
 	let tab = $state<(typeof tabs)[number]>('adjust');
-	// The edit as it stands, as it was opened, and the steps Undo walks back.
+	// The edit as it stands, as it was opened, the steps Undo walks back and
+	// those Redo walks forward again; a new change forgets the second.
 	let edit = $state.raw<Edit>(readEdit(null));
 	let kept = $state.raw<Edit>(readEdit(null));
 	let past = $state.raw<Edit[]>([]);
+	let future = $state.raw<Edit[]>([]);
 	// A slider, a frame or the strength being moved: what was there before it.
 	let moving = $state.raw<Edit | null>(null);
 	// The turn the computer gave the photo, drawn while it has no edit.
@@ -34,6 +36,7 @@
 
 	function step(to: Edit) {
 		past = [...past, edit];
+		future = [];
 		edit = to;
 		on = null;
 		held = false;
@@ -45,13 +48,22 @@
 		if (!strength) on = null;
 	}
 	function end() {
-		if (moving && !same(moving, edit)) past = [...past, moving];
+		if (moving && !same(moving, edit)) ((past = [...past, moving]), (future = []));
 		moving = null;
 	}
 	function undo() {
 		if (!past.length) return;
+		future = [...future, edit];
 		edit = past[past.length - 1];
 		past = past.slice(0, -1);
+		on = null;
+		held = false;
+	}
+	function redo() {
+		if (!future.length) return;
+		past = [...past, edit];
+		edit = future[future.length - 1];
+		future = future.slice(0, -1);
 		on = null;
 		held = false;
 	}
@@ -216,7 +228,11 @@
 	function key(e: KeyboardEvent) {
 		if (naming !== null || deleting) return;
 		const mod = e.metaKey || e.ctrlKey;
-		if (mod && e.key.toLowerCase() === 'z') {
+		// Redo is ⇧⌘Z on a Mac, Ctrl+Y or Ctrl+Shift+Z elsewhere.
+		if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+			e.preventDefault();
+			redo();
+		} else if (mod && e.key.toLowerCase() === 'z') {
 			e.preventDefault();
 			undo();
 		} else if (mod && e.key.toLowerCase() === 's') {
@@ -246,12 +262,12 @@
 
 <div class="editor" data-theme="dark" in:swap out:swap={{ leaving: true }}>
 	<header>
-		<button class="pill" onclick={() => onclose()}>{text.cancel}</button>
+		<button class="pill" title={text.withKey(text.cancel, text.keys.esc)} onclick={() => onclose()}>{text.cancel}</button>
 		<div class="meta"><b>{taken}</b><span>{photo.name}</span></div>
 		{#if failed}<span class="failed">{failed}</span>{/if}
-		<button class="pill" aria-pressed={held} title="{text.original} (\)" onclick={() => (held = !held)}>{text.original}</button>
-		<button class="pill icon" aria-label={text.undo} title={text.undo} disabled={!past.length} onclick={undo}><Icon name="arrow-90deg-left" size={16} /></button>
-		<button class="pill accent" disabled={!changed || saving} onclick={save}>{text.save}</button>
+		<button class="pill" aria-pressed={held} title={text.withKey(text.original, text.keys.original)} onclick={() => (held = !held)}>{text.original}</button>
+		<button class="pill icon" aria-label={text.undo} title={text.withKey(text.undo, text.keys.undo)} disabled={!past.length} onclick={undo}><Icon name="arrow-90deg-left" size={16} /></button>
+		<button class="pill accent" title={text.withKey(text.save, text.keys.save)} disabled={!changed || saving} onclick={save}>{text.save}</button>
 	</header>
 	<div class="body">
 		<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH}>
