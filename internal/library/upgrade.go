@@ -432,7 +432,16 @@ func share(tx *sql.Tx, k Key, profile, path string, albums []string, mine func(s
 			return false, err
 		}
 	}
-	return true, ownAlbums(tx, id, k.Profile)
+	if err := ownAlbums(tx, id, k.Profile); err != nil {
+		return true, err
+	}
+	// Its Live Photo's other file may be in that library already, in a
+	// catalog that keeps the pairs.
+	var paired bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_paired')`).Scan(&paired); err != nil || !paired {
+		return true, err
+	}
+	return true, pairRow(tx, Key{k.Hash, profile})
 }
 
 // ownAlbums says in the library of the photo id, which came from that of

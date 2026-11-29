@@ -6,6 +6,7 @@ package library
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -93,14 +94,15 @@ func isOne(s, v pairable) bool {
 }
 
 // partnersOf is the query of the files of a name with no pair, by their
-// paths, prepared once: a file put in asks it, and nothing else, so that
-// putting files in stays as fast as before (28/11). Its paths are the
-// most a name has, liveStills; fewer are "".
-const partnersOf = `SELECT ` + pairableColumns + ` FROM library_photos
-	WHERE profile = ? AND path IN (?, ?, ?, ?, ?, ?) AND live IS NULL AND id <> ? ORDER BY id`
+// paths: a file put in asks it, and nothing else, so that putting files in
+// stays as fast as before (28/11). Its paths are the most a name has,
+// liveStills; fewer are "".
+var partnersOf = `SELECT ` + pairableColumns + ` FROM library_photos
+	WHERE profile = ? AND path IN (?` + strings.Repeat(`, ?`, len(liveStills)-1) + `) AND live IS NULL ORDER BY id`
 
 // pairIn pairs the photo p, just put in, with the first file of its name
-// with no pair that it is one with.
+// with no pair that it is one with; partners is partnersOf, prepared, or
+// nil.
 func pairIn(tx *sql.Tx, partners *sql.Stmt, p pairable) error {
 	still, video, stem := p.kind()
 	others := liveStills
@@ -118,7 +120,13 @@ func pairIn(tx *sql.Tx, partners *sql.Stmt, p pairable) error {
 		}
 		args = append(args, at)
 	}
-	rows, err := tx.Stmt(partners).Query(append(args, p.id)...)
+	var rows *sql.Rows
+	var err error
+	if partners != nil {
+		rows, err = tx.Stmt(partners).Query(args...)
+	} else {
+		rows, err = tx.Query(partnersOf, args...)
+	}
 	if err != nil {
 		return err
 	}
@@ -147,6 +155,20 @@ func pairIn(tx *sql.Tx, partners *sql.Stmt, p pairable) error {
 	return nil
 }
 
+// pairRow pairs the photo k, if it is alone: one put in a library another
+// way than by Put.
+func pairRow(tx *sql.Tx, k Key) error {
+	var p pairable
+	err := p.scan(tx.QueryRow(`SELECT `+pairableColumns+` FROM library_photos WHERE hash = ? AND profile = ? AND live IS NULL`, k.Hash, k.Profile))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return pairIn(tx, nil, p)
+}
+
 // setPair makes the still s and the video v one.
 func setPair(tx *sql.Tx, s int64, v pairable) error {
 	if _, err := tx.Exec(`UPDATE library_photos SET live = ? WHERE id = ?`, v.hash, s); err != nil {
@@ -160,7 +182,7 @@ func setPair(tx *sql.Tx, s int64, v pairable) error {
 // of them: each video, oldest first, takes the first still of its name with
 // no video that it is one with.
 func pairAll(tx *sql.Tx) error {
-	rows, err := tx.Query(`SELECT ` + pairableColumns + ` FROM library_photos WHERE ` + "origin IN ('" + string(OriginCamera) + "', '" + string(OriginOther) + "')" + ` ORDER BY id`)
+	rows, err := tx.Query(`SELECT ` + pairableColumns + ` FROM library_photos ORDER BY id`)
 	if err != nil {
 		return err
 	}

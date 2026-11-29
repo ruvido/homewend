@@ -134,22 +134,8 @@ func relayout(root string, catalog *Catalog, p Photo, profileOf func(source stri
 			return err
 		}
 		if err := catalog.inTx(func(tx *sql.Tx) error {
-			in, err := share(tx, p.Key(), o.Profile, relativeTo(root, home), albums, func(s string) bool { return profileOf(s) == o.Profile })
-			if err != nil || !in || !catalog.lives {
-				return err
-			}
-			// Its Live Photo's other file may be in that library already.
-			var q pairable
-			var live sql.NullString
-			if err := tx.QueryRow(`SELECT `+pairableColumns+`, live FROM library_photos WHERE hash = ? AND profile = ?`, p.Hash, o.Profile).Scan(
-				&q.id, &q.hash, &q.profile, &q.path, &q.taken, &q.out, &q.trashed, &q.archived, &q.origin, &live); err != nil || live.Valid {
-				return err
-			}
-			partners, err := catalog.partners()
-			if err != nil {
-				return err
-			}
-			return pairIn(tx, partners, q)
+			_, err := share(tx, p.Key(), o.Profile, relativeTo(root, home), albums, func(s string) bool { return profileOf(s) == o.Profile })
+			return err
 		}); err != nil {
 			return err
 		}

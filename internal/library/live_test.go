@@ -299,3 +299,34 @@ func TestAnUndatedLivePhotoIsOne(t *testing.T) {
 		t.Errorf("%+v %v", page, err)
 	}
 }
+
+// A Live Photo shared into another library is one there too; one of its
+// files moved to another library alone leaves the pair, and is shown.
+func TestALivePhotoInAnotherLibrary(t *testing.T) {
+	c, _ := marking(t, 0)
+	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	putAll(t, c, Photo{Hash: "still", Path: "ron/2024/05/IMG_1.HEIC", Taken: at}, Photo{Hash: "video", Path: "ron/2024/05/IMG_1.MOV", Taken: at})
+	err := c.inTx(func(tx *sql.Tx) error {
+		for _, f := range []struct{ hash, path string }{{"still", "ann/2024/05/IMG_1.HEIC"}, {"video", "ann/2024/05/IMG_1.MOV"}} {
+			if _, err := share(tx, Key{f.hash, "ron"}, "ann", f.path, nil, func(string) bool { return false }); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page, err := c.Page(Filter{Profile: "ann"}); err != nil || len(page) != 1 || page[0].Live != "video" {
+		t.Errorf("ann's %+v %v", page, err)
+	}
+	if err := c.refile(Key{"video", "ron"}, "sam", "sam/2024/05/IMG_1.MOV", false); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := c.Page(Filter{Profile: "ron"}); err != nil || len(page) != 1 || page[0].Live != "" {
+		t.Errorf("ron's %+v %v, want the still alone", page, err)
+	}
+	if page, err := c.Page(Filter{Profile: "sam"}); err != nil || len(page) != 1 || page[0].Hash != "video" {
+		t.Errorf("sam's %+v %v, want the video", page, err)
+	}
+}

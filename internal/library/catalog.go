@@ -410,18 +410,14 @@ func (c *Catalog) Close() error { return c.db.Close() }
 // it does not duplicate. The photo, its albums and its sources are one write:
 // each write to the disk is waited for, and none is there without the others.
 func (c *Catalog) Put(photo Photo, sources ...string) error {
-	var taken any
-	if !photo.Taken.IsZero() {
-		taken = photo.Taken.Unix()
-	}
 	unpaired := `live IS NULL`
 	if !c.lives {
 		unpaired = `0`
 	}
 	// What it is as half of a Live Photo, the state the catalog has for it.
-	p := pairable{hash: photo.Hash, profile: photo.Profile, path: photo.Path, taken: sql.NullInt64{Valid: taken != nil}, origin: photo.Origin}
-	if p.taken.Valid {
-		p.taken.Int64 = photo.Taken.Unix()
+	p := pairable{hash: photo.Hash, profile: photo.Profile, path: photo.Path, origin: photo.Origin}
+	if !photo.Taken.IsZero() {
+		p.taken = sql.NullInt64{Int64: photo.Taken.Unix(), Valid: true}
 	}
 	err := c.inTx(func(tx *sql.Tx) error {
 		var id int64
@@ -434,12 +430,12 @@ func (c *Catalog) Put(photo Photo, sources ...string) error {
 			   taken=excluded.taken, source=excluded.source, kind=excluded.kind,
 			   origin=excluded.origin, trashed=CASE WHEN `+deletedForGood+` THEN 0 ELSE trashed END, out=0
 			 RETURNING id, out, trashed, archived, `+unpaired,
-			photo.Hash, photo.Profile, photo.Path, photo.Name, photo.Bytes, taken,
+			photo.Hash, photo.Profile, photo.Path, photo.Name, photo.Bytes, p.taken,
 			string(photo.Source), string(photo.Kind), string(photo.Origin)).Scan(&id, &p.out, &p.trashed, &p.archived, &alone)
 		if err != nil {
 			return err
 		}
-		if still, video, _ := p.kind(); c.lives && alone && (still || video) {
+		if alone {
 			partners, err := c.partners()
 			if err != nil {
 				return err
@@ -1197,6 +1193,14 @@ func (c *Catalog) setPath(k Key, path, name string) error {
 // when its file is gone.
 func (c *Catalog) refile(k Key, profile, path string, gone bool) error {
 	return c.inTx(func(tx *sql.Tx) error {
+		// A Live Photo's two files go apart, each paired again where it
+		// lands: a pair across two libraries would hide its video.
+		if c.lives {
+			if _, err := tx.Exec(`UPDATE library_photos SET live = NULL WHERE profile = ?1
+				AND (hash = ?2 OR live = ?2 OR hash = (SELECT live FROM library_photos WHERE hash = ?2 AND profile = ?1))`, k.Profile, k.Hash); err != nil {
+				return err
+			}
+		}
 		var id int64
 		err := tx.QueryRow(`UPDATE OR IGNORE library_photos SET profile = ?, path = ?, name = ? WHERE hash = ? AND profile = ? RETURNING id`,
 			profile, path, filepath.Base(path), k.Hash, k.Profile).Scan(&id)
@@ -1249,6 +1253,9 @@ func (c *Catalog) refile(k Key, profile, path string, gone bool) error {
 		} else if err != nil {
 			return err
 		}
-		return ownAlbums(tx, id, k.Profile)
+		if err := ownAlbums(tx, id, k.Profile); err != nil || !c.lives {
+			return err
+		}
+		return pairRow(tx, Key{k.Hash, profile})
 	})
 }
