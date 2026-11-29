@@ -7,11 +7,16 @@
 	import type { Snippet } from 'svelte';
 
 	let { children, foot }: { children: Snippet; foot?: Snippet } = $props();
+
+	// Its height follows what it holds, as a number, so a change of tool or
+	// a section folding glides instead of jumping.
+	let listH = $state(0);
+	let footH = $state(0);
 </script>
 
-<aside>
-	<div class="sections">{@render children()}</div>
-	{#if foot}<div class="foot">{@render foot()}</div>{/if}
+<aside style:height={listH ? `calc(${listH + footH}px + 2 * var(--size-hairline))` : undefined}>
+	<div class="sections"><div bind:offsetHeight={listH}>{@render children()}</div></div>
+	{#if foot}<div class="foot" bind:offsetHeight={footH}>{@render foot()}</div>{/if}
 </aside>
 
 <style>
@@ -33,6 +38,12 @@
 		border-radius: var(--radius-12);
 		box-shadow: var(--shadow-menu);
 		color: var(--text);
+		transition: height var(--motion-base) var(--ease-out);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		aside {
+			transition: none;
+		}
 	}
 	.sections {
 		min-height: 0;
@@ -43,6 +54,7 @@
 		scrollbar-color: var(--field) transparent;
 	}
 	.foot {
+		flex: none;
 		padding: var(--space-12) var(--space-16) var(--space-16);
 		display: flex;
 		flex-direction: column;

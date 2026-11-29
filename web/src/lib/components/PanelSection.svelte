@@ -51,7 +51,7 @@
 		border-top: var(--size-hairline) solid var(--line);
 	}
 	.head {
-		padding: var(--space-8) var(--space-12) var(--space-4) var(--space-8);
+		padding: var(--space-8) var(--space-16) var(--space-4) var(--space-8);
 		display: flex;
 		align-items: center;
 		gap: var(--space-4);
