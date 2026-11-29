@@ -82,10 +82,10 @@ function keepPlace() {
 // developer tools once packaged. On the Mac the sidebar opens from the View
 // menu, ⌃⌘S, as in Apple's own apps, since its place in the titlebar belongs
 // to the traffic lights. Elsewhere the menu is never drawn: it only carries
-// the shortcuts to close and quit.
+// the shortcuts to close, quit and fill the screen (F11).
 function menu() {
 	const dev = app.isPackaged ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }];
-	if (process.platform !== 'darwin') return Menu.buildFromTemplate([{ role: 'fileMenu', submenu: [{ role: 'close' }, { role: 'quit' }, ...dev] }]);
+	if (process.platform !== 'darwin') return Menu.buildFromTemplate([{ role: 'fileMenu', submenu: [{ role: 'close' }, { role: 'quit' }, { role: 'togglefullscreen' }, ...dev] }]);
 	return Menu.buildFromTemplate([
 		{ role: 'appMenu' },
 		{ role: 'fileMenu' },
