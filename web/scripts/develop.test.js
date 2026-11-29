@@ -37,7 +37,9 @@ test('an edit reads and writes back; none is null; a computer turn is kept', () 
 	// Opened on a photo turned once anticlockwise: it starts turned, and stays so.
 	const turned = readEdit(null, 1);
 	assert.equal(turned.crop.turns, 3);
-	assert.equal(JSON.parse(writeEdit(turned, 1)).crop.turns, 3);
+	// Only the computer's turn: no edit, the turn drawn as before.
+	assert.equal(writeEdit(turned, 1), null);
+	assert.equal(JSON.parse(writeEdit({ ...turned, adjust: { Exposure: 5 } }, 1)).crop.turns, 3);
 	// Turned back by hand: the crop that changes nothing says which way up it is.
 	const left = (e) => ({ ...e, crop: turnedLeft(e.crop) });
 	assert.deepEqual(JSON.parse(writeEdit(left(turned), 1)).crop, { turns: 2, flip: false, angle: 0, x: 0, y: 0, w: 1, h: 1, shape: 'Free' });

@@ -94,8 +94,10 @@
 	// Drawn once a frame at most, with the newest values: a fast slider skips values, never frames.
 	const shown = $derived(held ? readEdit(null, turn) : edit);
 	const cropping = $derived(tab === 'crop' && !held);
-	// While something moves, one canvas px a css px: on a dense screen the drag keeps its frames.
-	const dpr = $derived(moving ? 1 : typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
+	const density = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+	// While something moves, at most moved px a frame: the drag keeps its frames; let go, it is drawn sharp.
+	// shortcut: half a million, what a 2011 laptop GPU (Intel HD 3000) draws at 60 fps; measure again on faster ones.
+	const moved = 500_000;
 	// The canvas: the frame fitted to the stage, or the whole stage while cropping.
 	const box = $derived.by(() => {
 		if (!W || !stageW || !stageH) return { w: 0, h: 0 };
@@ -104,6 +106,7 @@
 		const s = Math.min(stageW / f.fw, stageH / f.fh);
 		return { w: Math.round(f.fw * s), h: Math.round(f.fh * s) };
 	});
+	const dpr = $derived(moving && box.w ? Math.min(density, Math.sqrt(moved / (box.w * box.h))) : density);
 	let frame = 0;
 	$effect(() => {
 		const e = shown, c = cropping, b = box, d = dpr;

@@ -54,13 +54,16 @@ export function readEdit(value: unknown, turn = 0): Edit {
 	return { adjust, crop };
 }
 
-/** The edit's JSON, or null when it is the photo as it came. A photo the
- *  computer turned keeps a crop that changes nothing: it says which way up
- *  the photo is (edit.md, "The computer's turn"). */
+/** The edit's JSON, or null when it is the photo as it came, or only turned
+ *  as the computer turned it. A photo the computer turned and shown as its
+ *  file has it keeps a crop that changes nothing: it says which way up the
+ *  photo is (edit.md, "The computer's turn"). */
 export function writeEdit(e: Edit, turn = 0): string | null {
 	const adjust = Object.fromEntries(tools.filter((t) => e.adjust[t]).map((t) => [t, Math.round(e.adjust[t]!)]));
 	const out: { adjust: object; tools: 2; crop?: Crop } = { adjust, tools: 2 };
-	if (!none(e.crop) || turn % 4 !== 0) {
+	// Only the computer's turn, and nothing else: no edit, and that turn drawn.
+	const turnOnly = none({ ...e.crop, turns: (e.crop.turns + turn) % 4 }) && e.crop.turns === (4 - (turn % 4)) % 4;
+	if (!(turnOnly && !Object.keys(adjust).length) && (!none(e.crop) || turn % 4 !== 0)) {
 		// In 32 bits, as the phone keeps them.
 		const c = e.crop;
 		out.crop = { turns: c.turns, flip: c.flip, angle: c.angle, x: Math.fround(c.x), y: Math.fround(c.y), w: Math.fround(c.w), h: Math.fround(c.h), shape: c.shape };
