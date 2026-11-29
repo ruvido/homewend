@@ -114,3 +114,59 @@ func TestAPresetOnASelection(t *testing.T) {
 		t.Errorf("a preset of nothing on a turned photo: %v %+v", changed, shown)
 	}
 }
+
+// Every edit given is a version, unless it draws as the last; none is not
+// one. A catalog from before versions starts them from the edits it has.
+func TestVersions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := CopyKey{Key: Key{Hash: "a"}}
+	if err := c.Put(Photo{Hash: "a", Path: "a", Name: "a.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	warm, cold := `{"adjust":{"Warmth":30},"tools":2}`, `{"adjust":{"Warmth":-30},"tools":2}`
+	for _, v := range []string{warm, `{"tools":2,"adjust":{"Warmth":30,"Vignette":0}}`, cold, "null", warm} {
+		if _, err := c.SetEdits([]CopyKey{a}, []string{v}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, _, err := c.Adjust([]CopyKey{a, {Key: a.Key, Copy: "c1"}}, map[string]int{"Exposure": 10}); err != nil {
+		t.Fatal(err)
+	}
+	values := func(c *Catalog, copy string) (out []string) {
+		t.Helper()
+		versions, err := c.Versions(a.Key, copy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, v := range versions {
+			if v.At == 0 || i > 0 && v.At < versions[i-1].At {
+				t.Errorf("version %d at %d", i, v.At)
+			}
+			out = append(out, string(v.Value))
+		}
+		return out
+	}
+	want := []string{warm, cold, warm, `{"adjust":{"Exposure":10},"tools":2}`}
+	if got := values(c, ""); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("versions %v, want %v", got, want)
+	}
+	if got := values(c, "c1"); len(got) != 1 {
+		t.Errorf("the copy's versions %v", got)
+	}
+	// Before versions: the table gone, the version back.
+	if _, err := c.db.Exec(`DROP TABLE edit_versions; DROP TRIGGER edit_versions_refiled; DROP TRIGGER edit_versions_forgotten; PRAGMA user_version = 11`); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if c, err = OpenCatalog(path); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if got := values(c, ""); len(got) != 1 || got[0] != want[3] {
+		t.Errorf("from an older catalog: %v", got)
+	}
+}

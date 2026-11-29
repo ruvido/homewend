@@ -36,3 +36,12 @@ test('a time ahead of the clock is now; six days are days, seven a week', () => 
 	assert.equal(module.ago(new Date(2026, 10, 23, 15, 0), now), '6 days ago');
 	assert.equal(module.ago(new Date(2026, 10, 22, 15, 0), now), '1 week ago');
 });
+
+test('a version kept says today, yesterday or its day, and the time', () => {
+	const now = new Date(2026, 10, 29, 15, 0);
+	const kept = (d) => module.kept(d, now);
+	assert.equal(kept(new Date(2026, 10, 29, 9, 5)), 'Today, 09:05');
+	assert.equal(kept(new Date(2026, 10, 28, 21, 2)), 'Yesterday, 21:02');
+	assert.equal(kept(new Date(2026, 10, 3, 9, 12)), '3 Nov, 09:12');
+	assert.equal(kept(new Date(2025, 10, 3, 9, 12)), '3 Nov 2025, 09:12');
+});

@@ -1,6 +1,6 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- ED2–ED8: the editor, in the viewer's place. The photo drawn live by the
+<!-- ED2–ED12: the editor, in the viewer's place. The photo drawn live by the
      GPU; what Save keeps is drawn again by the engine, and a phone hears it. -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
@@ -8,10 +8,12 @@
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
+	import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
 	import { swap } from '#lib/motion.js';
-	import { getEdit, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
+	import { autoOf, getEdit, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
 	import { Developer, dragged, fitted, flipped, frameOf, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
 	import { text } from '#lib/strings.js';
+	import { kept as keptAt } from '#lib/format.js';
 
 	let { photo, taken, onclose }: { photo: GridPhoto; taken: string; onclose: (now?: Shown) => void } = $props();
 
@@ -100,6 +102,7 @@
 				[W, H] = [bmp.width, bmp.height];
 				turn = now.turn;
 				edit = kept = readEdit(now.value, turn);
+				versions = now.versions.map((v) => ({ at: v.at, edit: readEdit(v.value) })).reverse();
 				ready = true;
 			} catch (e) {
 				failed = e instanceof Error && e.message === 'no WebGL 2' ? text.noEditor : text.notOpened;
@@ -213,6 +216,55 @@
 		keepPresets([...presets, { id: crypto.randomUUID(), name, adjust: Object.fromEntries(tools.map((t) => [t, edit.adjust[t] ?? 0])) }]);
 	}
 
+	// Auto, as on the phone: the light tools it reads for the photo under its
+	// crop; pressed again while they are as it set them, they go back.
+	let auto = $state.raw<{ from: Edit['adjust']; to: Edit['adjust'] } | null>(null);
+	const isOn = (a: Edit['adjust']) => Object.entries(a).every(([t, v]) => (edit.adjust[t as Tool] ?? 0) === v);
+	const autoOn = $derived(!!auto && isOn(auto.to));
+	let measuring = false;
+	// Said for a while, as the phone does, when Auto would change nothing.
+	let nothing = $state(false);
+	const saidFor = 2000;
+	async function toggleAuto() {
+		if (!ready || measuring || saving) return;
+		if (auto && autoOn) {
+			step({ ...edit, adjust: { ...edit.adjust, ...auto.from } });
+			auto = null;
+			return;
+		}
+		measuring = true;
+		try {
+			const to = (await autoOf(photo, writeEdit(edit, turn))) as Edit['adjust'];
+			if (isOn(to)) {
+				nothing = true;
+				setTimeout(() => (nothing = false), saidFor);
+				return;
+			}
+			const from = Object.fromEntries(Object.keys(to).map((t) => [t, edit.adjust[t as Tool] ?? 0]));
+			step({ ...edit, adjust: { ...edit.adjust, ...to } });
+			auto = { from, to };
+		} catch {
+			failed = text.notOpened;
+		} finally {
+			measuring = false;
+		}
+	}
+
+	// Versions (ED7): every edit the photo was given, newest first. The menu:
+	// Now while the edit is none of them, each version, Original; the one
+	// shown checked. One picked is a step Undo takes back; Save keeps it.
+	let versions: { at: number; edit: Edit }[] = [];
+	let versionsAt = $state<HTMLElement | null>(null);
+	function versionItems(): MenuItem[] {
+		const original = readEdit(null, turn);
+		const shown = versions.find((v) => same(v.edit, edit));
+		const item = (label: string, e: Edit, icon: MenuItem['icon'], on: boolean): MenuItem => ({ label, icon: on ? 'check-lg' : icon, run: () => {
+			if (!same(e, edit)) step(e);
+		} });
+		const now = same(edit, original) || shown ? [] : [item(text.now, edit, 'clock-history', true)];
+		return [...now, ...versions.map((v) => item(keptAt(new Date(v.at)), v.edit, 'clock-history', v === shown)), item(text.original, original, 'image', same(edit, original))];
+	}
+
 	async function save() {
 		if (!changed || saving) return;
 		saving = true;
@@ -229,7 +281,8 @@
 	}
 
 	function key(e: KeyboardEvent) {
-		if (naming !== null || deleting) return;
+		// A dialog or the Versions menu has the keys.
+		if (naming !== null || deleting || versionsAt) return;
 		const mod = e.metaKey || e.ctrlKey;
 		// Redo is ⇧⌘Z on a Mac, Ctrl+Y or Ctrl+Shift+Z elsewhere.
 		if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
@@ -270,6 +323,7 @@
 		{#if failed}<span class="failed">{failed}</span>{/if}
 		<button class="pill" aria-pressed={held} title={text.withKey(text.original, text.keys.original)} onclick={() => (held = !held)}>{text.original}</button>
 		<button class="pill icon" aria-label={text.undo} title={text.withKey(text.undo, text.keys.undo)} disabled={!past.length} onclick={undo}><Icon name="arrow-90deg-left" size={16} /></button>
+		<button class="pill icon" aria-label={text.versions} title={text.versions} aria-haspopup="menu" aria-expanded={!!versionsAt} disabled={!ready} onclick={(e) => (versionsAt = versionsAt ? null : e.currentTarget)}><Icon name="clock-history" size={16} /></button>
 		<button class="pill accent" title={text.withKey(text.save, text.keys.save)} disabled={!changed || saving} onclick={save}>{text.save}</button>
 	</header>
 	<div class="body">
@@ -280,7 +334,7 @@
 				style:width="{box.w}px"
 				style:height="{box.h}px"
 			></canvas>
-			{#if held}<span class="pill note" in:swap out:swap={{ leaving: true }}>{text.original}</span>{/if}
+			{#if held || nothing}<span class="pill note" in:swap out:swap={{ leaving: true }}>{held ? text.original : text.nothingToChange}</span>{/if}
 			{#if cropRect}
 				<div
 					class="frame"
@@ -308,6 +362,7 @@
 				{/each}
 			</div>
 			{#if tab === 'adjust'}
+				<button class="pill auto" aria-pressed={autoOn} title={text.auto} disabled={!ready} onclick={toggleAuto}><Icon name="magic" size={14} />{text.auto}</button>
 				{#each tools as t (t)}
 					{@const lo = t === 'BlackWhite' ? 0 : -100}
 					{@const v = edit.adjust[t] ?? 0}
@@ -352,6 +407,7 @@
 		</aside>
 	</div>
 </div>
+{#if versionsAt}<ContextMenu items={versionItems()} anchor={versionsAt} below onclose={() => (versionsAt = null)} />{/if}
 {#if naming !== null}
 	<Dialog title={text.savePreset}>
 		<form onsubmit={(e) => (e.preventDefault(), savePreset())}>
@@ -420,11 +476,22 @@
 		color: var(--on-photo);
 		font-size: var(--text-callout);
 		font-weight: var(--weight-semibold);
-		transition: opacity var(--motion-fast) var(--ease-out);
+		transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), filter var(--motion-fast) var(--ease-out);
 	}
 	.pill[aria-pressed='true'] {
 		background: var(--on-photo);
 		color: var(--bg);
+	}
+	/* Under the pointer one step up; a toggle that is on keeps its fill. */
+	.pill:hover:not(:disabled):not([aria-pressed='true']):not(.accent) {
+		background: var(--on-photo-hover);
+	}
+	.pill.accent:hover:not(:disabled) {
+		filter: brightness(1.06);
+	}
+	.auto {
+		align-self: flex-start;
+		flex-shrink: 0;
 	}
 	.pill.icon {
 		width: var(--size-chip);
@@ -492,7 +559,7 @@
 		border: calc(2 * var(--size-stroke)) solid var(--on-photo);
 	}
 	aside {
-		width: 248px;
+		width: var(--size-panel);
 		flex-shrink: 0;
 		box-sizing: border-box;
 		padding: var(--space-16) var(--space-24);
@@ -517,6 +584,10 @@
 		color: var(--on-photo-muted);
 		font-size: var(--text-body);
 		transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+	}
+	.segmented button:hover,
+	.chips button:hover {
+		color: var(--on-photo);
 	}
 	.segmented button[aria-selected='true'] {
 		background: var(--field);

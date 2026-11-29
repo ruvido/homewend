@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image/jpeg"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -598,13 +599,17 @@ func Turn(k library.Key, copy string, right bool) (shown library.Shown, err erro
 }
 
 // EditOf is the edit of a photo of the library, or of its copy, as its
-// JSON, "null" for none, and the turn the computer gave the photo.
-func EditOf(k library.Key, copy string) (value string, turn int, err error) {
+// JSON, "null" for none, the turn the computer gave the photo, and its
+// versions, oldest first.
+func EditOf(k library.Key, copy string) (value string, turn int, versions []library.Version, err error) {
 	err = withCatalog(func(c *library.Catalog) error {
-		value, turn, err = c.EditOf(k, copy)
+		if value, turn, err = c.EditOf(k, copy); err != nil {
+			return err
+		}
+		versions, err = c.Versions(k, copy)
 		return err
 	})
-	return value, turn, err
+	return value, turn, versions, err
 }
 
 // SetEdits keeps the edits made in the window, values[i] of photos[i], and
@@ -684,6 +689,31 @@ func Thumbnail(ctx context.Context, k library.Key, asked, positive string) (file
 // (cacheBudget).
 func Preview(ctx context.Context, k library.Key, asked, positive string) (file string, kept bool, err error) {
 	return picture(ctx, previewsDir, k, asked, positive)
+}
+
+// Auto is the light tools Auto sets for a photo of the library, read under
+// the crop of value, its edit in the editor, on the picture the editor draws
+// it on: its preview with no edit, of the print named positive.
+func Auto(ctx context.Context, k library.Key, positive, value string) (map[string]int, error) {
+	e, err := edit.Parse([]byte(value))
+	if err != nil {
+		return nil, err
+	}
+	file, _, err := Preview(ctx, k, "", positive)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// The cache keeps previews as JPEGs.
+	img, err := jpeg.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	return edit.Auto(edit.Lightness(img, e)), nil
 }
 
 // picture is the picture of k kept in the cache's folder dir, with the edit

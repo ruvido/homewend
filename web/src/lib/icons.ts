@@ -6,6 +6,9 @@
 import archive from 'bootstrap-icons/icons/archive.svg?raw';
 import arrow90degLeft from 'bootstrap-icons/icons/arrow-90deg-left.svg?raw';
 import palette from 'bootstrap-icons/icons/palette.svg?raw';
+import magic from 'bootstrap-icons/icons/magic.svg?raw';
+import clockHistory from 'bootstrap-icons/icons/clock-history.svg?raw';
+import image from 'bootstrap-icons/icons/image.svg?raw';
 import symmetryVertical from 'bootstrap-icons/icons/symmetry-vertical.svg?raw';
 import arrowClockwise from 'bootstrap-icons/icons/arrow-clockwise.svg?raw';
 import arrowCounterclockwise from 'bootstrap-icons/icons/arrow-counterclockwise.svg?raw';
@@ -79,6 +82,9 @@ const raw = {
 	'archive': archive,
 	'arrow-90deg-left': arrow90degLeft,
 	'palette': palette,
+	'magic': magic,
+	'clock-history': clockHistory,
+	'image': image,
 	'symmetry-vertical': symmetryVertical,
 	'arrow-clockwise': arrowClockwise,
 	'arrow-counterclockwise': arrowCounterclockwise,

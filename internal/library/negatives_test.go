@@ -46,7 +46,7 @@ func TestACatalogFromBeforeNegatives(t *testing.T) {
 	}
 	defer c.Close()
 	var version int
-	if c.db.QueryRow(`PRAGMA user_version`).Scan(&version); version != liveSince {
+	if c.db.QueryRow(`PRAGMA user_version`).Scan(&version); version != versionsSince {
 		t.Errorf("version %d", version)
 	}
 	if now := dumped(t, c); now != was {

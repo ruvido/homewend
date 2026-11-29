@@ -31,20 +31,33 @@ export function span(from: Date, to: Date, now = new Date()): string {
 	return `${end(from)} → ${end(to)}`;
 }
 
+const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+/** How many days d's day is before now's. */
+const daysBefore = (d: Date, now: Date) => Math.round((midnight(now) - midnight(d)) / 86_400_000);
+/** Its day, with the year when not now's: 3 Nov, 3 Nov 2024. */
+const dayIn = (d: Date, now: Date) => (d.getFullYear() === now.getFullYear() ? day(d) : `${day(d)} ${d.getFullYear()}`);
+
 /** How long ago, as a person says it: now, 15 min ago, 6 h ago, yesterday,
  *  3 days ago, 1 week ago; older, its day, with the year when not this one. */
 export function ago(d: Date, now = new Date()): string {
 	const min = Math.floor((now.getTime() - d.getTime()) / 60_000);
 	if (min < 1) return text.ago.now;
 	if (min < 60) return text.ago.min(min);
-	const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-	const days = Math.round((midnight(now) - midnight(d)) / 86_400_000);
+	const days = daysBefore(d, now);
 	// Late last night is still hours ago, not yesterday.
 	if (days === 0 || min < 6 * 60) return text.ago.h(Math.floor(min / 60));
 	if (days === 1) return text.ago.yesterday;
 	if (days < 7) return text.ago.days(days);
 	if (days < 14) return text.ago.week;
-	return d.getFullYear() === now.getFullYear() ? day(d) : `${day(d)} ${d.getFullYear()}`;
+	return dayIn(d, now);
+}
+
+/** When a version was kept: Today, 15:40; Yesterday, 21:02; 3 Nov, 09:12,
+ *  with the year when not this one's. */
+export function kept(d: Date, now = new Date()): string {
+	const days = daysBefore(d, now);
+	const on = days === 0 ? text.today : days === 1 ? text.yesterday : dayIn(d, now);
+	return `${on}, ${clock(d)}`;
 }
 
 const clockFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });

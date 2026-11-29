@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/session"
@@ -287,8 +289,19 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 	// A photo's edit, or its copy's, as the editor opens on it: its JSON, and
 	// the photo's turn, which the list says only of a photo with no edit.
 	mux.HandleFunc("GET /api/edit/{hash}", func(w http.ResponseWriter, r *http.Request) {
-		value, turn, err := engine.EditOf(photoOf(r), r.URL.Query().Get("copy"))
-		reply(w, map[string]any{"value": json.RawMessage(value), "turn": turn}, err)
+		value, turn, versions, err := engine.EditOf(photoOf(r), r.URL.Query().Get("copy"))
+		reply(w, map[string]any{"value": json.RawMessage(value), "turn": turn, "versions": versions}, err)
+	})
+	// Auto: the light tools for a photo, read under the crop of its edit as
+	// the editor has it, the body.
+	mux.HandleFunc("POST /api/auto/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		value, err := io.ReadAll(io.LimitReader(r.Body, edit.MaxSize+1))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		adjust, err := engine.Auto(r.Context(), photoOf(r), r.URL.Query().Get("positive"), string(value))
+		reply(w, adjust, err)
 	})
 	// Edits saved in the window, or put back: each photo its own, null for none.
 	mux.HandleFunc("POST /api/edits", func(w http.ResponseWriter, r *http.Request) {

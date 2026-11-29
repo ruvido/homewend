@@ -437,6 +437,12 @@ export const text = {
 	save: 'Save',
 	undo: 'Undo',
 	original: 'Original',
+	auto: 'Auto',
+	nothingToChange: 'Nothing to change',
+	versions: 'Versions',
+	now: 'Now',
+	today: 'Today',
+	yesterday: 'Yesterday',
 	/** A tooltip that names its key, as desktop apps write it: "Undo (⌘Z)". */
 	withKey: (label: string, key: string) => `${label} (${key})`,
 	keys: {

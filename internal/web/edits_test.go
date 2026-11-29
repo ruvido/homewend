@@ -187,4 +187,16 @@ func TestTheWindowSavesAnEdit(t *testing.T) {
 	// Undo sends back what it was given.
 	send("/api/edits", string(preset.Undo), &saved)
 	editIs(value)
+	// Each was kept as a version.
+	_, body := window.gets("/api/edit/" + hash + "?profile=ron")
+	var kept struct{ Versions []library.Version }
+	if json.Unmarshal(body, &kept) != nil || len(kept.Versions) != 3 || string(kept.Versions[2].Value) != value {
+		t.Errorf("versions %s", body)
+	}
+	// Auto: the six light tools, read on the editor's picture.
+	var auto map[string]int
+	send("/api/auto/"+hash+"?profile=ron", value, &auto)
+	if len(auto) != 6 {
+		t.Errorf("auto %v", auto)
+	}
 }

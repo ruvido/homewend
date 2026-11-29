@@ -5,6 +5,7 @@ package library
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -33,6 +34,32 @@ func (c *Catalog) EditOf(k Key, copy string) (value string, turn int, err error)
 		return err
 	})
 	return value, turn, err
+}
+
+// Version is an edit a photo or a copy had, and since when, in Unix ms.
+type Version struct {
+	At    int64           `json:"at"`
+	Value json.RawMessage `json:"value"`
+}
+
+// Versions are the versions of a photo, or of its copy, oldest first.
+func (c *Catalog) Versions(k Key, copy string) ([]Version, error) {
+	rows, err := c.db.Query(`SELECT at, value FROM edit_versions WHERE profile = ? AND hash = ? AND copy = ? ORDER BY at, rowid`, k.Profile, k.Hash, copy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Version{}
+	for rows.Next() {
+		var v Version
+		var value string
+		if err := rows.Scan(&v.At, &value); err != nil {
+			return nil, err
+		}
+		v.Value = json.RawMessage(value)
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // SetEdits gives photos, or their copies, the edits made in the window, each
@@ -170,3 +197,26 @@ func presetAlone(adjust map[string]int) []byte {
 	out, _ := edit.Adjusted(nil, adjust)
 	return out
 }
+
+// versionsSchema keeps the versions of each photo and copy: every edit it was
+// given, here or by a phone, with its time, oldest first. They are this
+// computer's own history and never said to a phone (edit.md, "Syncing"). The
+// edits there are become the first, those heard with no time aside.
+const versionsSchema = `
+CREATE TABLE edit_versions (
+  profile TEXT NOT NULL,
+  hash    TEXT NOT NULL,
+  copy    TEXT NOT NULL,
+  at      INTEGER NOT NULL,
+  value   TEXT NOT NULL
+);
+CREATE INDEX edit_versions_of ON edit_versions(profile, hash, copy, at);
+CREATE TRIGGER edit_versions_refiled AFTER UPDATE OF profile ON library_photos BEGIN
+  UPDATE edit_versions SET profile = NEW.profile WHERE profile = OLD.profile AND hash = NEW.hash;
+END;
+CREATE TRIGGER edit_versions_forgotten AFTER DELETE ON library_photos BEGIN
+  DELETE FROM edit_versions WHERE profile = OLD.profile AND hash = OLD.hash;
+END;
+INSERT INTO edit_versions SELECT profile, hash, '', at, value FROM edits WHERE value IS NOT NULL AND at > 0;
+INSERT INTO edit_versions SELECT profile, hash, copy, at, value FROM extra_marks WHERE state = '` + string(Edit) + `' AND value IS NOT NULL AND at > 0;
+`

@@ -324,8 +324,12 @@ export const turn = (p: PhotoKey, right: boolean) =>
 	call<Shown>('POST', `/api/turn/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : '') + (right ? '&right' : ''));
 /** A copy of each photo, as it is shown: the copies made. */
 export const makeCopies = (photos: PhotoKey[]) => call<{ copies: PhotoKey[] }>('POST', '/api/copy', { photos: photos.map(keyOf) });
-/** A photo's edit, or its copy's, as its JSON object (null for none), and the turn the computer gave the photo, drawn while it has none. */
-export const getEdit = (p: PhotoKey) => call<{ value: object | null; turn: number }>('GET', `/api/edit/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : ''));
+/** A photo's edit, or its copy's, as its JSON object (null for none), the turn the computer gave the photo, drawn while it has none, and its versions, oldest first. */
+export const getEdit = (p: PhotoKey) =>
+	call<{ value: object | null; turn: number; versions: { at: number; value: object }[] }>('GET', `/api/edit/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : ''));
+/** Auto's six light tools for a photo, read under the crop of edit, its JSON (null for none), on its preview as the editor draws it. */
+export const autoOf = (p: PhotoKey & Shown, edit: string | null) =>
+	call<Record<string, number>>('POST', `/api/auto/${of(p)}` + (p.positive ? `&positive=${p.positive}` : ''), edit === null ? null : JSON.parse(edit));
 /** Edits saved, or put back: each photo its own JSON, null for none; how each is shown now. */
 export const saveEdits = (photos: PhotoKey[], edits: (string | null)[]) =>
 	call<{ shown: Shown[] }>('POST', '/api/edits', { photos: photos.map(keyOf), edits: edits.map((e) => (e === null ? null : JSON.parse(e))) }).then((r) => r.shown);

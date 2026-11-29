@@ -691,6 +691,8 @@ type markerOf struct {
 // names a copy as well.
 type marker struct {
 	find, begin, set, sign *sql.Stmt
+	// An edit's: the last version, and a new one.
+	last, keep *sql.Stmt
 	markerOf
 }
 
@@ -712,15 +714,20 @@ func markIn(tx *sql.Tx, state State, extra bool) (marker, error) {
 		begin, set = `edits (profile, hash, at, seq) VALUES (?, ?, 0, 0)`,
 			`UPDATE edits SET value = ? WHERE (profile, hash) = (SELECT profile, hash FROM library_photos WHERE id = ?)`
 	}
-	var err error
-	for into, query := range map[**sql.Stmt]string{
+	queries := map[**sql.Stmt]string{
 		&m.find: `SELECT p.id, p.out = 0, ` + value + `, COALESCE(m.at, 0), COALESCE(m.install, ''), COALESCE(m.n, 0)
 			FROM library_photos p LEFT JOIN ` + table + ` m ON ` + of + `
 			WHERE p.hash = ?1 AND p.profile = ?2`,
 		&m.begin: `INSERT OR IGNORE INTO ` + begin,
 		&m.set:   set,
 		&m.sign:  `UPDATE ` + table + ` SET at = ?, install = ?, n = ? WHERE ` + where,
-	} {
+	}
+	if state == Edit {
+		queries[&m.last] = `SELECT value FROM edit_versions WHERE profile = ? AND hash = ? AND copy = ? ORDER BY at DESC, rowid DESC LIMIT 1`
+		queries[&m.keep] = `INSERT INTO edit_versions (profile, hash, copy, at, value) VALUES (?, ?, ?, ?, ?)`
+	}
+	var err error
+	for into, query := range queries {
 		if *into, err = tx.Prepare(query); err != nil {
 			return m, err
 		}
@@ -788,8 +795,34 @@ func (m marker) give(k Key, copy string, was, is mark) (given bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = m.sign.Exec(append([]any{is.at, is.install, is.n}, key...)...)
+	if _, err = m.sign.Exec(append([]any{is.at, is.install, is.n}, key...)...); err != nil {
+		return false, err
+	}
+	if m.state == Edit {
+		err = m.version(k, copy, is)
+	}
 	return err == nil, err
+}
+
+// version keeps the edit given as a version of the photo k, or of its copy,
+// unless it draws as the last one did: none, a newer program's, or one heard
+// with no time are not versions.
+func (m marker) version(k Key, copy string, is mark) error {
+	e, err := edit.Parse([]byte(is.value))
+	if err != nil || e.None() || is.at == 0 {
+		return nil
+	}
+	var last string
+	switch err := m.last.QueryRow(k.Profile, k.Hash, copy).Scan(&last); {
+	case err == nil:
+		if was, err := edit.Parse([]byte(last)); err == nil && was == e {
+			return nil
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	_, err = m.keep.Exec(k.Profile, k.Hash, copy, is.at, is.value)
+	return err
 }
 
 // setting is the SQL that sets state on a photo, or clears it, by its id; a

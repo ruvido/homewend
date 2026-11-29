@@ -43,6 +43,7 @@
 	let {
 		items,
 		anchor,
+		below = false,
 		onclose
 	}: {
 		items: MenuItem[];
@@ -50,6 +51,9 @@
 		 *  its end, the keyboard goes back to it when the menu closes, and a
 		 *  button that pops it up (aria-haspopup) closes it when pressed again. */
 		anchor: Element;
+		/** A toolbar button's pull-down, as Photos for macOS has them: under
+		 *  the button, its right edge on the button's, with no arrow. */
+		below?: boolean;
 		onclose: () => void;
 	} = $props();
 
@@ -139,7 +143,7 @@
 	bind:this={bubble}
 	in:swap
 	out:swap={{ leaving: true }}
-	class="menu" class:flip style:left="{flip ? at.left - 7 - WIDTH : x + 7}px" style:top="{y - 24}px" role="menu">
+	class="menu" class:flip class:below style:left="{below ? at.right - WIDTH : flip ? at.left - 7 - WIDTH : x + 7}px" style:top={below ? `calc(${at.bottom}px + var(--space-8))` : `${y - 24}px`} role="menu">
 	{#each items as item (item.label)}
 		<button role="menuitem" onclick={() => pick(item)}><Icon name={item.icon} size={16} />{item.label}</button>
 	{/each}
@@ -148,7 +152,8 @@
 <style>
 	.menu {
 		position: fixed;
-		z-index: 30;
+		/* Over the editor (31), under a dialog (40). */
+		z-index: 35;
 		width: 208px;
 		padding: 8px;
 		display: flex;
@@ -172,6 +177,9 @@
 		border-left: 1px solid var(--border);
 		border-bottom: 1px solid var(--border);
 		transform: rotate(45deg);
+	}
+	.below::before {
+		display: none;
 	}
 	.flip::before {
 		left: auto;
