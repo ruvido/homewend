@@ -19,7 +19,7 @@ function between(seconds: number): string {
 	return count(Math.round(seconds / 86400), 'day');
 }
 
-const mac = /Mac/.test(globalThis.navigator?.platform ?? '');
+export const mac = /Mac/.test(globalThis.navigator?.platform ?? '');
 /** The modifier as the system writes it: ⌘Z on a Mac, Ctrl+Z elsewhere. */
 const mod = mac ? '⌘' : 'Ctrl+';
 
@@ -448,7 +448,6 @@ export const text = {
 		rotateRight: `${mod}]`,
 		favorite: '.',
 		info: `${mod}I`,
-		zoom: 'Z',
 		del: mac ? '⌫' : 'Del',
 		undo: `${mod}Z`,
 		save: `${mod}S`,

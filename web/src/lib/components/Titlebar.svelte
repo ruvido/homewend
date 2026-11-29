@@ -6,7 +6,7 @@
 	import Brand from './Brand.svelte';
 	import { finder } from '#lib/finder.svelte.js';
 	import { pane, swap } from '#lib/motion.js';
-	import { text } from '#lib/strings.js';
+	import { mac, text } from '#lib/strings.js';
 
 	let {
 		menu = true,
@@ -16,7 +16,6 @@
 
 	// On the Mac the corner belongs to the traffic lights: the sidebar opens
 	// from the View menu and ⌃⌘S there, as in Apple's own apps.
-	const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 </script>
 
 <header>

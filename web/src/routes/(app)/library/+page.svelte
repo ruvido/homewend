@@ -4,7 +4,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
 	import { convertNegatives, copiesOf, getPhotos, undoEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown, type Undo } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
@@ -117,6 +117,16 @@
 		void open;
 		markFailed = '';
 	});
+	// The viewer closed: the keyboard is on the photo seen last, as in Photos and Lightroom.
+	let seen: string | undefined;
+	$effect(() => {
+		if (open !== null) seen = untrack(() => photos[open!]?.id);
+		else if (seen) {
+			const id = seen;
+			seen = undefined;
+			tick().then(() => document.querySelector<HTMLElement>(`.tile[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+		}
+	});
 	function select(i: number, range: boolean) {
 		const next = new Set(selected);
 		if (range && anchor >= 0) {
@@ -227,7 +237,8 @@
 	// Ctrl+[ and Ctrl+] (⌘ on a Mac) turn the ones picked, as in Lightroom;
 	// Delete or ⌫ (⌘⌫ too, as in Photos) asks to delete them.
 	function key(e: KeyboardEvent) {
-		const free = open === null && !dating && !asking && !takingOut && !emptying && place.kind !== 'missing';
+		// A dialog or a menu of another part of the window (Rename, whose photos) takes the keys too.
+		const free = open === null && !dating && !asking && !takingOut && !emptying && place.kind !== 'missing' && !document.querySelector('[role=dialog],[role=menu]');
 		const ctrl = e.ctrlKey || e.metaKey;
 		if (e.key.toLowerCase() === 'f' && ctrl && free && finder.offered) {
 			e.preventDefault();
@@ -238,9 +249,9 @@
 			selected = new Set(photos.map((p) => p.id));
 			return;
 		}
-		if ((e.key === '[' || e.key === ']') && ctrl && free && selected.size > 0 && editable) {
+		if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && ctrl && free && selected.size > 0 && editable) {
 			e.preventDefault();
-			return turnPicked(e.key === ']');
+			return turnPicked(e.code === 'BracketRight');
 		}
 		if ((e.key === 'Delete' || e.key === 'Backspace') && free && selected.size > 0 && !(e.target instanceof HTMLInputElement) && actsOf(pickedCopies).includes(del)) {
 			e.preventDefault();
@@ -428,7 +439,8 @@
 			{/each}
 		</div>
 	{/if}
-	<div class="fill">
+	<!-- Under the viewer, out of reach of the keys; once closed, the photo seen last has them. -->
+	<div class="fill" inert={open !== null}>
 	<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded}>
 		{#snippet header()}
 			<div class="head">

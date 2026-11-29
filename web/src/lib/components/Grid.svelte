@@ -107,7 +107,7 @@
 
 	// The arrows take the keyboard from tile to tile, up and down to the
 	// nearest in the row above or below, across the months; Enter or Space
-	// opens the photo, as the tile is a button.
+	// opens the photo, as the tile is a button; with Shift they pick as they go.
 	function arrows(e: KeyboardEvent) {
 		const id = idAt(e);
 		if (!id || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -124,7 +124,12 @@
 			to = items?.[Math.min(col, items.length - 1)];
 		}
 		e.preventDefault();
-		if (to) scroller.querySelector<HTMLElement>(`.tile[data-id="${CSS.escape(to.id)}"]`)?.focus();
+		if (!to) return;
+		scroller.querySelector<HTMLElement>(`.tile[data-id="${CSS.escape(to.id)}"]`)?.focus();
+		if (!e.shiftKey || !onselect) return;
+		// The range starts where the keyboard was.
+		if (!selected?.has(id)) onselect(photos.findIndex((p) => p.id === id), false);
+		onselect(photos.indexOf(to), true);
 	}
 
 	// Whose a photo of two libraries is (W2): the letter, once a person.

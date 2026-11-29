@@ -285,6 +285,8 @@
 		});
 	});
 
+	// Delete, of the page's acts for this photo: its key and its tooltip.
+	const del = $derived(p ? actsOf([p]).find((a) => a.state === 'trashed' && a.on) : undefined);
 	const move = (d: number) => {
 		if (index !== null) index = Math.max(0, Math.min(photos.length - 1, index + d));
 	};
@@ -314,17 +316,17 @@
 		// Photos, Lightroom); a key with no button here does nothing.
 		const can = editable && !p.missing;
 		const turnable = can && !video && !p.newer;
-		const del = actsOf([p]).find((a) => a.state === 'trashed' && a.on);
 		const run: (() => void) | false =
 			mod && e.key.toLowerCase() === 'i' ? () => (info = !info)
-			: mod && e.key === '[' ? turnable && (() => turnIt(false))
-			: mod && e.key === ']' ? turnable && (() => turnIt(true))
-			: mod && e.key === 'Backspace' ? !!del && (() => onact?.(del, p))
+			// By the key's place, not its letter: [ needs AltGr on some layouts.
+			: mod && e.code === 'BracketLeft' ? turnable && (() => turnIt(false))
+			: mod && e.code === 'BracketRight' ? turnable && (() => turnIt(true))
+			// ⌘⌫ as in Photos, Delete or ⌫ alone as in Lightroom.
+			: e.key === 'Delete' || e.key === 'Backspace' ? !p.missing && !!del && (() => onact?.(del!, p))
 			: mod ? false
 			: e.key === '.' ? can && (() => ((beat = p.id), onfavorite?.(p, !p.favorite)))
 			: e.key === 'Enter' ? turnable && !(e.target as Element).closest?.('.viewer button') && (() => (editing = true))
 			: e.key.toLowerCase() === 'z' ? !video && !p.missing && zoomKey
-			: e.key === 'Delete' || e.key === 'Backspace' ? !p.missing && !!del && (() => onact?.(del, p))
 			: false;
 		if (!run) return;
 		e.preventDefault();
@@ -376,7 +378,7 @@
 					{/if}
 				{/if}
 				{#each actsOf([p]) as a (a.label)}
-					<button class="pill" title={a.state === 'trashed' && a.on ? text.withKey(a.label, text.keys.del) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
+					<button class="pill" title={a === del ? text.withKey(a.label, text.keys.del) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
 				{/each}
 			{/if}
 			{#if editable && !p.missing}
@@ -716,7 +718,7 @@
 		justify-content: center;
 	}
 	.pill[aria-pressed='true'] {
-		background: #ffffff29;
+		background: var(--on-photo-soft);
 	}
 	/* The pointer over a button lights it, as the pressed one is lit. */
 	.pill:hover:not(:disabled),
@@ -755,7 +757,7 @@
 		width: 248px;
 		height: 100%;
 		padding: 16px 24px;
-		border-left: 1px solid #ffffff29;
+		border-left: 1px solid var(--on-photo-soft);
 		display: flex;
 		flex-direction: column;
 		gap: 16px;

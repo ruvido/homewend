@@ -37,6 +37,10 @@
 	function step(to: Edit) {
 		past = [...past, edit];
 		future = [];
+		show(to);
+	}
+	// What the photo shows now: whatever preset was on, and Original, let go.
+	function show(to: Edit) {
 		edit = to;
 		on = null;
 		held = false;
@@ -48,24 +52,23 @@
 		if (!strength) on = null;
 	}
 	function end() {
-		if (moving && !same(moving, edit)) ((past = [...past, moving]), (future = []));
+		if (moving && !same(moving, edit)) {
+			past = [...past, moving];
+			future = [];
+		}
 		moving = null;
 	}
 	function undo() {
 		if (!past.length) return;
 		future = [...future, edit];
-		edit = past[past.length - 1];
+		show(past[past.length - 1]);
 		past = past.slice(0, -1);
-		on = null;
-		held = false;
 	}
 	function redo() {
 		if (!future.length) return;
 		past = [...past, edit];
-		edit = future[future.length - 1];
+		show(future[future.length - 1]);
 		future = future.slice(0, -1);
-		on = null;
-		held = false;
 	}
 	function setTool(t: Tool, v: number) {
 		begin();

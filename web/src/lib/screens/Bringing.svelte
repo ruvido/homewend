@@ -9,7 +9,7 @@
 	import { onMount } from 'svelte';
 	import { ago, bytes, clock, day, roughly } from '#lib/format.js';
 	import { arrived, busy, failure, fraction, headline } from '#lib/job.js';
-	import { text } from '#lib/strings.js';
+	import { mac, text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import { chooseUrl } from '#lib/places.js';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
@@ -19,7 +19,7 @@
 
 	const shown = $derived(shownJob());
 	// On the Mac the closed window leaves the app running: the page can close it.
-	const mac = /Mac/.test(navigator.platform) && !!window.shell;
+	const closable = mac && !!window.shell;
 	// No download to show, once that is known: the page to start one.
 	$effect(() => {
 		if (jobsKnown() && !shown) goto('/choose', { replaceState: true });
@@ -191,7 +191,7 @@
 			<section class="card">
 				<h2>{text.canClose}</h2>
 				<p>{text.canCloseDesc}</p>
-				{#if mac}
+				{#if closable}
 					<div class="close"><SecondaryButton onclick={() => window.shell?.closeWindow()}><Icon name="x-lg" size={16} />{text.closeWindow}</SecondaryButton></div>
 					<p class="quit"><Icon name="arrow-counterclockwise" size={16} />{text.quitStops}</p>
 				{/if}

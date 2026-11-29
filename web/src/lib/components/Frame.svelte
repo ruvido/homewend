@@ -6,6 +6,7 @@
 	import Titlebar from './Titlebar.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import type { Place, Sidebar as SidebarData } from '#lib/library.js';
+	import { mac } from '#lib/strings.js';
 
 	let {
 		sidebar,
@@ -52,7 +53,6 @@
 	$effect(() => window.shell?.onToggleSidebar(menu));
 
 	function key(e: KeyboardEvent) {
-		const mac = /Mac/.test(navigator.platform);
 		if ((mac && e.ctrlKey && e.metaKey && e.key === 's') || (!mac && e.ctrlKey && e.key === 'b')) {
 			e.preventDefault();
 			menu();
