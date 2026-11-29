@@ -91,7 +91,7 @@
 	let over = $state('');
 	const selecting = $derived(!!selected && selected.size > 0);
 	// A click opens the photo; on its circle, or while picking, or with
-	// Shift, it picks it instead.
+	// Shift, Ctrl or ⌘ as in any desktop grid, it picks it instead.
 	const idAt = (e: Event) => (e.target as Element).closest<HTMLElement>('.tile')?.dataset.id ?? '';
 	const photoAt = (e: Event) => {
 		const id = idAt(e);
@@ -101,8 +101,30 @@
 		const id = idAt(e);
 		if (!id) return;
 		const i = photos.findIndex((p) => p.id === id);
-		if (onselect && (selecting || e.shiftKey || (e.target as Element).closest('.pick'))) onselect(i, e.shiftKey);
+		if (onselect && (selecting || e.shiftKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('.pick'))) onselect(i, e.shiftKey);
 		else onopen?.(i);
+	}
+
+	// The arrows take the keyboard from tile to tile, up and down to the
+	// nearest in the row above or below, across the months; Enter or Space
+	// opens the photo, as the tile is a button.
+	function arrows(e: KeyboardEvent) {
+		const id = idAt(e);
+		if (!id || e.altKey || e.ctrlKey || e.metaKey) return;
+		const across = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+		const down = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+		if (!across && !down) return;
+		const rows = layout.rows.filter((r): r is Extract<Row, { kind: 'photos' }> => r.kind === 'photos');
+		const r = rows.findIndex((x) => x.items.some((p) => p.id === id));
+		const col = rows[r].items.findIndex((p) => p.id === id);
+		let to: GridPhoto | undefined;
+		if (across) to = photos[photos.findIndex((p) => p.id === id) + across];
+		else {
+			const items = rows[r + down!]?.items;
+			to = items?.[Math.min(col, items.length - 1)];
+		}
+		e.preventDefault();
+		if (to) scroller.querySelector<HTMLElement>(`.tile[data-id="${CSS.escape(to.id)}"]`)?.focus();
 	}
 
 	// Whose a photo of two libraries is (W2): the letter, once a person.
@@ -234,6 +256,7 @@
 			if (e.pointerType !== 'touch') over = '';
 		}}
 		onclick={click}
+		onkeydown={arrows}
 		oncontextmenu={context}
 		ondragstart={(e) => {
 			const p = photoAt(e);
@@ -341,6 +364,10 @@
 		border-radius: var(--radius-6);
 		overflow: hidden;
 		background: var(--line);
+	}
+	/* Its ring inside: the tile clips whatever is drawn outside it. */
+	.tile:focus-visible {
+		outline-offset: -2px;
 	}
 	img {
 		width: 100%;
