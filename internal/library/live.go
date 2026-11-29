@@ -12,28 +12,37 @@ import (
 // iPhone's IMG_1.HEIC and IMG_1.MOV, filed side by side, the video on its
 // photo's clock (ofLivePhoto). The library shows it as one photo, the
 // still, and what is done to it is done to both. Two files are one when
-// they have one name in one folder of one library, come from a camera, are
-// in the same state and were taken within a minute. A chat's photo and
-// video of one name are two: Signal names both by the second they were
-// sent. Two cameras' IMG_1 a month apart are two photos; so are the two of
-// a pair one of which an older program archived alone.
+// they come in with one name in one folder of one library, from a camera,
+// in the same state and taken within a minute; one still has one video. A
+// chat's photo and video of one name are two: Signal names both by the
+// second they were sent. Two cameras' IMG_1 a month apart are two photos.
 //
-// The pair is kept in the catalog, in the column live of both rows: the
-// still's id. The catalog's own triggers keep it, whoever writes: a list
-// or a count reads it and pairs nothing (100,000 photos, half of them Live,
-// as an iPhone's library is: pairing them for each request took 0.7 s,
-// 28/11).
+// The pair is kept in the catalog, in the column live: the still's holds
+// its video's hash, the video's "". It is made by the catalog's own
+// triggers when a file comes in, whoever puts it there, and kept wherever
+// the two go and whatever is done to them, until one is deleted: a list or a
+// count reads it and pairs nothing (100,000 photos, half of them Live, as
+// an iPhone's library is: pairing them for each request took 0.7 s, 28/11).
 
-// liveVideos and liveStills end the names of a Live Photo's two files.
+// liveVideos and liveStills end the names of a Live Photo's two files: a
+// still is a photo of a Live Photo or an edited copy's original
+// (stillExts), but a screenshot, a PNG, has no video.
 var (
 	liveVideos = []string{"MOV", "mov", "MP4", "mp4"}
-	liveStills = []string{"HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"}
+	liveStills = func() (exts []string) {
+		for _, e := range stillExts {
+			if !strings.EqualFold(e, ".png") {
+				exts = append(exts, e[1:])
+			}
+		}
+		return exts
+	}()
 )
 
 // liveSchema keeps the pairs, and pairs those already there once. An older
 // program reads and writes the catalog as before, and shows the video as a
-// photo of its own; the triggers keep the pairs of what it writes. The files
-// of one name are found by an index of the paths without their extension.
+// photo of its own; the triggers pair what it puts in. The files of one name
+// are found by an index of the paths without their extension.
 var liveSchema = func() string {
 	// The path of the row t without its extension ("ron/2024/05/IMG_1."),
 	// as photos_by_name has it, and its extension.
@@ -41,49 +50,49 @@ var liveSchema = func() string {
 	ext := func(t string) string { return `substr(` + t + `.path, length(` + name(t) + `) + 1)` }
 	in := func(exts []string) string { return `('` + strings.Join(exts, `', '`) + `')` }
 	camera := in([]string{string(OriginCamera), string(OriginOther)})
-	// The id of the still the video being updated is one with: SQLite takes
-	// no alias for it in a trigger, so it is library_photos.
-	v := "library_photos"
-	stillOf := `SELECT s.id FROM library_photos s WHERE ` + name("s") + ` = ` + name(v) + ` AND ` + ext("s") + ` IN ` + in(liveStills) + `
-      AND s.profile = ` + v + `.profile AND s.out = ` + v + `.out AND s.trashed = ` + v + `.trashed AND s.archived = ` + v + `.archived
-      AND s.origin IN ` + camera + ` AND abs(COALESCE(s.taken, 0) - COALESCE(` + v + `.taken, 0)) <= 60 AND (s.taken IS NULL) = (` + v + `.taken IS NULL)
-      ORDER BY s.id LIMIT 1`
-	// Pairs the files of the name of the row r: each video takes the id of
-	// a still it is one with, and the still its own. Always by name: "+live"
-	// keeps SQLite from walking every pair instead.
-	pair := func(r string) string {
-		of := name("library_photos") + ` = ` + name(r)
+	// Whether the still s and the video v, neither of them paired, are one.
+	one := func(s, v string) string {
+		return name(s) + ` = ` + name(v) + ` AND ` + ext(s) + ` IN ` + in(liveStills) + ` AND ` + ext(v) + ` IN ` + in(liveVideos) + `
+      AND ` + s + `.live IS NULL AND ` + v + `.live IS NULL
+      AND ` + s + `.profile = ` + v + `.profile AND ` + s + `.out = ` + v + `.out AND ` + s + `.trashed = ` + v + `.trashed AND ` + s + `.archived = ` + v + `.archived
+      AND ` + s + `.origin IN ` + camera + ` AND ` + v + `.origin IN ` + camera + `
+      AND abs(COALESCE(` + s + `.taken, 0) - COALESCE(` + v + `.taken, 0)) <= 60 AND (` + s + `.taken IS NULL) = (` + v + `.taken IS NULL)`
+	}
+	// The row r of library_photos, a still, takes the first video it is one
+	// with, which is marked a video.
+	paired := func(r string) string {
 		return `
-  UPDATE library_photos SET live = NULL WHERE ` + of + ` AND +live IS NOT NULL;
-  UPDATE library_photos SET live = (` + stillOf + `)
-    WHERE ` + of + ` AND ` + ext(v) + ` IN ` + in(liveVideos) + ` AND origin IN ` + camera + `;
-  UPDATE library_photos SET live = id WHERE ` + of + ` AND id IN (SELECT live FROM library_photos WHERE ` + of + `);`
+  UPDATE library_photos SET live = '' WHERE live IS NULL AND (hash, profile) = (SELECT live, profile FROM library_photos WHERE id = ` + r + `.id);`
 	}
-	// A file come in pairs by its name; one whose state changed, or gone,
-	// leaves its pair and pairs again. A move keeps the pair, which names
-	// ids: the two move together, as a date given or the Trash moves them.
-	// Only a file with another of its name, looked for in the index: the
-	// pairing's writes cost a millisecond for each photo put in (28/11).
-	candidate := func(r string) string {
-		return ext(r) + ` IN ` + in(append(liveVideos, liveStills...)) + ` AND ` + r + `.origin IN ` + camera +
-			` AND EXISTS (SELECT 1 FROM library_photos WHERE ` + name("library_photos") + ` = ` + name(r) + ` AND id <> ` + r + `.id)`
+	firstVideo := func(s string) string {
+		return `SELECT v.hash FROM library_photos v WHERE ` + one(s, "v") + ` ORDER BY v.id LIMIT 1`
 	}
-	const leave = `
-  UPDATE library_photos SET live = NULL WHERE live IN (OLD.id, OLD.live);`
+	of := func(r string, exts []string) string {
+		return ext(r) + ` IN ` + in(exts) + ` AND ` + r + `.origin IN ` + camera
+	}
 	return `
-ALTER TABLE library_photos ADD COLUMN live INTEGER;
+ALTER TABLE library_photos ADD COLUMN live TEXT;
 CREATE INDEX photos_by_live ON library_photos(live) WHERE live IS NOT NULL;
 CREATE INDEX photos_by_name ON library_photos(` + strings.ReplaceAll(name("x"), "x.", "") + `);
-CREATE TRIGGER live_added AFTER INSERT ON library_photos WHEN ` + candidate("NEW") + ` BEGIN` + pair("NEW") + `
+-- A video come in: the first still of its name with none takes it.
+CREATE TRIGGER live_video_added AFTER INSERT ON library_photos WHEN ` + of("NEW", liveVideos) + ` BEGIN
+  UPDATE library_photos SET live = NEW.hash WHERE id = (SELECT s.id FROM library_photos s WHERE ` + one("s", "NEW") + ` ORDER BY s.id LIMIT 1);
+  UPDATE library_photos SET live = '' WHERE id = NEW.id AND EXISTS (SELECT 1 FROM library_photos WHERE live = NEW.hash AND profile = NEW.profile);
 END;
-CREATE TRIGGER live_changed AFTER UPDATE OF out, trashed, archived ON library_photos
-WHEN (OLD.out, OLD.trashed, OLD.archived) IS NOT (NEW.out, NEW.trashed, NEW.archived) AND (OLD.live IS NOT NULL OR ` + candidate("NEW") + `) BEGIN` + leave + pair("NEW") + `
+-- A still come in: it takes the first video of its name with no still.
+CREATE TRIGGER live_still_added AFTER INSERT ON library_photos WHEN ` + of("NEW", liveStills) + ` BEGIN
+  UPDATE library_photos SET live = (` + firstVideo("library_photos") + `) WHERE id = NEW.id;` + paired("NEW") + `
 END;
-CREATE TRIGGER live_forgotten AFTER DELETE ON library_photos WHEN OLD.live IS NOT NULL BEGIN` + leave + pair("OLD") + `
+-- One of a pair deleted: the other is alone, as it came.
+CREATE TRIGGER live_forgotten AFTER DELETE ON library_photos WHEN OLD.live IS NOT NULL BEGIN
+  UPDATE library_photos SET live = NULL WHERE profile = OLD.profile AND (OLD.live = '' AND live = OLD.hash OR OLD.live <> '' AND hash = OLD.live);
 END;
-UPDATE library_photos SET live = (` + stillOf + `)
-  WHERE ` + ext(v) + ` IN ` + in(liveVideos) + ` AND origin IN ` + camera + `;
-UPDATE library_photos SET live = id WHERE id IN (SELECT live FROM library_photos WHERE live IS NOT NULL);
+UPDATE library_photos SET live = NULL;
+UPDATE library_photos SET live = (` + firstVideo("library_photos") + `) WHERE ` + of("library_photos", liveStills) + `;
+-- Two stills that took one video (IMG_1.HEIC, IMG_1.JPG): the first keeps it.
+UPDATE library_photos SET live = NULL WHERE live IS NOT NULL
+  AND id > (SELECT min(x.id) FROM library_photos x WHERE x.live = library_photos.live AND x.profile = library_photos.profile);
+UPDATE library_photos SET live = '' WHERE (hash, profile) IN (SELECT live, profile FROM library_photos WHERE live IS NOT NULL);
 `
 }()
 
@@ -94,7 +103,7 @@ func (c *Catalog) still(t string) string {
 	if !c.lives {
 		return `1`
 	}
-	return `(` + t + `.live IS NULL OR ` + t + `.live = ` + t + `.id)`
+	return `(` + t + `.live IS NULL OR ` + t + `.live <> '')`
 }
 
 // liveOf is the SQL of the video's hash of the row of library_photos, if it
@@ -103,8 +112,7 @@ func (c *Catalog) liveOf() string {
 	if !c.lives {
 		return `''`
 	}
-	return `CASE WHEN live = id THEN COALESCE((SELECT v.hash FROM library_photos v INDEXED BY photos_by_live
-		WHERE v.live = library_photos.id AND v.id <> v.live ORDER BY v.id LIMIT 1), '') ELSE '' END`
+	return `COALESCE(live, '')`
 }
 
 // LiveVideos are the videos of the library's Live Photos, which no list has.
@@ -113,7 +121,7 @@ func (c *Catalog) LiveVideos() (map[Key]bool, error) {
 	if !c.lives {
 		return videos, nil
 	}
-	rows, err := c.db.Query(`SELECT hash, profile FROM library_photos INDEXED BY photos_by_live WHERE live IS NOT NULL AND live <> id`)
+	rows, err := c.db.Query(`SELECT hash, profile FROM library_photos INDEXED BY photos_by_live WHERE live = ''`)
 	if err != nil {
 		return nil, err
 	}
@@ -149,9 +157,8 @@ func (c *Catalog) videosOf(photos []Key) (map[Key]string, error) {
 		return videos, nil
 	}
 	list, _ := json.Marshal(photos)
-	rows, err := c.db.Query(`SELECT s.hash, s.profile, v.hash FROM library_photos s
-		JOIN library_photos v INDEXED BY photos_by_live ON v.live = s.id AND v.id <> s.id
-		WHERE (s.hash, s.profile) IN (SELECT value ->> 'hash', value ->> 'profile' FROM json_each(?)) AND s.live = s.id`, string(list))
+	rows, err := c.db.Query(`SELECT hash, profile, live FROM library_photos
+		WHERE (hash, profile) IN (SELECT value ->> 'hash', value ->> 'profile' FROM json_each(?)) AND live <> ''`, string(list))
 	if err != nil {
 		return nil, err
 	}

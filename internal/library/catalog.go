@@ -218,7 +218,10 @@ func Changes(path string) string {
 // catalogDSN is how the index at path is opened, with options after the
 // path's "?".
 func catalogDSN(path, options string) string {
-	dsn := "file:" + path + "?" + options
+	// Kept in memory, what a statement may have to undo: a file put in, its
+	// Live Photo's pair written by the triggers, took two and a half times
+	// as long with it on the disk (20,000, 28/11).
+	dsn := "file:" + path + "?" + options + "&_pragma=temp_store(2)"
 	// On macOS SQLite picks its locking by filesystem, and on an SMB share it
 	// picks AFP-style locks, which the Go SQLite cannot do: it panics on
 	// fsctl. flock locks work there and on local disks alike, and go with the

@@ -100,9 +100,10 @@ func TestALivePhotoIsOnePhoto(t *testing.T) {
 	if page, err := c.Page(Filter{Archived: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
 		t.Errorf("%+v %v", page, err)
 	}
-	// One of the two in another state, by an older program: two photos.
+	// One of the two given another state, by an older program: the pair
+	// holds, wherever the still is.
 	c.Mark(Archived, both[1:], false)
-	if page, _ := c.Page(Filter{Grid: true}); len(page) != shown || !slices.ContainsFunc(page, func(p Photo) bool { return p.Hash == "video" }) {
+	if page, _ := c.Page(Filter{Grid: true}); len(page) != shown-1 || slices.ContainsFunc(page, func(p Photo) bool { return p.Hash == "video" }) {
 		t.Errorf("%+v", page)
 	}
 }
@@ -193,7 +194,8 @@ func BenchmarkPageWithLive(b *testing.B) {
 }
 
 // A catalog of an older program has its pairs found once, as it is opened;
-// what an older program then writes keeps them, by the catalog's triggers.
+// what an older program then puts in is paired by the catalog's triggers,
+// and one of a pair it deletes leaves the other alone.
 func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	olderAt(t, path, negativesSince, schema+marksSchema+editsSchema+extraSchema+negativesSchema+`
@@ -213,13 +215,20 @@ func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 		}
 	}
 	shown(1)
-	// An older program archives the video alone: two photos; and back, one.
-	for _, step := range []struct{ archived, want int }{{1, 2}, {0, 1}} {
+	// An older program deletes the video, then puts it back.
+	for _, step := range []struct {
+		sql  string
+		want string
+	}{
+		{`DELETE FROM library_photos WHERE hash = 'video'`, ""},
+		{`INSERT INTO library_photos (hash, profile, path, name, bytes, taken, source, kind, origin)
+			VALUES ('video', 'ron', 'ron/2024/05/IMG_1.MOV', 'IMG_1.MOV', 1, 1714557601, '', '', 'camera')`, "video"},
+	} {
 		db, err := sql.Open("sqlite", path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(`UPDATE library_photos SET archived = ? WHERE hash = 'video'`, step.archived); err != nil {
+		if _, err := db.Exec(step.sql); err != nil {
 			t.Fatal(err)
 		}
 		db.Close()
@@ -227,10 +236,32 @@ func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, err := c.Count(Filter{})
+		page, err := c.Page(Filter{Grid: true})
 		c.Close()
-		if err != nil || n != step.want {
-			t.Errorf("archived %d: %d photos %v, want %d", step.archived, n, err, step.want)
+		if err != nil || len(page) != 1 || page[0].Live != step.want {
+			t.Errorf("%s: %+v %v, want the still with %q", step.sql, page, err, step.want)
 		}
+	}
+}
+
+// A still has one video: a second of its name is a video of its own, and
+// one moved away stays its still's.
+func TestAStillHasOneVideo(t *testing.T) {
+	c, _ := marking(t, 0)
+	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	putAll(t, c,
+		Photo{Hash: "still", Path: "ron/2024/05/IMG_1.HEIC", Taken: at},
+		Photo{Hash: "video", Path: "ron/2024/05/IMG_1.MOV", Taken: at},
+		Photo{Hash: "other", Path: "ron/2024/05/IMG_1.mp4", Taken: at},
+	)
+	if _, err := c.db.Exec(`UPDATE library_photos SET path = 'ron/2024/05/IMG_1-2.MOV' WHERE hash = 'video'`); err != nil {
+		t.Fatal(err)
+	}
+	c.Mark(Archived, []Key{{"still", "ron"}, {"video", "ron"}}, true)
+	if page, err := c.Page(Filter{Grid: true}); err != nil || len(page) != 1 || page[0].Hash != "other" {
+		t.Errorf("grid %+v %v, want the second video alone", page, err)
+	}
+	if page, err := c.Page(Filter{Archived: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
+		t.Errorf("archive %+v %v, want the still with its video", page, err)
 	}
 }
