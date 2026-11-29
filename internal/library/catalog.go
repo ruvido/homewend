@@ -125,14 +125,17 @@ type Catalog struct {
 	lives bool
 	// held is Holds's query, prepared once: a phone asks about hundreds.
 	held func() (*sql.Stmt, error)
+	// partners is partnersOf, prepared once.
+	partners func() (*sql.Stmt, error)
 }
 
 func newCatalog(db *sql.DB, path string) *Catalog {
 	c := &Catalog{db: db, path: path, held: sync.OnceValues(func() (*sql.Stmt, error) {
 		return db.Prepare(`SELECT profile, path, ` + inTheTrash + `, archived, ` + deletedForGood + ` FROM library_photos WHERE hash = ?`)
 	})}
+	c.partners = sync.OnceValues(func() (*sql.Stmt, error) { return db.Prepare(partnersOf) })
 	// Not kept where an older catalog could not be brought up to date.
-	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_by_live')`).Scan(&c.lives)
+	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&c.lives)
 	return c
 }
 
@@ -218,10 +221,7 @@ func Changes(path string) string {
 // catalogDSN is how the index at path is opened, with options after the
 // path's "?".
 func catalogDSN(path, options string) string {
-	// Kept in memory, what a statement may have to undo: a file put in, its
-	// Live Photo's pair written by the triggers, took two and a half times
-	// as long with it on the disk (20,000, 28/11).
-	dsn := "file:" + path + "?" + options + "&_pragma=temp_store(2)"
+	dsn := "file:" + path + "?" + options
 	// On macOS SQLite picks its locking by filesystem, and on an SMB share it
 	// picks AFP-style locks, which the Go SQLite cannot do: it panics on
 	// fsctl. flock locks work there and on local disks alike, and go with the
@@ -414,8 +414,18 @@ func (c *Catalog) Put(photo Photo, sources ...string) error {
 	if !photo.Taken.IsZero() {
 		taken = photo.Taken.Unix()
 	}
+	unpaired := `live IS NULL`
+	if !c.lives {
+		unpaired = `0`
+	}
+	// What it is as half of a Live Photo, the state the catalog has for it.
+	p := pairable{hash: photo.Hash, profile: photo.Profile, path: photo.Path, taken: sql.NullInt64{Valid: taken != nil}, origin: photo.Origin}
+	if p.taken.Valid {
+		p.taken.Int64 = photo.Taken.Unix()
+	}
 	err := c.inTx(func(tx *sql.Tx) error {
 		var id int64
+		var alone bool
 		err := tx.QueryRow(
 			`INSERT INTO library_photos (hash, profile, path, name, bytes, taken, source, kind, origin)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -423,11 +433,21 @@ func (c *Catalog) Put(photo Photo, sources ...string) error {
 			   path=excluded.path, name=excluded.name, bytes=excluded.bytes,
 			   taken=excluded.taken, source=excluded.source, kind=excluded.kind,
 			   origin=excluded.origin, trashed=CASE WHEN `+deletedForGood+` THEN 0 ELSE trashed END, out=0
-			 RETURNING id`,
+			 RETURNING id, out, trashed, archived, `+unpaired,
 			photo.Hash, photo.Profile, photo.Path, photo.Name, photo.Bytes, taken,
-			string(photo.Source), string(photo.Kind), string(photo.Origin)).Scan(&id)
+			string(photo.Source), string(photo.Kind), string(photo.Origin)).Scan(&id, &p.out, &p.trashed, &p.archived, &alone)
 		if err != nil {
 			return err
+		}
+		if still, video, _ := p.kind(); c.lives && alone && (still || video) {
+			partners, err := c.partners()
+			if err != nil {
+				return err
+			}
+			p.id = id
+			if err := pairIn(tx, partners, p); err != nil {
+				return err
+			}
 		}
 		for _, album := range photo.Albums {
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO album_members (album, photo) VALUES (?, ?)`, album, id); err != nil {

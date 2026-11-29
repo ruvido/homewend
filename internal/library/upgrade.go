@@ -37,8 +37,9 @@ const (
 	copiesSince = 8
 	// The bounds of the negatives printed are kept.
 	negativesSince = 9
-	// Live Photos' pairs are kept (liveSchema).
-	liveSince = 10
+	// Live Photos' pairs are kept (liveSchema). 10 was a draft of it
+	// (draftLive).
+	liveSince = 11
 )
 
 // What linksSince was to a program from before marks, and from before edits.
@@ -132,7 +133,7 @@ func upgrade(db *sql.DB, path string) error {
 	// One whose links are still to be found keeps its version until they are.
 	if version == editsSince {
 		var done bool
-		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_by_live')`).Scan(&done)
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_paired')`).Scan(&done)
 		if err != nil || done {
 			return err
 		}
@@ -231,14 +232,26 @@ func upgradeOnce(db *sql.DB, path string, anyway bool) (again bool, err error) {
 		}
 	}
 	var paired bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_by_live')`).Scan(&paired); err != nil {
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&paired); err != nil {
 		return false, err
 	}
 	if !paired {
+		var draft bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('library_photos') WHERE name = 'live')`).Scan(&draft); err != nil {
+			return false, err
+		}
+		if draft {
+			steps += draftLive + `ALTER TABLE library_photos DROP COLUMN live;`
+		}
 		steps += liveSchema
 	}
 	if _, err := tx.Exec(steps); err != nil {
 		return false, err
+	}
+	if !paired {
+		if err := pairAll(tx); err != nil {
+			return false, err
+		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, since)); err != nil {
 		return false, err

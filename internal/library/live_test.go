@@ -194,8 +194,8 @@ func BenchmarkPageWithLive(b *testing.B) {
 }
 
 // A catalog of an older program has its pairs found once, as it is opened;
-// what an older program then puts in is paired by the catalog's triggers,
-// and one of a pair it deletes leaves the other alone.
+// one of a pair an older program deletes leaves the other alone, and what it
+// puts in is its own photo.
 func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	olderAt(t, path, negativesSince, schema+marksSchema+editsSchema+extraSchema+negativesSchema+`
@@ -218,11 +218,11 @@ func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 	// An older program deletes the video, then puts it back.
 	for _, step := range []struct {
 		sql  string
-		want string
+		want int
 	}{
-		{`DELETE FROM library_photos WHERE hash = 'video'`, ""},
+		{`DELETE FROM library_photos WHERE hash = 'video'`, 1},
 		{`INSERT INTO library_photos (hash, profile, path, name, bytes, taken, source, kind, origin)
-			VALUES ('video', 'ron', 'ron/2024/05/IMG_1.MOV', 'IMG_1.MOV', 1, 1714557601, '', '', 'camera')`, "video"},
+			VALUES ('video', 'ron', 'ron/2024/05/IMG_1.MOV', 'IMG_1.MOV', 1, 1714557601, '', '', 'camera')`, 2},
 	} {
 		db, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -238,8 +238,8 @@ func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 		}
 		page, err := c.Page(Filter{Grid: true})
 		c.Close()
-		if err != nil || len(page) != 1 || page[0].Live != step.want {
-			t.Errorf("%s: %+v %v, want the still with %q", step.sql, page, err, step.want)
+		if err != nil || len(page) != step.want || slices.ContainsFunc(page, func(p Photo) bool { return p.Live != "" }) {
+			t.Errorf("%s: %+v %v, want %d photos, none Live", step.sql, page, err, step.want)
 		}
 	}
 }
@@ -263,5 +263,39 @@ func TestAStillHasOneVideo(t *testing.T) {
 	}
 	if page, err := c.Page(Filter{Archived: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
 		t.Errorf("archive %+v %v, want the still with its video", page, err)
+	}
+}
+
+// A catalog a draft of the pairs was given (version 10) has its triggers and
+// its column of ids replaced, and its pairs found again.
+func TestADraftOfThePairsIsReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	olderAt(t, path, 10, schema+marksSchema+editsSchema+extraSchema+negativesSchema+`
+		ALTER TABLE library_photos ADD COLUMN live INTEGER;
+		CREATE INDEX photos_by_live ON library_photos(live) WHERE live IS NOT NULL;
+		CREATE TRIGGER live_changed AFTER UPDATE OF path ON library_photos BEGIN SELECT 1; END;
+		INSERT INTO library_photos (hash, profile, path, name, bytes, taken, source, kind, origin, live) VALUES
+		('still', 'ron', 'ron/2024/05/IMG_1.HEIC', 'IMG_1.HEIC', 1, 1714557600, '', '', 'camera', 1),
+		('video', 'ron', 'ron/2024/05/IMG_1.MOV', 'IMG_1.MOV', 1, 1714557601, '', '', 'camera', 1)`)
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if page, err := c.Page(Filter{Grid: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
+		t.Errorf("%+v %v", page, err)
+	}
+	var left int
+	if err := c.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name IN ('live_changed', 'photos_by_live')`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d of the draft left %v", left, err)
+	}
+}
+
+// Two files of one name that nothing dates are one.
+func TestAnUndatedLivePhotoIsOne(t *testing.T) {
+	c, _ := marking(t, 0)
+	putAll(t, c, Photo{Hash: "video", Path: "ron/undated/IMG_1.MOV"}, Photo{Hash: "still", Path: "ron/undated/IMG_1.HEIC"})
+	if page, err := c.Page(Filter{Grid: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
+		t.Errorf("%+v %v", page, err)
 	}
 }
