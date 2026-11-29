@@ -1,8 +1,9 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- One section of the panel, with Photomator's header: the name, which
-     folds it (its chevron shows under the pointer), then its own small
-     controls (Reset, Auto). Folded, it says what it holds. -->
+<!-- One section of the panel, with Photomator's header: the name, on the
+     sliders' edge, which folds it (its chevron shows at the right under the
+     pointer), then its own small controls (Reset, Auto). Folded, it says
+     what it holds. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
@@ -31,8 +32,9 @@
 	<div class="head">
 		{#if collapsible}
 			<button class="title" aria-expanded={open} onclick={() => (open = !open)}>
-				<span class="chevron" class:open><Icon name="chevron-right" size={12} /></span>{title}
+				<span class="name">{title}</span>
 				{#if !open && summary}<small>{summary}</small>{/if}
+				<span class="chevron" class:open><Icon name="chevron-right" size={12} /></span>
 			</button>
 		{:else}
 			<h3 class="title">{title}</h3>
@@ -82,8 +84,11 @@
 	.title:focus-visible .chevron {
 		visibility: visible;
 	}
+	.name {
+		flex: 1;
+		min-width: 0;
+	}
 	small {
-		margin-left: auto;
 		color: var(--muted);
 		font-size: var(--text-callout);
 		font-weight: var(--weight-regular);

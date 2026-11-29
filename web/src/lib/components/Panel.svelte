@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- The editor's panel, after Photomator's: it floats over the photo's
      place, under the toolbar, on the translucent material. Its sections
-     scroll; its foot stays at the bottom. -->
+     scroll; its foot follows the last one. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
@@ -20,7 +20,9 @@
 		z-index: 2;
 		top: var(--size-toolbar);
 		right: var(--space-8);
-		bottom: var(--space-8);
+		/* As tall as what it holds, Reset right under the last section; a
+		   long one stops above the window's edge and scrolls. */
+		max-height: calc(100% - var(--size-toolbar) - var(--space-8));
 		width: var(--size-panel-editor);
 		display: flex;
 		flex-direction: column;
@@ -33,7 +35,6 @@
 		color: var(--text);
 	}
 	.sections {
-		flex: 1;
 		min-height: 0;
 		overflow-x: hidden;
 		overflow-y: auto;
