@@ -59,14 +59,14 @@
 			failed = String(e);
 		}
 	}
-	// The clock "5 min ago" is read against: moved on with each look.
-	let now = $state(Date.now());
+	// "5 min ago" is of when the page was opened.
+	const now = Date.now();
 	onMount(() => {
 		look();
 		// Faster while a phone is awaited, so its row comes as it pairs.
 		let t: ReturnType<typeof setTimeout>;
 		let gone = false;
-		const tick = () => (t = setTimeout(async () => (await look(), (now = Date.now()), gone || tick()), code ? 1000 : 10000));
+		const tick = () => (t = setTimeout(async () => (await look(), gone || tick()), code ? 1000 : 10000));
 		tick();
 		return () => {
 			gone = true;
