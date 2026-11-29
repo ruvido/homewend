@@ -157,7 +157,12 @@ func TestVersions(t *testing.T) {
 	if got := values(c, "c1"); len(got) != 1 {
 		t.Errorf("the copy's versions %v", got)
 	}
-	// Before versions: the table gone, the version back.
+	// Before versions: the table gone, the version back; an edit of a newer
+	// Homewend and one that is none do not become versions.
+	if _, err := c.db.Exec(`INSERT INTO extra_marks (profile, hash, copy, state, value, at, seq) VALUES
+		('', 'a', 'c2', 'edit', '{"adjust":{},"tools":3}', 5, 0), ('', 'a', 'c3', 'edit', '{"adjust":{},"tools":2}', 5, 0)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.db.Exec(`DROP TABLE edit_versions; DROP TRIGGER edit_versions_refiled; DROP TRIGGER edit_versions_forgotten; PRAGMA user_version = 11`); err != nil {
 		t.Fatal(err)
 	}
@@ -168,5 +173,10 @@ func TestVersions(t *testing.T) {
 	defer c.Close()
 	if got := values(c, ""); len(got) != 1 || got[0] != want[3] {
 		t.Errorf("from an older catalog: %v", got)
+	}
+	for _, copy := range []string{"c1", "c2", "c3"} {
+		if got := values(c, copy); len(got) != map[string]int{"c1": 1}[copy] {
+			t.Errorf("from an older catalog, %s: %v", copy, got)
+		}
 	}
 }

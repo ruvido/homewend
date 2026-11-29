@@ -238,6 +238,10 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 			}
 		}
 	}
+	hadVersions, err := hasTable(tx, "edit_versions")
+	if err != nil {
+		return false, err
+	}
 	var paired bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&paired); err != nil {
 		return false, err
@@ -257,6 +261,11 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 	}
 	if !paired {
 		if err := pairAll(tx); err != nil {
+			return false, err
+		}
+	}
+	if !hadVersions {
+		if err := firstVersions(tx); err != nil {
 			return false, err
 		}
 	}

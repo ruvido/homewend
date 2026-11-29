@@ -201,7 +201,7 @@ func presetAlone(adjust map[string]int) []byte {
 // versionsSchema keeps the versions of each photo and copy: every edit it was
 // given, here or by a phone, with its time, oldest first. They are this
 // computer's own history and never said to a phone (edit.md, "Syncing"). The
-// edits there are become the first, those heard with no time aside.
+// edits there are become the first (firstVersions).
 const versionsSchema = `
 CREATE TABLE edit_versions (
   profile TEXT NOT NULL,
@@ -217,6 +217,38 @@ END;
 CREATE TRIGGER edit_versions_forgotten AFTER DELETE ON library_photos BEGIN
   DELETE FROM edit_versions WHERE profile = OLD.profile AND hash = OLD.hash;
 END;
-INSERT INTO edit_versions SELECT profile, hash, '', at, value FROM edits WHERE value IS NOT NULL AND at > 0;
-INSERT INTO edit_versions SELECT profile, hash, copy, at, value FROM extra_marks WHERE state = '` + string(Edit) + `' AND value IS NOT NULL AND at > 0;
 `
+
+// firstVersions makes the edits there are the first versions, by the rule of
+// those given later.
+func firstVersions(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT profile, hash, '', at, value FROM edits WHERE value IS NOT NULL
+		UNION ALL SELECT profile, hash, copy, at, value FROM extra_marks WHERE state = '` + string(Edit) + `' AND value IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		profile, hash, copy, value string
+		at                         int64
+	}
+	var keep []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.profile, &r.hash, &r.copy, &r.at, &r.value); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, ok := versionOf(r.value, r.at); ok {
+			keep = append(keep, r)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, r := range keep {
+		if _, err := tx.Exec(`INSERT INTO edit_versions (profile, hash, copy, at, value) VALUES (?, ?, ?, ?, ?)`, r.profile, r.hash, r.copy, r.at, r.value); err != nil {
+			return err
+		}
+	}
+	return nil
+}

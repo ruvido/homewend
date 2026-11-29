@@ -222,6 +222,14 @@
 	const isOn = (a: Edit['adjust']) => Object.entries(a).every(([t, v]) => (edit.adjust[t as Tool] ?? 0) === v);
 	const autoOn = $derived(!!auto && isOn(auto.to));
 	let measuring = false;
+	// What was said goes with the next change, as on the phone.
+	$effect(() => {
+		void edit;
+		untrack(() => {
+			failed = '';
+			nothing = false;
+		});
+	});
 	// Said for a while, as the phone does, when Auto would change nothing.
 	let nothing = $state(false);
 	const saidFor = 2000;
@@ -235,6 +243,7 @@
 		measuring = true;
 		try {
 			const to = (await autoOf(photo, writeEdit(edit, turn))) as Edit['adjust'];
+			if (saving) return;
 			if (isOn(to)) {
 				nothing = true;
 				setTimeout(() => (nothing = false), saidFor);
@@ -244,7 +253,7 @@
 			step({ ...edit, adjust: { ...edit.adjust, ...to } });
 			auto = { from, to };
 		} catch {
-			failed = text.notOpened;
+			failed = text.autoFailed;
 		} finally {
 			measuring = false;
 		}
@@ -262,7 +271,10 @@
 			if (!same(e, edit)) step(e);
 		} });
 		const now = same(edit, original) || shown ? [] : [item(text.now, edit, 'clock-history', true)];
-		return [...now, ...versions.map((v) => item(keptAt(new Date(v.at)), v.edit, 'clock-history', v === shown)), item(text.original, original, 'image', same(edit, original))];
+		// Two kept in one minute are told apart by their seconds.
+		const minute = (v: { at: number }) => keptAt(new Date(v.at));
+		const label = (v: { at: number }) => keptAt(new Date(v.at), versions.filter((w) => minute(w) === minute(v)).length > 1);
+		return [...now, ...versions.map((v) => item(label(v), v.edit, 'clock-history', v === shown)), item(text.original, original, 'image', same(edit, original))];
 	}
 
 	async function save() {
@@ -291,6 +303,10 @@
 		} else if (mod && e.key.toLowerCase() === 'z') {
 			e.preventDefault();
 			undo();
+		} else if (mod && e.key.toLowerCase() === 'u') {
+			// Auto Tone's key in Lightroom Classic.
+			e.preventDefault();
+			toggleAuto();
 		} else if (mod && e.key.toLowerCase() === 's') {
 			e.preventDefault();
 			save();
@@ -362,7 +378,7 @@
 				{/each}
 			</div>
 			{#if tab === 'adjust'}
-				<button class="pill auto" aria-pressed={autoOn} title={text.auto} disabled={!ready} onclick={toggleAuto}><Icon name="magic" size={14} />{text.auto}</button>
+				<button class="pill auto" aria-pressed={autoOn} title={text.withKey(text.auto, text.keys.auto)} disabled={!ready} onclick={toggleAuto}><Icon name="magic" size={14} />{text.auto}</button>
 				{#each tools as t (t)}
 					{@const lo = t === 'BlackWhite' ? 0 : -100}
 					{@const v = edit.adjust[t] ?? 0}

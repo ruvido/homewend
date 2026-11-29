@@ -130,7 +130,12 @@
 			step(e.key === 'ArrowDown' ? 1 : -1);
 		}
 	}}
-	onscrollcapture={() => (bubble?.contains(document.activeElement) ? back() : onclose())}
+	onscrollcapture={(e) => {
+		// A long menu scrolls itself; anything else scrolling closes it.
+		if (bubble?.contains(e.target as Node)) return;
+		if (bubble?.contains(document.activeElement)) back();
+		else onclose();
+	}}
 	onresize={onclose}
 	onmousedown={(e) => outside(e.target) && onclose()}
 />
@@ -143,8 +148,8 @@
 	bind:this={bubble}
 	in:swap
 	out:swap={{ leaving: true }}
-	class="menu" class:flip class:below style:left="{below ? at.right - WIDTH : flip ? at.left - 7 - WIDTH : x + 7}px" style:top={below ? `calc(${at.bottom}px + var(--space-8))` : `${y - 24}px`} role="menu">
-	{#each items as item (item.label)}
+	class="menu" class:flip class:below style:left="{below ? at.right - WIDTH : flip ? at.left - 7 - WIDTH : x + 7}px" style:top={below ? `calc(${at.bottom}px + var(--space-8))` : `${y - 24}px`} style:max-height={below ? `calc(100vh - ${at.bottom}px - 2 * var(--space-8))` : undefined} role="menu">
+	{#each items as item, i (i)}
 		<button role="menuitem" onclick={() => pick(item)}><Icon name={item.icon} size={16} />{item.label}</button>
 	{/each}
 </div>
@@ -158,6 +163,8 @@
 		padding: 8px;
 		display: flex;
 		flex-direction: column;
+		box-sizing: border-box;
+		overflow-y: auto;
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: 8px;

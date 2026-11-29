@@ -804,12 +804,19 @@ func (m marker) give(k Key, copy string, was, is mark) (given bool, err error) {
 	return err == nil, err
 }
 
+// versionOf is the edit value, given at at, when it is a version: one this
+// program draws, not none, with a time.
+func versionOf(value string, at int64) (edit.Edit, bool) {
+	e, err := edit.Parse([]byte(value))
+	return e, err == nil && !e.None() && at != 0
+}
+
 // version keeps the edit given as a version of the photo k, or of its copy,
 // unless it draws as the last one did: none, a newer program's, or one heard
 // with no time are not versions.
 func (m marker) version(k Key, copy string, is mark) error {
-	e, err := edit.Parse([]byte(is.value))
-	if err != nil || e.None() || is.at == 0 {
+	e, ok := versionOf(is.value, is.at)
+	if !ok {
 		return nil
 	}
 	var last string
@@ -821,7 +828,7 @@ func (m marker) version(k Key, copy string, is mark) error {
 	case !errors.Is(err, sql.ErrNoRows):
 		return err
 	}
-	_, err = m.keep.Exec(k.Profile, k.Hash, copy, is.at, is.value)
+	_, err := m.keep.Exec(k.Profile, k.Hash, copy, is.at, is.value)
 	return err
 }
 

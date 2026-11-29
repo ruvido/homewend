@@ -53,14 +53,15 @@ export function ago(d: Date, now = new Date()): string {
 }
 
 /** When a version was kept: Today, 15:40; Yesterday, 21:02; 3 Nov, 09:12,
- *  with the year when not this one's. */
-export function kept(d: Date, now = new Date()): string {
+ *  with the year when not this one's; with seconds, 15:40:07. */
+export function kept(d: Date, seconds = false, now = new Date()): string {
 	const days = daysBefore(d, now);
 	const on = days === 0 ? text.today : days === 1 ? text.yesterday : dayIn(d, now);
-	return `${on}, ${clock(d)}`;
+	return `${on}, ${(seconds ? secondsFormat : clockFormat).format(d)}`;
 }
 
 const clockFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const secondsFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** A time of day as the window writes it: 09:41. */
 export function clock(d: Date): string {

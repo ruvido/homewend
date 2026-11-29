@@ -27,7 +27,8 @@ func enc(l float64) float64 {
 	return 1.055*math.Pow(l, 1/2.4) - 0.055
 }
 
-// Light is the luminance of linear r, g, b.
+// Light is the luminance of r, g, b: of linear light, or, as Clarity and
+// Auto read it, of the encoded values.
 func Light(r, g, b float32) float32 { return wr*r + wg*g + wb*b }
 
 // tones are the tools that work on a channel, or on the brightest one, alone.

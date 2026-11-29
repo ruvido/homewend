@@ -439,6 +439,7 @@ export const text = {
 	original: 'Original',
 	auto: 'Auto',
 	nothingToChange: 'Nothing to change',
+	autoFailed: 'Auto did not work. Try again.',
 	versions: 'Versions',
 	now: 'Now',
 	today: 'Today',
@@ -457,6 +458,7 @@ export const text = {
 		del: mac ? '⌫' : 'Del',
 		undo: `${mod}Z`,
 		save: `${mod}S`,
+		auto: `${mod}U`,
 		original: '\\'
 	},
 	adjust: 'Adjust',
