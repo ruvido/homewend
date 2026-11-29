@@ -473,7 +473,8 @@
 				if (!done) return;
 				const photos = pickedCopies;
 				turned(new Map(photos.map((p, i) => [p.id, done.shown[i]])));
-				applied = { line: text.presetOn(done.name, photosIn(photos)), undo: done.undo };
+				// Offered only for what it changed: videos and newer edits are left.
+				if (done.undo.photos?.length) applied = { line: text.presetOn(done.name, photosIn(done.undo.photos)), undo: done.undo };
 			}}
 		/>
 	{/if}

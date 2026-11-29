@@ -96,7 +96,7 @@
 	const cropping = $derived(tab === 'crop' && !held);
 	const density = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
 	// While something moves, at most moved px a frame: the drag keeps its frames; let go, it is drawn sharp.
-	// shortcut: half a million, what a 2011 laptop GPU (Intel HD 3000) draws at 60 fps; measure again on faster ones.
+	// shortcut: half a million px, measured at 60 fps with every tool on an Intel HD 3000 (28/11); tune on other GPUs.
 	const moved = 500_000;
 	// The canvas: the frame fitted to the stage, or the whole stage while cropping.
 	const box = $derived.by(() => {

@@ -62,7 +62,7 @@ export function writeEdit(e: Edit, turn = 0): string | null {
 	const adjust = Object.fromEntries(tools.filter((t) => e.adjust[t]).map((t) => [t, Math.round(e.adjust[t]!)]));
 	const out: { adjust: object; tools: 2; crop?: Crop } = { adjust, tools: 2 };
 	// Only the computer's turn, and nothing else: no edit, and that turn drawn.
-	const turnOnly = none({ ...e.crop, turns: (e.crop.turns + turn) % 4 }) && e.crop.turns === (4 - (turn % 4)) % 4;
+	const turnOnly = none({ ...e.crop, turns: (e.crop.turns + turn) % 4 });
 	if (!(turnOnly && !Object.keys(adjust).length) && (!none(e.crop) || turn % 4 !== 0)) {
 		// In 32 bits, as the phone keeps them.
 		const c = e.crop;

@@ -74,6 +74,9 @@ func (c *Catalog) Adjust(photos []CopyKey, adjust map[string]int) (shown []Shown
 		for i, p := range photos {
 			row, err := ed.change(p, now, func(was string, turn int) (string, bool) {
 				if was == "null" && turn != 0 {
+					if edit.Removes(presetAlone(adjust)) {
+						return was, false // nothing to give: the turn is drawn as it is
+					}
 					var err error
 					if was, err = turned(was, turn, 0); err != nil {
 						return "", false
@@ -112,7 +115,7 @@ type editRow struct {
 	shown               Shown
 }
 
-// change gives the photo p, or its copy, the edit to makes of the one it has
+// change gives the photo p, or its copy, the edit `to` makes of the one it has
 // and its turn, when ok; with no to, it only reads. A video is left as it is.
 // An edit that changes nothing is none, as edit.md asks writers to say.
 func (e *editor) change(p CopyKey, now int64, to func(was string, turn int) (value string, ok bool)) (row editRow, err error) {
@@ -160,4 +163,10 @@ func (e *editor) change(p CopyKey, now int64, to func(was string, turn int) (val
 		row.shown = Shown{Turn: row.turn}
 	}
 	return row, nil
+}
+
+// presetAlone is the preset as an edit of its own; nil when it is not one.
+func presetAlone(adjust map[string]int) []byte {
+	out, _ := edit.Adjusted(nil, adjust)
+	return out
 }

@@ -109,4 +109,8 @@ func TestAPresetOnASelection(t *testing.T) {
 	if got, _, _ := c.EditOf(a.Key, ""); got != "null" {
 		t.Errorf("a preset of nothing left %s", got)
 	}
+	// On a photo the computer turned, with no edit, it leaves the turn as it is.
+	if shown, changed, _, _ := c.Adjust([]CopyKey{b}, map[string]int{"Warmth": 0}); len(changed) != 0 || shown[0] != (Shown{Turn: 1}) {
+		t.Errorf("a preset of nothing on a turned photo: %v %+v", changed, shown)
+	}
 }
