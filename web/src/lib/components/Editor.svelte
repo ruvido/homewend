@@ -272,9 +272,9 @@
 		} });
 		const now = same(edit, original) || shown ? [] : [item(text.now, edit, 'clock-history', true)];
 		// Two kept in one minute are told apart by their seconds.
-		const minute = (v: { at: number }) => keptAt(new Date(v.at));
-		const label = (v: { at: number }) => keptAt(new Date(v.at), versions.filter((w) => minute(w) === minute(v)).length > 1);
-		return [...now, ...versions.map((v) => item(label(v), v.edit, 'clock-history', v === shown)), item(text.original, original, 'image', same(edit, original))];
+		const minutes = versions.map((v) => keptAt(new Date(v.at)));
+		const label = (v: { at: number }, i: number) => (minutes.indexOf(minutes[i]) !== minutes.lastIndexOf(minutes[i]) ? keptAt(new Date(v.at), true) : minutes[i]);
+		return [...now, ...versions.map((v, i) => item(label(v, i), v.edit, 'clock-history', v === shown)), item(text.original, original, 'image', same(edit, original))];
 	}
 
 	async function save() {

@@ -216,6 +216,10 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 	if err != nil {
 		return false, err
 	}
+	hadVersions, err := hasTable(tx, "edit_versions")
+	if err != nil {
+		return false, err
+	}
 	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema, versionsSince
 	switch {
 	case older:
@@ -228,7 +232,7 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 			since = editsSince
 		}
 		// A program from before them, finding links, has the version go back.
-		for _, s := range []struct{ table, schema string }{{"marks", marksSchema}, {"edits", editsSchema}, {"extra_marks", extraSchema}, {"negatives", negativesSchema}, {"edit_versions", versionsSchema}} {
+		for _, s := range []struct{ table, schema string }{{"marks", marksSchema}, {"edits", editsSchema}, {"extra_marks", extraSchema}, {"negatives", negativesSchema}} {
 			there, err := hasTable(tx, s.table)
 			if err != nil {
 				return false, err
@@ -237,10 +241,9 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 				steps += s.schema
 			}
 		}
-	}
-	hadVersions, err := hasTable(tx, "edit_versions")
-	if err != nil {
-		return false, err
+		if !hadVersions {
+			steps += versionsSchema
+		}
 	}
 	var paired bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&paired); err != nil {

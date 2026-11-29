@@ -165,6 +165,7 @@
 		flex-direction: column;
 		box-sizing: border-box;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: 8px;
