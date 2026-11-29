@@ -374,16 +374,22 @@ export class Developer {
 		gl.uniform1i(this.at('base'), 1);
 	}
 
+	/** The GPU's memory given back: the browser keeps only a few contexts. */
+	release() {
+		this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+	}
+
 	private at(name: string) {
 		if (!this.where.has(name)) this.where.set(name, this.gl.getUniformLocation(this.program, name));
 		return this.where.get(name)!;
 	}
 
-	/** The photo to develop, upright and in sRGB, as the engine reads it. */
-	setPhoto(img: ImageBitmap) {
+	/** The photo to develop, upright and in sRGB, as the engine reads it; a
+	 *  smaller copy of it is drawn in the size of the photo, W × H. */
+	setPhoto(img: ImageBitmap, W = img.width, H = img.height) {
 		const gl = this.gl;
-		this.W = img.width;
-		this.H = img.height;
+		this.W = W;
+		this.H = H;
 		this.img = img;
 		this.hasBase = false;
 		gl.activeTexture(gl.TEXTURE0);

@@ -17,8 +17,7 @@
 		disabled = false,
 		oninput,
 		onchange,
-		onreset,
-		onkeydown
+		onreset
 	}: {
 		label: string;
 		value: number;
@@ -34,7 +33,6 @@
 		onchange?: () => void;
 		/** Back to zero: its button, or a double click. */
 		onreset?: () => void;
-		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
 
 	const pc = (v: number) => ((v - min) / (max - min)) * 100;
@@ -46,6 +44,14 @@
 		gliding = true;
 		onreset?.();
 	}
+	// ← → move it by one, as a native one; with Shift by ten, each press a move of its own.
+	function key(e: KeyboardEvent) {
+		const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+		if (!by || !e.shiftKey) return;
+		e.preventDefault();
+		oninput(Math.max(min, Math.min(max, value + 10 * by)));
+		onchange?.();
+	}
 </script>
 
 <div class="slider" class:set={value !== 0} class:bipolar={min < 0} class:off={disabled} class:gliding class:warmth={track === 'warmth'} class:vivid={track === 'vivid'}>
@@ -53,9 +59,9 @@
 	{#if value !== 0 && !disabled && onreset}
 		<button class="reset" aria-label={`${text.reset} ${label}`} title={text.reset} onclick={reset}><Icon name="arrow-counterclockwise" size={12} /></button>
 	{/if}
-	<b>{shown ?? (value > 0 && min < 0 ? `+${value}` : `${value}`)}</b>
+	<b>{shown ?? (value > 0 && min < 0 ? `+${value}` : value < 0 ? `−${-value}` : `${value}`)}</b>
 	<div class="track" style:--from="{Math.min(at, zero)}%" style:--to="{Math.max(at, zero)}%" style:--at="{at}%">
-		<i></i>
+		<i ontransitionend={(e) => e.propertyName === 'left' && (gliding = false)}></i>
 		<input
 			type="range"
 			{min}
@@ -67,7 +73,7 @@
 			aria-valuetext={shown}
 			oninput={(e) => ((gliding = false), oninput(+e.currentTarget.value))}
 			{onchange}
-			{onkeydown}
+			onkeydown={key}
 			ondblclick={reset}
 		/>
 	</div>
@@ -110,8 +116,7 @@
 		color: var(--muted);
 		visibility: hidden;
 	}
-	.slider:hover .reset,
-	.reset:focus-visible {
+	.slider:hover .reset {
 		visibility: visible;
 	}
 	.reset:hover {

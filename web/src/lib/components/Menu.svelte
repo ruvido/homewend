@@ -17,9 +17,7 @@
 				check?: boolean;
 				/** Said after the label, in grey: "not saved". */
 				detail?: string;
-				shortcut?: string;
 				danger?: boolean;
-				disabled?: boolean;
 				run: () => void | Promise<void>;
 		  }
 		| { separator: true };
@@ -113,7 +111,7 @@
 		return () => gone.disconnect();
 	});
 
-	const rows = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+	const rows = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
 	// The arrows walk the rows, round from the last to the first.
 	function step(by: number) {
 		const all = rows();
@@ -171,7 +169,7 @@
 		else onclose();
 	}}
 	onresize={onclose}
-	onmousedown={(e) => outside(e.target) && onclose()}
+	onmousedown={(e) => picked < 0 && outside(e.target) && onclose()}
 />
 
 <!-- It appears at once, as macOS menus do, and fades out. -->
@@ -199,14 +197,12 @@
 				aria-checked={checks ? !!item.check : undefined}
 				class:danger={item.danger}
 				class:flash={picked === i}
-				disabled={item.disabled}
 				onpointermove={(e) => picked < 0 && e.currentTarget.focus({ preventScroll: true })}
 				onclick={() => pick(item, i)}
 			>
 				{#if checks}<span class="check">{#if item.check}<Icon name="check-lg" />{/if}</span>{/if}
 				{#if item.icon}<Icon name={item.icon} />{/if}
 				<span class="label">{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>
-				{#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
 			</button>
 		{/if}
 	{/each}
@@ -293,11 +289,6 @@
 		color: var(--muted);
 		font-size: var(--text-callout);
 	}
-	kbd {
-		margin-left: var(--space-24);
-		color: var(--muted);
-		font: inherit;
-	}
 	/* The row under the pointer or the keys takes the system's selection grey;
 	   the check stays in the accent. */
 	button:focus {
@@ -305,11 +296,6 @@
 	}
 	button:focus > :global(svg) {
 		color: var(--fg);
-	}
-	button:disabled,
-	button:disabled :global(svg),
-	button:disabled kbd {
-		color: var(--faint);
 	}
 	.danger,
 	.danger :global(svg) {

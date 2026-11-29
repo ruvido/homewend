@@ -6,7 +6,6 @@
      by the engine, and a phone hears it. -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
@@ -19,8 +18,8 @@
 	import PanelSection from './PanelSection.svelte';
 	import Slider from './Slider.svelte';
 	import ImageChoices from './ImageChoices.svelte';
-	import { ms, rise, swap } from '#lib/motion.js';
-	import { autoOf, getEdit, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
+	import { blend, rise, swap } from '#lib/motion.js';
+	import { autoOf, getEdit, getFile, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
 	import { Developer, dragged, fitted, flipped, frameOf, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
 	import { text } from '#lib/strings.js';
 	import { kept as keptAt } from '#lib/format.js';
@@ -31,6 +30,7 @@
 	// The presets' strip under the photo, shown by its toggle (⌥P).
 	let strip = $state(false);
 	const stripShown = $derived(strip && tab === 'adjust');
+	let stripH = $state(0);
 	// The panel's sections, as Photomator groups its adjustments.
 	const sections = [
 		{ id: 'light', tools: ['Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks'] },
@@ -42,13 +42,15 @@
 	const tracks: Partial<Record<Tool, 'warmth' | 'vivid'>> = { Warmth: 'warmth', Vibrance: 'vivid' };
 
 	// The edit as it stands, as it was opened, the steps Undo walks back and
-	// those Redo walks forward again; a new change forgets the second.
+	// those Redo walks forward again, each with the preset on then; a new
+	// change forgets the second.
+	type Step = { edit: Edit; on: On };
 	let edit = $state.raw<Edit>(readEdit(null));
 	let kept = $state.raw<Edit>(readEdit(null));
-	let past = $state.raw<Edit[]>([]);
-	let future = $state.raw<Edit[]>([]);
+	let past = $state.raw<Step[]>([]);
+	let future = $state.raw<Step[]>([]);
 	// A slider, a frame or the strength being moved: what was there before it.
-	let moving = $state.raw<Edit | null>(null);
+	let moving = $state.raw<Step | null>(null);
 	// The turn the computer gave the photo, drawn while it has no edit.
 	let turn = 0;
 	let held = $state(false);
@@ -58,39 +60,40 @@
 
 	const changed = $derived(ready && !same(edit, kept));
 
+	// A new step: whatever preset was on, and Original, let go.
 	function step(to: Edit) {
-		past = [...past, edit];
+		past = [...past, { edit, on }];
 		future = [];
-		show(to);
+		show({ edit: to, on: null });
 	}
-	// What the photo shows now: whatever preset was on, and Original, let go.
-	function show(to: Edit) {
-		edit = to;
-		on = null;
+	function show(to: Step) {
+		edit = to.edit;
+		on = to.on;
 		held = false;
 	}
 	// The first change of a move; one of the strength keeps the preset on.
 	function begin(strength = false) {
-		moving ??= edit;
+		moving ??= { edit, on };
 		held = false;
 		if (!strength) on = null;
 	}
 	function end() {
-		if (moving && !same(moving, edit)) {
+		if (moving && !same(moving.edit, edit)) {
 			past = [...past, moving];
 			future = [];
 		}
 		moving = null;
 	}
+	// Not during a move: its end would put back what Undo took.
 	function undo() {
-		if (!past.length) return;
-		future = [...future, edit];
+		if (!past.length || moving) return;
+		future = [...future, { edit, on }];
 		show(past[past.length - 1]);
 		past = past.slice(0, -1);
 	}
 	function redo() {
-		if (!future.length) return;
-		past = [...past, edit];
+		if (!future.length || moving) return;
+		past = [...past, { edit, on }];
 		show(future[future.length - 1]);
 		future = future.slice(0, -1);
 	}
@@ -108,6 +111,7 @@
 	let stageW = $state(0);
 	let stageH = $state(0);
 	let dev: Developer | undefined;
+	let camera = $state('');
 	let bmp: ImageBitmap | undefined;
 	let W = $state(0);
 	let H = $state(0);
@@ -138,7 +142,13 @@
 			}
 		})();
 		getSettings().then((s) => (presets = s.presets ?? [])).catch(() => {});
-		return () => (left = true);
+		// The camera, after the file's name in the title.
+		getFile(photo).then((f) => f.camera && (camera = f.camera)).catch(() => {});
+		return () => {
+			left = true;
+			dev?.release();
+			thumbDev?.then((d) => d.release());
+		};
 	});
 
 	// Drawn once a frame at most, with the newest values: a fast slider skips values, never frames.
@@ -200,11 +210,13 @@
 		end();
 	}
 	const crop = (to: Edit['crop']) => step({ ...edit, crop: to });
+	const uncrop = () => crop(readEdit(null, turn).crop);
 	const uncropped = $derived(same({ ...edit, crop: readEdit(null, turn).crop }, edit));
 
 	// Presets: the one on, its strength, and the tools before it.
 	let presets = $state<Preset[]>([]);
-	let on = $state<{ id: string; strength: number; before: Edit['adjust'] } | null>(null);
+	type On = { id: string; name: string; strength: number; before: Edit['adjust'] } | null;
+	let on = $state.raw<On>(null);
 	function withPreset(p: Preset, strength: number, before: Edit['adjust']): Edit {
 		const adjust = { ...before };
 		for (const t of tools) {
@@ -223,7 +235,7 @@
 			return;
 		}
 		step(withPreset(p, 100, before));
-		on = { id: p.id, strength: 100, before };
+		on = { id: p.id, name: p.name, strength: 100, before };
 	}
 	function strengthTo(v: number) {
 		const p = presets.find((x) => x.id === on?.id);
@@ -254,29 +266,42 @@
 	}
 
 	// The strip's pictures: the photo under its crop with each preset on,
-	// drawn by a second, small developer while the strip shows, again when
-	// the photo changes under them, never during a move.
+	// drawn by a second developer on a small copy of the photo while the
+	// strip shows. A preset sets every tool, so its picture changes only with
+	// the crop; None's, the tools as they are, also after each move.
 	let thumbs = $state.raw<Record<string, string>>({});
-	let thumbDev: Developer | undefined;
+	let thumbDev: Promise<Developer> | undefined;
 	const thumbCanvas = typeof document === 'undefined' ? undefined : document.createElement('canvas');
-	$effect(() => {
-		if (!stripShown || !ready || moving || !bmp || !thumbCanvas) return;
-		const before = on ? on.before : edit.adjust;
-		const list = presets;
-		untrack(() => {
-			if (!thumbDev) {
-				thumbDev = new Developer(thumbCanvas);
-				thumbDev.setPhoto(bmp!);
-			}
-			// As big as a picture of the strip, its short side, on this screen.
-			const side = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-action')) * density;
-			const f = frameOf(edit.crop, W, H);
-			const s = side / Math.min(f.fw, f.fh);
+	function drawThumbs(crop: Edit['crop'], list: { id: string; e: Edit }[]) {
+		if (!bmp || !thumbCanvas) return;
+		// As big as a picture of the strip, its short side, on this screen.
+		const side = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-action')) * density;
+		const f = frameOf(crop, W, H);
+		const s = side / Math.min(f.fw, f.fh);
+		thumbDev ??= createImageBitmap(bmp, { resizeWidth: Math.ceil(W * s), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then((small) => {
+			const d = new Developer(thumbCanvas);
+			d.setPhoto(small, W, H);
+			return d;
+		});
+		thumbDev.then((d) => {
 			thumbCanvas.width = Math.round(f.fw * s);
 			thumbCanvas.height = Math.round(f.fh * s);
-			const draw = (e: Edit) => (thumbDev!.draw(e, false), thumbCanvas.toDataURL('image/jpeg'));
-			thumbs = Object.fromEntries([[none, draw({ ...edit, adjust: before })], ...list.map((p) => [p.id, draw(withPreset(p, 100, before))])]);
+			const drawn = list.map(({ id, e }) => (d.draw(e, false), [id, thumbCanvas.toDataURL('image/jpeg')]));
+			thumbs = { ...thumbs, ...Object.fromEntries(drawn) };
 		});
+	}
+	// Told apart by value: a change of the tools is no change of it.
+	const cropNow = $derived(JSON.stringify(edit.crop));
+	$effect(() => {
+		if (!stripShown || !ready) return;
+		void cropNow;
+		const list = presets;
+		untrack(() => drawThumbs(edit.crop, list.map((p) => ({ id: p.id, e: { ...edit, adjust: p.adjust } }))));
+	});
+	$effect(() => {
+		if (!stripShown || !ready || moving) return;
+		const e = { ...edit, adjust: on ? on.before : edit.adjust };
+		untrack(() => drawThumbs(e.crop, [{ id: none, e }]));
 	});
 	let presetMenu = $state<{ anchor: Element; preset: Preset } | null>(null);
 
@@ -360,8 +385,13 @@
 	}
 
 	function key(e: KeyboardEvent) {
-		// A dialog or a menu has the keys.
-		if (naming !== null || deleting || versionsAt || aspectAt || presetMenu) return;
+		// A dialog has the keys; Esc is its Cancel.
+		if (naming !== null || deleting) {
+			if (e.key === 'Escape') naming = deleting = null;
+			return;
+		}
+		// A menu has the keys.
+		if (versionsAt || aspectAt || presetMenu) return;
 		const mod = e.metaKey || e.ctrlKey;
 		const k = e.key.toLowerCase();
 		const typing = e.target instanceof HTMLInputElement && e.target.type === 'text';
@@ -385,16 +415,7 @@
 		e.preventDefault();
 		run();
 	}
-	// A slider by the keys: ← → one, with Shift ten; each press one step of Undo.
-	function nudge(e: KeyboardEvent, t: Tool, lo: number) {
-		const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-		if (!by || !e.shiftKey) return;
-		e.preventDefault();
-		step({ ...edit, adjust: { ...edit.adjust, [t]: Math.max(lo, Math.min(100, (edit.adjust[t] ?? 0) + 10 * by)) } });
-	}
 	const degrees = (half: number) => (half > 0 ? '+' : half < 0 ? '−' : '') + Math.abs(half) / 2 + '°';
-	// The panel's content cross-fades when the tool changes.
-	const crossfade = (node: Element) => fade(node, { duration: ms('motion-fast') });
 </script>
 
 <svelte:window onkeydown={key} />
@@ -404,7 +425,8 @@
 		<ToolbarButton label={text.cancel} title={text.withKey(text.cancel, text.keys.esc)} onclick={() => onclose()} />
 		<ToolbarButton icon="layout-split" label={text.original} pressed={held} title={text.withKey(text.original, text.keys.original)} onclick={() => (held = !held)} />
 		<ToolbarButton variant="secondary" icon="clock-history" label={text.versions} menu open={!!versionsAt} disabled={!ready} onclick={(e) => (versionsAt = versionsAt ? null : e.currentTarget)} />
-		<ToolbarTitle title={taken} detail={photo.name} />
+		<span class="gap"></span>
+		<ToolbarTitle title={taken} detail={camera ? `${photo.name} · ${camera}` : photo.name} />
 		{#if failed}<span class="failed">{failed}</span>{/if}
 		<span class="grow"></span>
 		<ToolbarButton icon="arrow-90deg-left" title={text.withKey(text.undo, text.keys.undo)} disabled={!past.length} onclick={undo} />
@@ -422,7 +444,7 @@
 		<ToolbarButton variant="primary" label={text.save} title={text.withKey(text.save, text.keys.save)} disabled={!changed || saving} onclick={save} />
 	</Toolbar>
 	<div class="body">
-		<div class="stage" class:above={stripShown}>
+		<div class="stage" style:--strip="{stripShown ? stripH : 0}px">
 			<div class="fit" bind:clientWidth={stageW} bind:clientHeight={stageH}>
 				<canvas bind:this={canvas} class:ready style:width="{box.w}px" style:height="{box.h}px"></canvas>
 				{#if held || nothing}<span class="note" in:swap out:swap={{ leaving: true }}>{held ? text.original : text.nothingToChange}</span>{/if}
@@ -462,7 +484,7 @@
 			</div>
 		</div>
 		{#if stripShown}
-			<div class="strip" in:rise out:rise={{ leaving: true }}>
+			<div class="strip" bind:offsetHeight={stripH} in:rise out:rise={{ leaving: true }}>
 				<ImageChoices
 					items={[{ id: none, label: text.noPreset, src: thumbs[none] }, ...presets.map((p) => ({ id: p.id, label: p.name, src: thumbs[p.id] }))]}
 					selected={on?.id ?? none}
@@ -473,13 +495,13 @@
 					}}
 				/>
 				<span class="grow"></span>
-				<ToolbarButton variant="secondary" icon="plus-lg" label={text.savePresetEllipsis} disabled={!ready} onclick={() => (naming = '')} />
+				<span class="save"><ToolbarButton variant="secondary" icon="plus-lg" label={text.savePresetEllipsis} disabled={!ready} onclick={() => (naming = '')} /></span>
 			</div>
 		{/if}
 	</div>
 	<Panel>
 		{#key tab}
-			<div in:crossfade>
+			<div in:blend>
 				{#if tab === 'adjust'}
 					{#each sections as s (s.id)}
 						{@const n = setCount(s.tools)}
@@ -499,7 +521,6 @@
 									oninput={(v) => setTool(t, v)}
 									onchange={end}
 									onreset={() => zero([t])}
-									onkeydown={(e) => nudge(e, t, lo)}
 								/>
 							{/each}
 						</PanelSection>
@@ -507,7 +528,7 @@
 				{:else}
 					<PanelSection title={text.crop} collapsible={false}>
 						{#snippet actions()}
-							{#if !uncropped}<ToolbarButton small icon="arrow-counterclockwise" title={text.resetIt(text.crop)} onclick={() => crop(readEdit(null, turn).crop)} />{/if}
+							{#if !uncropped}<ToolbarButton small icon="arrow-counterclockwise" title={text.resetIt(text.crop)} onclick={uncrop} />{/if}
 						{/snippet}
 						<ToolbarButton variant="secondary" icon="aspect-ratio" label={text.shapes[edit.crop.shape]} title={text.aspect} menu open={!!aspectAt} disabled={!ready} onclick={(e) => (aspectAt = aspectAt ? null : e.currentTarget)} />
 						<Slider
@@ -530,42 +551,43 @@
 			</div>
 		{/key}
 		{#snippet foot()}
-			{#if on}
-				{@const p = presets.find((x) => x.id === on?.id)}
-				<Slider label={p ? text.strengthOf(p.name) : text.strength} value={on.strength} min={0} shown="{on.strength}%" oninput={strengthTo} onchange={end} />
+			{#if tab === 'adjust'}
+				{#if on}<Slider label={text.strengthOf(on.name)} value={on.strength} min={0} shown="{on.strength}%" oninput={strengthTo} onchange={end} />{/if}
+				<ToolbarButton variant="secondary" label={text.reset} title={text.resetAll} disabled={!setCount(tools)} onclick={() => zero(tools)} />
+			{:else}
+				<ToolbarButton variant="secondary" label={text.reset} title={text.resetIt(text.crop)} disabled={uncropped} onclick={uncrop} />
 			{/if}
-			<ToolbarButton variant="secondary" label={text.reset} title={text.resetAll} disabled={!setCount(tools)} onclick={() => zero(tools)} />
 		{/snippet}
 	</Panel>
-	<!-- Inside, so they take the editor's theme. -->
+	<!-- Inside, so the menus and dialogs take the editor's theme. -->
 	{#if versionsAt}<Menu items={versionItems()} anchor={versionsAt} pulldown onclose={() => (versionsAt = null)} />{/if}
 	{#if aspectAt}<Menu items={aspectItems()} anchor={aspectAt} pulldown onclose={() => (aspectAt = null)} />{/if}
 	{#if presetMenu}
 		{@const p = presetMenu.preset}
 		<Menu items={[{ label: text.deleteEllipsis, danger: true, run: () => void (deleting = p) }]} anchor={presetMenu.anchor} onclose={() => (presetMenu = null)} />
 	{/if}
+	{#if naming !== null}
+		<Dialog title={text.savePreset}>
+			<form onsubmit={(e) => (e.preventDefault(), savePreset())}>
+				<label class="field"><span>{text.presetName}</span><input bind:value={naming} spellcheck="false" autocomplete="off" /></label>
+			</form>
+			{#snippet actions()}
+				<SecondaryButton onclick={() => (naming = null)}>{text.cancel}</SecondaryButton>
+				<PrimaryButton disabled={!naming?.trim()} onclick={savePreset}>{text.save}</PrimaryButton>
+			{/snippet}
+		</Dialog>
+	{/if}
+	{#if deleting}
+		{@const p = deleting}
+		<Dialog title={text.deletePresetAsk(p.name)}>
+			<p class="why">{text.deletePresetWhy}</p>
+			{#snippet actions()}
+				<SecondaryButton onclick={() => (deleting = null)}>{text.cancel}</SecondaryButton>
+				<PrimaryButton danger onclick={() => remove(p.id)}>{text.deleteIt}</PrimaryButton>
+			{/snippet}
+		</Dialog>
+	{/if}
 </div>
-{#if naming !== null}
-	<Dialog title={text.savePreset}>
-		<form onsubmit={(e) => (e.preventDefault(), savePreset())}>
-			<label class="field"><span>{text.presetName}</span><input bind:value={naming} spellcheck="false" autocomplete="off" /></label>
-		</form>
-		{#snippet actions()}
-			<SecondaryButton onclick={() => (naming = null)}>{text.cancel}</SecondaryButton>
-			<PrimaryButton disabled={!naming?.trim()} onclick={savePreset}>{text.save}</PrimaryButton>
-		{/snippet}
-	</Dialog>
-{/if}
-{#if deleting}
-	{@const p = deleting}
-	<Dialog title={text.deletePresetAsk(p.name)}>
-		<p class="why">{text.deletePresetWhy}</p>
-		{#snippet actions()}
-			<SecondaryButton onclick={() => (deleting = null)}>{text.cancel}</SecondaryButton>
-			<PrimaryButton danger onclick={() => remove(p.id)}>{text.deleteIt}</PrimaryButton>
-		{/snippet}
-	</Dialog>
-{/if}
 
 <style>
 	.editor {
@@ -577,6 +599,8 @@
 		flex-direction: column;
 		background: var(--bg);
 		color: var(--text);
+		/* What the floating panel takes of the width, with its margins. */
+		--beside: calc(var(--size-panel-editor) + 2 * var(--space-8));
 	}
 	.grow {
 		flex: 1;
@@ -600,11 +624,10 @@
 		position: absolute;
 		top: 0;
 		left: 0;
-		bottom: 0;
-		right: calc(var(--size-panel-editor) + 2 * var(--space-8));
-	}
-	.stage.above {
-		bottom: calc(var(--size-action) + var(--space-64) + var(--space-24));
+		/* Above the strip, moving as it rises and sinks. */
+		bottom: calc(var(--strip) + var(--space-8));
+		right: var(--beside);
+		transition: bottom var(--motion-base) var(--ease-out);
 	}
 	.fit {
 		position: absolute;
@@ -696,15 +719,18 @@
 		position: absolute;
 		left: var(--space-8);
 		bottom: var(--space-8);
-		right: calc(var(--size-panel-editor) + 3 * var(--space-8));
+		right: calc(var(--beside) + var(--space-8));
 		padding: var(--space-8);
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: var(--space-8);
 		background: var(--material);
 		backdrop-filter: blur(var(--size-blur));
 		border: var(--size-hairline) solid var(--border);
 		border-radius: var(--radius-12);
+	}
+	.save {
+		align-self: center;
 	}
 	.row {
 		display: flex;
@@ -735,6 +761,7 @@
 		user-select: text;
 	}
 	@media (prefers-reduced-motion: reduce) {
+		.stage,
 		canvas.ready {
 			transition: none;
 		}

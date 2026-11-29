@@ -78,3 +78,6 @@ export const rise = (_: Element, { leaving = false } = {}): TransitionConfig => 
 	...timing(leaving),
 	css: (t) => `translate: 0 ${(1 - t) * 100}%; opacity: ${t}`
 });
+
+/** A panel's content giving way to another's, quickly. */
+export const blend = (node: Element) => fade(node, { duration: ms('motion-fast') });
