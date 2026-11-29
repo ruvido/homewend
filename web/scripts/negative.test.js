@@ -8,14 +8,15 @@ import { runnerImport } from 'vite';
 
 const lib = fileURLToPath(new URL('../src/lib', import.meta.url));
 const { module } = await runnerImport('/src/lib/api.ts', { configFile: false, resolve: { alias: { '#lib': lib } } });
-const { isNegativeRaw, pictureOf } = module;
+const { isNegative, pictureOf } = module;
 
-test('Convert negative is offered on a RAW only', () => {
-	assert.ok(isNegativeRaw({ name: 'DSCF0050.RAF' }));
-	assert.ok(isNegativeRaw({ name: 'dscf0050.raf' }));
-	for (const name of ['DSCF0050.JPG', 'IMG_1.HEIC', 'raf.png', 'clip.mp4']) assert.ok(!isNegativeRaw({ name }), name);
-	// A selection with one JPEG among RAWs is not offered it.
-	assert.ok(![{ name: 'a.RAF' }, { name: 'b.JPG' }].every(isNegativeRaw));
+test('Convert negative is offered on a film negative, or one printed already', () => {
+	// The engine says which files it prints (a scanner's TIFF, a RAW where its helper is).
+	assert.ok(isNegative({ film: true }));
+	assert.ok(isNegative({ positive: 'f' }));
+	assert.ok(!isNegative({}));
+	// A selection with one photo among negatives is not offered it.
+	assert.ok(![{ film: true }, {}].every(isNegative));
 });
 
 test('a printed negative is asked by its print', () => {
