@@ -53,7 +53,7 @@
 	// A tile clicked opens its photo, ← and → the others shown then: the
 	// list is kept as it was, the tiles going on changing under the viewer.
 	let open = $state<number | null>(null);
-	let viewing: GridPhoto[] = [];
+	let viewing = $state.raw<GridPhoto[]>([]);
 	function view(p: GridPhoto) {
 		viewing = tiles.flatMap((t) => (t.now ? [t.now] : []));
 		open = viewing.indexOf(p);
