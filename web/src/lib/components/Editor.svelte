@@ -158,10 +158,13 @@
 	// While something moves, at most moved px a frame: the drag keeps its frames; let go, it is drawn sharp.
 	// shortcut: half a million px, measured at 60 fps with every tool on an Intel HD 3000 (28/11); tune on other GPUs.
 	const moved = 500_000;
-	// Zoomed in: one pixel of the photo to one of the screen, the point asked
-	// for (fx, fy of the frame) in the middle at first; null, fitted.
-	let zoom = $state<{ fx: number; fy: number } | null>(null);
-	const zoomed = $derived(!!zoom && !cropping);
+	// Zoomed in: one pixel of the photo to one of the screen. Cropping
+	// fits it again: the frame it was zoomed on may change there.
+	let zoom = $state(false);
+	$effect(() => {
+		if (cropping) zoom = false;
+	});
+	const zoomed = $derived(zoom && !cropping);
 	let fit = $state<HTMLDivElement>();
 	// The frame fitted to the stage, by how much: under 1 / density, zooming in shows more.
 	const fitScale = $derived.by(() => {
@@ -178,8 +181,8 @@
 		return { w: Math.round(f.fw * s), h: Math.round(f.fh * s) };
 	});
 	async function zoomAt(fx: number, fy: number) {
-		if (zoomed || cropping || fitScale >= 1 / density) return void (zoom = null);
-		zoom = { fx, fy };
+		if (zoomed || cropping || fitScale >= 1 / density) return void (zoom = false);
+		zoom = true;
 		await tick();
 		if (fit) [fit.scrollLeft, fit.scrollTop] = [fx * box.w - fit.clientWidth / 2, fy * box.h - fit.clientHeight / 2];
 	}
@@ -462,7 +465,7 @@
 			: k === 'c' ? () => (tab = 'crop')
 			// The viewer's zoom key; Esc zooms out before it closes.
 			: k === 'z' ? () => zoomAt(0.5, 0.5)
-			: e.key === 'Escape' ? () => (zoomed ? (zoom = null) : onclose())
+			: e.key === 'Escape' ? () => (zoomed ? (zoom = false) : onclose())
 			: false;
 		if (!run) return;
 		e.preventDefault();

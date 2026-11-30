@@ -120,14 +120,43 @@
 			printedAs = now;
 		});
 	});
-	// The previews of the photos either side, asked before they are wanted:
-	// the browser keeps them, and moving on is at once.
+	// Previews kept decoded, those either side of the last few seen: going
+	// back and forth shows each at once, never its thumbnail first. A file
+	// in the cache still takes a moment to decode, every time it is shown.
+	const WARM = 6;
+	const warm = new Map<string, HTMLImageElement>();
+	function keepWarm(src: string) {
+		const had = warm.get(src);
+		// Seen again: the newest, last to go.
+		if (had) return void (warm.delete(src), warm.set(src, had));
+		const im = new Image();
+		im.src = src;
+		im.decode().catch(() => warm.delete(src));
+		warm.set(src, im);
+		for (const old of warm.keys()) if (warm.size > WARM) warm.delete(old);
+	}
+	// One decoded already is complete as soon as it is set: shown on this
+	// frame, not after its load event, a frame of thumbnail later.
 	$effect(() => {
-		if (index === null) return;
+		void previewSrc;
+		if (p && fitted?.complete && fitted.naturalWidth && ready?.id !== p.id) {
+			ready = p;
+			shownSrc = previewSrc;
+		}
+	});
+	// The previews of the photos either side, asked before they are wanted.
+	$effect(() => {
+		if (index === null) return void warm.clear();
 		for (const d of [-1, 1]) {
 			const q = photos[index + d];
-			// Said ahead: a raw file's is not developed sooner for it.
-			if (q && !q.missing && !q.video) fetch(pictureOf(q, 'preview'), { headers: { 'X-Ahead': '1' } }).catch(() => {});
+			if (!q || q.missing || q.video) continue;
+			const src = pictureOf(q, 'preview');
+			// Said ahead: a raw file's is not developed sooner for it. Only one
+			// the cache keeps for good is decoded: another is the camera's JPEG
+			// of a raw file not developed yet, asked again when it is shown.
+			fetch(src, { headers: { 'X-Ahead': '1' } })
+				.then((r) => r.ok && r.headers.get('Cache-Control')?.includes('immutable') && keepWarm(src))
+				.catch(() => {});
 		}
 	});
 

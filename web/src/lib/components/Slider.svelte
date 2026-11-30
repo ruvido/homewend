@@ -4,7 +4,6 @@
      the value at the right, a thin track and a round knob. Bipolar, a notch
      marks zero and the fill runs from it; a colour one draws its scale. -->
 <script lang="ts">
-
 	let {
 		label,
 		value,
