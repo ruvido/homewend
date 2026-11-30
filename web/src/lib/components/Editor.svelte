@@ -152,7 +152,9 @@
 	});
 
 	// Drawn once a frame at most, with the newest values: a fast slider skips values, never frames.
-	const shown = $derived(held ? readEdit(null, turn) : edit);
+	// The original: as it came, whole; zoomed in, in this edit's frame, so the
+	// part looked at stays where it is and only its look changes.
+	const shown = $derived.by(() => (!held ? edit : zoomed ? { ...edit, adjust: readEdit(null, turn).adjust } : readEdit(null, turn)));
 	const cropping = $derived(tab === 'crop' && !held);
 	const density = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
 	// While something moves, at most moved px a frame: the drag keeps its frames; let go, it is drawn sharp.
