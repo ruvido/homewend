@@ -511,7 +511,7 @@ func TestAListSaysTheEdits(t *testing.T) {
 		}
 		pages := map[string]func() ([]Photo, error){
 			"all":    func() ([]Photo, error) { return c.Page(Filter{}) },
-			"latest": func() ([]Photo, error) { return c.Latest(2 * n) },
+			"latest": func() ([]Photo, error) { return c.Latest(2*n, 0, "") },
 		}
 		for name, page := range pages {
 			photos, err := page()

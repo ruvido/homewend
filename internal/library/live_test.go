@@ -80,7 +80,7 @@ func TestALivePhotoIsOnePhoto(t *testing.T) {
 	if n, err := c.Count(Filter{Profile: "ron"}); err != nil || n != shown-1 {
 		t.Errorf("ron's %d %v, want %d", n, err, shown-1)
 	}
-	if latest, err := c.Latest(20); err != nil || len(latest) != shown || slices.ContainsFunc(latest, func(p Photo) bool { return p.Hash == "video" }) {
+	if latest, err := c.Latest(20, 0, ""); err != nil || len(latest) != shown || slices.ContainsFunc(latest, func(p Photo) bool { return p.Hash == "video" }) {
 		t.Errorf("latest %+v %v", latest, err)
 	}
 	// Asked of the still, both; of the video alone, the video.

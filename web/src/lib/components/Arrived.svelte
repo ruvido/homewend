@@ -6,6 +6,7 @@
      behaviour"). A tile shows its photo only once loaded: never a hole. -->
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
+	import Viewer from '#lib/components/Viewer.svelte';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { pictureOf, turned, type GridPhoto } from '#lib/api.js';
@@ -49,6 +50,15 @@
 		return () => clearTimeout(timer);
 	});
 
+	// A tile clicked opens its photo, ← and → the others shown then: the
+	// list is kept as it was, the tiles going on changing under the viewer.
+	let open = $state<number | null>(null);
+	let viewing: GridPhoto[] = [];
+	function view(p: GridPhoto) {
+		viewing = tiles.flatMap((t) => (t.now ? [t.now] : []));
+		open = viewing.indexOf(p);
+	}
+
 	let loaded = $state(new Set<string>());
 	const shown = (id: string) => (loaded = new Set(loaded).add(id));
 </script>
@@ -60,7 +70,7 @@
 	</div>
 	<div class="tiles">
 		{#each tiles as t, i (i)}
-			<div class="tile">
+			<button class="tile" disabled={!t.now} aria-label={t.now?.name} onclick={() => t.now && view(t.now)}>
 				{#if t.was}<img src={pictureOf(t.was)} alt="" style:transform={turned(t.was)} />{/if}
 				{#if t.now}
 					{#key t.now.id}
@@ -68,10 +78,12 @@
 					{/key}
 				{/if}
 				{#if !t.now || (!t.was && !loaded.has(t.now.id))}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}
-			</div>
+			</button>
 		{/each}
 	</div>
 </div>
+<!-- Seen, not changed: the library is where a photo is edited. -->
+{#if open !== null}<Viewer photos={viewing} bind:index={open} editable={false} />{/if}
 
 <style>
 	.strip {
@@ -109,6 +121,9 @@
 		display: grid;
 		place-items: center;
 		color: var(--faint);
+	}
+	.tile:enabled {
+		cursor: pointer;
 	}
 	.tile img {
 		position: absolute;

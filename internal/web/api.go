@@ -339,7 +339,7 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		reply(w, map[string]any{"shown": shown, "undo": map[string]any{"photos": changed, "edits": edits}}, err)
 	})
 	mux.HandleFunc("GET /api/latest", func(w http.ResponseWriter, r *http.Request) {
-		list, err := engine.Latest(6)
+		list, err := engine.Latest(6, 0, "")
 		reply(w, list, err)
 	})
 	mux.HandleFunc("GET /api/about/{hash}", func(w http.ResponseWriter, r *http.Request) {
@@ -528,6 +528,10 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		}
 		err := importing.Import(ask)
 		reply(w, importing.State(), err)
+	})
+	mux.HandleFunc("GET /api/import/arrived", func(w http.ResponseWriter, r *http.Request) {
+		list, err := importing.Arrived(6)
+		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /api/import/again", func(w http.ResponseWriter, r *http.Request) {
 		err := importing.Again()

@@ -129,7 +129,7 @@ func TestLatestAndAbout(t *testing.T) {
 	}
 	c.addAlbum("Trip", Key{Hash: "b"}, "ann@x")
 	c.addOwner(Key{Hash: "b"}, "ann@x")
-	latest, err := c.Latest(2)
+	latest, err := c.Latest(2, 0, "")
 	if err != nil || len(latest) != 2 || latest[0].Hash != "c" || latest[1].Hash != "b" {
 		t.Fatalf("latest %+v, %v", latest, err)
 	}

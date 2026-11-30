@@ -341,7 +341,7 @@
 		<header>
 			<button class="pill icon" aria-label={text.backToLibrary} title={text.withKey(text.backToLibrary, text.keys.esc)} onclick={() => (index = null)}><Icon name="arrow-left" size={16} /></button>
 			<div class="meta">
-				<b>{taken}{#if developing}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}</b>
+				<b><span class="line">{taken}</span>{#if developing}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}</b>
 				<span>{p.name}{beside}</span>
 			</div>
 			{#if tile?.copies}
@@ -567,13 +567,25 @@
 		display: flex;
 		flex-direction: column;
 	}
+	/* One line each, cut short when the pills need the room: a status that
+	   comes and goes never makes the header taller. */
 	.meta b {
+		display: flex;
+		align-items: center;
 		font-size: var(--text-body);
+		line-height: var(--lh-body);
 	}
-	.meta span {
+	.meta .line,
+	.meta > span {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.meta > span {
 		font-family: var(--font-mono);
 		font-size: var(--text-subheadline);
-		color: #ffffff99;
+		line-height: var(--lh-subheadline);
+		color: var(--on-photo-muted);
 	}
 	.round {
 		width: 36px;
@@ -688,8 +700,8 @@
 		animation: spin var(--motion-spin) linear infinite;
 	}
 	.meta .spin {
-		display: inline-grid;
-		vertical-align: middle;
+		display: grid;
+		flex: none;
 		margin-left: var(--space-6);
 		font: inherit;
 		color: inherit;

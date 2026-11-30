@@ -140,7 +140,7 @@ func TestAnEditIsShown(t *testing.T) {
 	is("a phone's preview", file, err, 900, 600, red)
 	file, _, err = Preview(ctx, k, p.Edit, "")
 	is("the preview", file, err, 450, 600, blue)
-	if list, err := Latest(6); err != nil || !slices.ContainsFunc(copiesIn(list), func(c GridPhoto) bool { return c.Key() == k && c.Edit == p.Edit }) {
+	if list, err := Latest(6, 0, ""); err != nil || !slices.ContainsFunc(copiesIn(list), func(c GridPhoto) bool { return c.Key() == k && c.Edit == p.Edit }) {
 		t.Errorf("%+v %v", list, err)
 	}
 

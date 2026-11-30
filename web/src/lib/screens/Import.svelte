@@ -14,7 +14,7 @@
 	import {
 		ApiError,
 		BRING_ALL_BACK,
-		getLatest,
+		getImported,
 		getImport,
 		getLibrary,
 		planImport,
@@ -136,13 +136,13 @@
 	$effect(() => {
 		if (view === 'done' || view === 'stopped') {
 			refresh();
-			getLatest().then((l) => (latest = l), () => {});
+			getImported().then((l) => (latest = l), () => {});
 		}
 	});
 	// During the copy, the last photos in, as a download shows them.
 	$effect(() => {
 		if (view !== 'copying') return;
-		const load = () => getLatest().then((l) => (latest = l), () => {});
+		const load = () => getImported().then((l) => (latest = l), () => {});
 		load();
 		const t = setInterval(load, 5000);
 		return () => clearInterval(t);

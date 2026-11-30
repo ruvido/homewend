@@ -1022,8 +1022,9 @@ func ProfileFolder(profile string) (string, error) {
 	return filepath.Join(root, profile), nil
 }
 
-// Latest are the n photos that arrived last.
-func Latest(n int) (PhotoList, error) {
+// Latest are the n photos that arrived last; with after and source, as the
+// catalog's Latest takes them.
+func Latest(n int, after int64, source string) (PhotoList, error) {
 	c, _, err := openLibrary()
 	if err != nil || c == nil {
 		return listOf([]GridPhoto{}, []string{}), err
@@ -1037,13 +1038,24 @@ func Latest(n int) (PhotoList, error) {
 	if err != nil {
 		return PhotoList{}, err
 	}
-	list, err := c.Latest(n)
+	list, err := c.Latest(n, after, source)
 	out := make([]GridPhoto, len(list))
 	prints := printsHere()
 	for i, p := range list {
 		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Video: library.IsVideo(p.Name), Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Positive: library.PositiveName(p.Negative), Film: prints(p.Name)}
 	}
 	return listOf(out, profiles), err
+}
+
+// lastPhoto is LastID of the chosen library, 0 when there is none yet.
+func lastPhoto() int64 {
+	c, _, err := openLibrary()
+	if err != nil || c == nil {
+		return 0
+	}
+	defer c.Close()
+	id, _ := c.LastID()
+	return id
 }
 
 // PhotoAbout is what the viewer says beside a photo's name.

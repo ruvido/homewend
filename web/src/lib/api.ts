@@ -312,6 +312,8 @@ export const folderOf = (o: { account?: string; profile?: string; year?: string;
 	);
 
 export const getLatest = () => call<Parameters<typeof asPhotos>[0]>('GET', '/api/latest').then(asPhotos);
+// The photos the last import's copy brought in, newest first.
+export const getImported = () => call<Parameters<typeof asPhotos>[0]>('GET', '/api/import/arrived').then(asPhotos);
 /** Dates given to the files of photos: a copy has its file's, which moves once. */
 export const giveDates = (photos: PhotoKey[], when: string) =>
 	call<{ moved: number }>('POST', '/api/dates', { photos: [...new Map(photos.map(({ hash, profile }) => [idOf({ hash, profile }), { hash, profile }])).values()], when });

@@ -980,12 +980,28 @@ func (c *Catalog) CountedAgain(hidden []string) (int, error) {
 	return n, err
 }
 
+// LastID is the newest photo's place in the catalog, 0 in an empty one:
+// what Latest is given to leave out everything recorded until now.
+func (c *Catalog) LastID() (int64, error) {
+	var id int64
+	err := c.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM library_photos`).Scan(&id)
+	return id, err
+}
+
 // Latest are the photos recorded last, newest first: the first to arrive in
 // a download are the last of these once it is over, the latest while it runs.
-func (c *Catalog) Latest(n int) ([]Photo, error) {
+// With after and source, only those recorded after LastID gave after and
+// brought by source: an import's own, not the phone's that came meanwhile.
+func (c *Catalog) Latest(n int, after int64, source string) ([]Photo, error) {
 	clause, args, err := c.shownStills("library_photos", nil)
 	if err != nil {
 		return nil, err
+	}
+	clause += ` AND id > ?`
+	args = append(args, after)
+	if source != "" {
+		clause += ` AND id IN (SELECT photo FROM owners WHERE account = ?)`
+		args = append(args, source)
 	}
 	rows, err := c.db.Query(`SELECT hash, profile, name, turn FROM library_photos WHERE NOT `+away+clause+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
 	if err != nil {

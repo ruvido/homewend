@@ -32,6 +32,9 @@ type Importing struct {
 	// is found by its content.
 	hashes   library.Hashes
 	hashesOf string
+	// from is the catalog's LastID when the copy began: what came after,
+	// from this folder, is what the copy brought (Arrived).
+	from int64
 }
 
 // ImportAsk is what the window asks of a look or a copy, as it sends it;
@@ -157,6 +160,10 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 	if err != nil {
 		real = a.Dir
 	}
+	var from int64
+	if kind == "import" {
+		from = lastPhoto()
+	}
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	if im.state.Running {
@@ -187,7 +194,14 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 		}
 		if im.state.Problem == "taken-out" {
 			before, filed, videos = im.state.Imported, im.state.Filed, im.state.FiledVideos
+			// A copy carried on shows what came in before the card went out too.
+			if kind == "import" && im.state.Kind == "import" {
+				from = im.from
+			}
 		}
+	}
+	if kind == "import" {
+		im.from = from
 	}
 	im.state = ImportState{Running: true, ImportAsk: a, Top: top, Filed: filed, FiledVideos: videos, Kind: kind, Plan: plan, Card: card}
 	im.cancel, im.done = cancel, make(chan struct{})
@@ -354,6 +368,18 @@ func (im *Importing) Stop() <-chan struct{} {
 	}
 	im.cancel()
 	return im.done
+}
+
+// Arrived are the n photos the last copy brought in, newest first: none
+// already in the library, none a phone sent meanwhile.
+func (im *Importing) Arrived(n int) (PhotoList, error) {
+	im.mu.Lock()
+	dir, kind, from := im.state.Dir, im.state.Kind, im.from
+	im.mu.Unlock()
+	if kind != "import" {
+		return listOf([]GridPhoto{}, []string{}), nil
+	}
+	return Latest(n, from, sourceOf(dir))
 }
 
 // State is where the import stands; none run is the zero state.

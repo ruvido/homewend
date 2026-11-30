@@ -279,3 +279,47 @@ func TestTheVideosFiledAreCountedByYear(t *testing.T) {
 		t.Errorf("filed %v, videos %v: want 3 in May 2024, 1 of them a video", s.Filed, s.FiledVideos)
 	}
 }
+
+// What a copy brought is its own new photos: not one already in the
+// library, not one that came from elsewhere meanwhile.
+func TestArrivedAreTheCopysOwn(t *testing.T) {
+	config(t)
+	root := t.TempDir()
+	if err := SetDefaultLibrary(root); err != nil {
+		t.Fatal(err)
+	}
+	write := func(card, name, body string) {
+		if err := os.MkdirAll(filepath.Join(card, "DCIM"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(card, "DCIM", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := filepath.Join(t.TempDir(), "laptop")
+	write(before, "A.JPG", "a")
+	if _, err := Import(context.Background(), before, "ron", library.ImportOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var im Importing
+	if list, err := im.Arrived(6); err != nil || len(list.Photos) != 0 {
+		t.Fatalf("before any copy: %+v, %v", list, err)
+	}
+	card := filepath.Join(t.TempDir(), "camera")
+	write(card, "A.JPG", "a")
+	write(card, "B.JPG", "b")
+	if err := im.Import(ImportAsk{Dir: card, Profile: "ron"}); err != nil {
+		t.Fatal(err)
+	}
+	importEnded(t, &im)
+	catalog, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog.Put(library.Photo{Hash: "phone", Profile: "ron", Path: "ron/phone.jpg", Name: "phone.jpg"})
+	catalog.Close()
+	list, err := im.Arrived(6)
+	if err != nil || len(list.Photos) != 1 || list.Photos[0].Name != "B.JPG" {
+		t.Errorf("arrived %+v, %v; want B.JPG alone", list, err)
+	}
+}
