@@ -55,7 +55,10 @@ export const app = $state<{
 	developing: Developing;
 	/** The same, when it takes a while: the sidebar says so. */
 	developingLine: Thumbs | null;
+	/** A thing just done, said for a few seconds (Toast); at tells two alike apart. */
+	toast: { text: string; at: number } | null;
 }>({
+	toast: null,
 	settings: {},
 	overview: null,
 	jobs: {},
@@ -351,4 +354,12 @@ export async function signInAgain(account: string) {
 	} finally {
 		signIn.account = '';
 	}
+}
+
+// say puts up a Toast, gone by itself after a few seconds.
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function say(line: string) {
+	clearTimeout(toastTimer);
+	app.toast = { text: line, at: Date.now() };
+	toastTimer = setTimeout(() => (app.toast = null), 4000);
 }

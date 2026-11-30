@@ -4,6 +4,8 @@
 package engine
 
 import (
+	"errors"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -42,6 +44,11 @@ var backups = struct {
 // backupAsked notes what a /v1/have told phone: those in neither list are to come,
 // those now held are no longer awaited. Nothing left to come, no line.
 func backupAsked(phone Phone, hashes []string, held Held) {
+	noteLeft(phone.ID, awaitFrom(phone, hashes, held))
+}
+
+// awaitFrom is backupAsked's change to the runs, and what is left to come.
+func awaitFrom(phone Phone, hashes []string, held Held) int {
 	backups.Lock()
 	defer backups.Unlock()
 	r := backups.runs[phone.ID]
@@ -64,6 +71,23 @@ func backupAsked(phone Phone, hashes []string, held Held) {
 	if len(r.missing) == 0 {
 		delete(backups.runs, phone.ID)
 	}
+	return len(r.missing)
+}
+
+// noteLeft keeps in phone id's record what its backup has left to bring:
+// written when a run is asked, ends or goes quiet, not at each photo.
+func noteLeft(id string, left int) {
+	_, err := UpdatePhones(func(p *Phones) error {
+		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
+		if i < 0 || p.Phones[i].Left == left {
+			return errSeen
+		}
+		p.Phones[i].Left = left
+		return nil
+	})
+	if err != nil && !errors.Is(err, errSeen) {
+		log.Printf("phone %s: what is left not kept: %v", id, err)
+	}
 }
 
 // backupSending notes a PUT of phone's begun; the function it gives notes its end,
@@ -75,6 +99,13 @@ func backupSending(phone Phone) func(hash string, filed bool) {
 		r.sending++
 	}
 	return func(hash string, filed bool) {
+		// The last one in: nothing is left.
+		var ended bool
+		defer func() {
+			if ended {
+				noteLeft(phone.ID, 0)
+			}
+		}()
 		backups.Lock()
 		defer backups.Unlock()
 		r := backups.runs[phone.ID]
@@ -89,17 +120,27 @@ func backupSending(phone Phone) func(hash string, filed bool) {
 		}
 		if len(r.missing) == 0 {
 			delete(backups.runs, phone.ID)
+			ended = true
 		}
 	}
 }
 
 // BackingNow is each phone's backup under way, by name.
 func BackingNow() []Backing {
+	stopped := map[string]int{}
+	// Kept once the lock is let go: a stopped run says, in its phone's
+	// record, what it did not bring.
+	defer func() {
+		for id, left := range stopped {
+			noteLeft(id, left)
+		}
+	}()
 	backups.Lock()
 	defer backups.Unlock()
 	out := []Backing{}
 	for id, r := range backups.runs {
 		if r.quiet() {
+			stopped[id] = len(r.missing)
 			delete(backups.runs, id)
 			continue
 		}

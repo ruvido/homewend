@@ -151,3 +151,50 @@ func TestTwoPhonesAndASilence(t *testing.T) {
 		t.Fatalf("%+v, want a new run, 0 of 1", got)
 	}
 }
+
+// A backup that stops is kept in the phone's record as not finished, with
+// what it left; one that ends leaves nothing.
+func TestAStoppedBackupIsKept(t *testing.T) {
+	config(t)
+	backing(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	phone, _ := paired(t, "ron", "Pixel")
+	left := func() int {
+		t.Helper()
+		p, err := LoadPhones()
+		if err != nil || len(p.Phones) != 1 {
+			t.Fatalf("%+v, %v", p, err)
+		}
+		return p.Phones[0].Left
+	}
+	photos, hashes := photosOf("pixel", 3)
+	if _, err := Have(phone, hashes); err != nil {
+		t.Fatal(err)
+	}
+	if n := left(); n != 3 {
+		t.Fatalf("asked: %d left, want 3", n)
+	}
+	if err := sendPhoto(t, phone, hashes[0], photos[0]); err != nil {
+		t.Fatal(err)
+	}
+	backups.Lock()
+	backups.runs[phone.ID].last = time.Now().Add(-2 * backupQuiet)
+	backups.Unlock()
+	BackingNow()
+	if n := left(); n != 2 {
+		t.Fatalf("stopped: %d left, want 2", n)
+	}
+	if _, err := Have(phone, hashes); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < 3; i++ {
+		if err := sendPhoto(t, phone, hashes[i], photos[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := left(); n != 0 {
+		t.Fatalf("ended: %d left, want 0", n)
+	}
+}

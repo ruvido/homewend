@@ -14,6 +14,7 @@
 	import LibraryBanner from '#lib/components/LibraryBanner.svelte';
 	import Titlebar from '#lib/components/Titlebar.svelte';
 	import Steps from '#lib/components/Steps.svelte';
+	import Toast from '#lib/components/Toast.svelte';
 	import { app, refresh, shownJob, sidebarOf, togglePerson, watchJobs } from '#lib/app.svelte.js';
 	import { placeOf, urlOf } from '#lib/places.js';
 	import { text } from '#lib/strings.js';
@@ -118,6 +119,7 @@
 {:else}
 	<Opening />
 {/if}
+<Toast />
 
 <style>
 	.first {

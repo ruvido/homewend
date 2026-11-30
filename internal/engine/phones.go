@@ -41,6 +41,9 @@ type Phone struct {
 	Seen    time.Time `json:"seen,omitzero"`
 	Backup  time.Time `json:"backup,omitzero"` // the last photo it brought in
 	Photos  int       `json:"photos"`          // brought in, since paired
+	// Left are the photos its last backup said the library lacks and did
+	// not bring: more than 0, that backup stopped before the end.
+	Left int `json:"left,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`

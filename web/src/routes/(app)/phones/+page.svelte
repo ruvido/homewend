@@ -91,22 +91,25 @@
 	}
 
 	const minute = 60_000;
-	type State = 'up' | 'going' | 'away' | 'paired';
-	const states: Record<State, { tone: string; status: string }> = {
-		away: { tone: 'warn', status: text.phoneNotSeen },
-		going: { tone: 'accent', status: text.phoneBackingUp },
-		up: { tone: 'ok', status: text.phoneBackedUp },
-		paired: { tone: 'faint', status: text.phonePaired }
+	type State = 'up' | 'going' | 'stopped' | 'away' | 'paired';
+	const states: Record<State, { tone: string; status: (p: Phone) => string }> = {
+		away: { tone: 'warn', status: () => text.phoneNotSeen },
+		going: { tone: 'accent', status: () => text.phoneBackingUp },
+		// Its last backup ended before every photo came: not backed up.
+		stopped: { tone: 'warn', status: (p) => text.phoneStopped(p.left ?? 0) },
+		up: { tone: 'ok', status: () => text.phoneBackedUp },
+		paired: { tone: 'faint', status: () => text.phonePaired }
 	};
 	// P1: the computer counts what a phone said it would send (app.backups).
 	const backingOf = (p: Phone) => app.backups.find((b) => b.id === p.id);
 	function stateOf(p: Phone): State {
 		if (p.seen && now - Date.parse(p.seen) > 7 * 24 * 60 * minute) return 'away';
 		if (backingOf(p)) return 'going';
+		if (p.left) return 'stopped';
 		return p.photos > 0 ? 'up' : 'paired';
 	}
 	const counts = $derived.by(() => {
-		const n = { up: 0, going: 0, away: 0, paired: 0 };
+		const n = { up: 0, going: 0, stopped: 0, away: 0, paired: 0 };
 		for (const p of phones ?? []) n[stateOf(p)]++;
 		return n;
 	});
@@ -161,7 +164,7 @@
 								<td>{p.profile}</td>
 								<td>{p.backup ? ago(new Date(p.backup), new Date(now)) : '—'}</td>
 								<td>{b ? text.ofTotal(b.done, b.of) : p.photos.toLocaleString('en')}</td>
-								<td><span class="status {s.tone}"><i></i><b>{s.status}</b></span></td>
+								<td><span class="status {s.tone}"><i></i><b>{s.status(p)}</b></span></td>
 								<td class="act">
 									<span class="slot"
 										><button class="more" aria-haspopup="menu" aria-label={text.moreActions} onclick={(e) => more(e, p)}

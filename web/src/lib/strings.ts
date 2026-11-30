@@ -76,6 +76,7 @@ export const text = {
 	cards: 'CARDS',
 	ejectCard: (name: string) => `Eject ${name}`,
 	ejectFailed: 'In use: not ejected',
+	ejected: (name: string) => `${name} ejected. You can take it out.`,
 	albums: 'ALBUMS',
 	takeouts: 'Takeouts',
 	settings: 'Settings',
@@ -225,9 +226,10 @@ export const text = {
 	phoneBackedUp: 'Backed up',
 	phoneBackingUp: 'Backing up',
 	phoneNotSeen: 'Not seen',
+	phoneStopped: (n: number) => `Stopped · ${n.toLocaleString('en')} left`,
 	phonePaired: 'Paired',
-	phonesLine: (n: { up: number; going: number; away: number; paired: number }) =>
-		[n.up && `${n.up} backed up`, n.going && `${n.going} backing up`, n.away && `${n.away} not seen`, n.paired && `${n.paired} paired`]
+	phonesLine: (n: { up: number; going: number; stopped: number; away: number; paired: number }) =>
+		[n.up && `${n.up} backed up`, n.going && `${n.going} backing up`, n.stopped && `${n.stopped} stopped`, n.away && `${n.away} not seen`, n.paired && `${n.paired} paired`]
 			.filter(Boolean)
 			.join(' · '),
 	unpair: 'Unpair',

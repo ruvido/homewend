@@ -8,7 +8,7 @@
 	import Menu, { folderItems, type MenuItem } from './Menu.svelte';
 	import RenamePerson from './RenamePerson.svelte';
 	import { ejectCard, folderOf, type Card } from '#lib/api.js';
-	import { app, cards as cardList, lookCards, watchCards } from '#lib/app.svelte.js';
+	import { app, cards as cardList, lookCards, say, watchCards } from '#lib/app.svelte.js';
 	import { Opener } from '#lib/menu.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
@@ -43,7 +43,7 @@
 	});
 	async function eject(c: Card) {
 		stuck = null;
-		await ejectCard(c.path).catch(() => (stuck = c.path));
+		await ejectCard(c.path).then(() => say(text.ejected(c.name)), () => (stuck = c.path));
 		await lookCards();
 	}
 
