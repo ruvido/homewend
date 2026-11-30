@@ -4,8 +4,6 @@
      the value at the right, a thin track and a round knob. Bipolar, a notch
      marks zero and the fill runs from it; a colour one draws its scale. -->
 <script lang="ts">
-	import Icon from './Icon.svelte';
-	import { text } from '#lib/strings.js';
 
 	let {
 		label,
@@ -31,7 +29,7 @@
 		oninput: (v: number) => void;
 		/** The move let go. */
 		onchange?: () => void;
-		/** Back to zero: its button, or a double click. */
+		/** Back to zero: a double click, or Delete while it has the keys. */
 		onreset?: () => void;
 	} = $props();
 
@@ -46,6 +44,11 @@
 	}
 	// ← → move it by one, as a native one; with Shift by ten, each press a move of its own.
 	function key(e: KeyboardEvent) {
+		if ((e.key === 'Delete' || e.key === 'Backspace') && value !== 0 && onreset) {
+			e.preventDefault();
+			reset();
+			return;
+		}
 		const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
 		if (!by || !e.shiftKey) return;
 		e.preventDefault();
@@ -58,9 +61,6 @@
 
 <div class="slider" class:set={value !== 0} class:bipolar={min < 0} class:off={disabled} class:gliding class:warmth={track === 'warmth'} class:vivid={track === 'vivid'}>
 	<span>{label}</span>
-	{#if value !== 0 && !disabled && onreset}
-		<button class="reset" aria-label={`${text.reset} ${label}`} title={text.reset} onclick={reset}><Icon name="arrow-counterclockwise" size={12} /></button>
-	{/if}
 	<b>{shown ?? (value > 0 && min < 0 ? `+${value}` : value < 0 ? `−${-value}` : `${value}`)}</b>
 	<div class="track" style:--from="{Math.min(at, zero)}%" style:--to="{Math.max(at, zero)}%" style:--at="{at}%">
 		<i ontransitionend={(e) => e.propertyName === 'left' && (gliding = false)}></i>
@@ -84,7 +84,7 @@
 <style>
 	.slider {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto auto;
+		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
 		column-gap: var(--space-4);
 		row-gap: var(--space-6);
@@ -93,7 +93,7 @@
 		line-height: var(--lh-body);
 	}
 	b {
-		grid-column: 3;
+		grid-column: 2;
 		min-width: var(--space-32);
 		color: var(--muted);
 		font-family: var(--font-mono);
@@ -104,25 +104,6 @@
 	}
 	.set,
 	.set b {
-		color: var(--fg);
-	}
-	.reset {
-		grid-column: 2;
-		width: var(--size-control-sm);
-		height: var(--size-control-sm);
-		display: grid;
-		place-items: center;
-		/* Over the line, not making it taller: a set slider's row is the others'. */
-		margin: calc((var(--lh-body) - var(--size-control-sm)) / 2) 0;
-		border-radius: var(--radius-6);
-		color: var(--muted);
-		visibility: hidden;
-	}
-	.slider:hover .reset {
-		visibility: visible;
-	}
-	.reset:hover {
-		background: var(--state-hover);
 		color: var(--fg);
 	}
 	.track {

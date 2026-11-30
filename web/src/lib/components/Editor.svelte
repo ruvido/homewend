@@ -5,7 +5,7 @@
      the presets in a strip under the photo. What Save keeps is drawn again
      by the engine, and a phone hears it. -->
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
@@ -37,8 +37,8 @@
 		{ id: 'color', tools: ['Warmth', 'Vibrance', 'BlackWhite'] },
 		{ id: 'effects', tools: ['Clarity', 'Vignette'] }
 	] as const satisfies { id: keyof typeof text.sections; tools: Tool[] }[];
-	// Effects folded, as the panel fits a window then; opened on a photo that has them.
-	let opened = $state({ light: true, color: true, effects: false });
+	// Every section open: the panel scrolls when the window is short.
+	let opened = $state({ light: true, color: true, effects: true });
 	const tracks: Partial<Record<Tool, 'warmth' | 'vivid'>> = { Warmth: 'warmth', Vibrance: 'vivid' };
 
 	// The edit as it stands, as it was opened, the steps Undo walks back and
@@ -135,7 +135,6 @@
 				[W, H] = [bmp.width, bmp.height];
 				turn = now.turn;
 				edit = kept = readEdit(now.value, turn);
-				opened.effects = setCount(sections[2].tools) > 0;
 				versions = now.versions.map((v) => ({ at: v.at, edit: readEdit(v.value) })).reverse();
 				ready = true;
 			} catch (e) {
@@ -159,14 +158,62 @@
 	// While something moves, at most moved px a frame: the drag keeps its frames; let go, it is drawn sharp.
 	// shortcut: half a million px, measured at 60 fps with every tool on an Intel HD 3000 (28/11); tune on other GPUs.
 	const moved = 500_000;
-	// The canvas: the frame fitted to the stage, or the whole stage while cropping.
+	// Zoomed in: one pixel of the photo to one of the screen, the point asked
+	// for (fx, fy of the frame) in the middle at first; null, fitted.
+	let zoom = $state<{ fx: number; fy: number } | null>(null);
+	const zoomed = $derived(!!zoom && !cropping);
+	let fit = $state<HTMLDivElement>();
+	// The frame fitted to the stage, by how much: under 1 / density, zooming in shows more.
+	const fitScale = $derived.by(() => {
+		if (!W || !stageW || !stageH) return 0;
+		const f = frameOf(shown.crop, W, H);
+		return Math.min(stageW / f.fw, stageH / f.fh);
+	});
+	// The canvas: the frame fitted or zoomed, or the whole stage while cropping.
 	const box = $derived.by(() => {
-		if (!W || !stageW || !stageH) return { w: 0, h: 0 };
+		if (!fitScale) return { w: 0, h: 0 };
 		if (cropping) return { w: stageW, h: stageH };
 		const f = frameOf(shown.crop, W, H);
-		const s = Math.min(stageW / f.fw, stageH / f.fh);
+		const s = zoomed ? 1 / density : fitScale;
 		return { w: Math.round(f.fw * s), h: Math.round(f.fh * s) };
 	});
+	async function zoomAt(fx: number, fy: number) {
+		if (zoomed || cropping || fitScale >= 1 / density) return void (zoom = null);
+		zoom = { fx, fy };
+		await tick();
+		if (fit) [fit.scrollLeft, fit.scrollTop] = [fx * box.w - fit.clientWidth / 2, fy * box.h - fit.clientHeight / 2];
+	}
+	// A press held on the photo shows the original until let go, as in
+	// Photomator; moved, it pans the photo zoomed in. A double click zooms.
+	const HOLD_MS = 250;
+	let press: { x: number; y: number; left: number; top: number; timer: number; showing: boolean; panning: boolean } | null = null;
+	// When a press last showed the original: the click that ends it is no half of a double click.
+	let shownAt = 0;
+	function pressDown(e: PointerEvent) {
+		if (cropping || e.button !== 0 || !ready || !fit) return;
+		e.currentTarget instanceof Element && e.currentTarget.setPointerCapture(e.pointerId);
+		const timer = window.setTimeout(() => press && !held && ((press.showing = true), (held = true)), HOLD_MS);
+		press = { x: e.clientX, y: e.clientY, left: fit.scrollLeft, top: fit.scrollTop, timer, showing: false, panning: false };
+	}
+	function pressMove(e: PointerEvent) {
+		if (!press || press.showing || !fit) return;
+		const dx = e.clientX - press.x, dy = e.clientY - press.y;
+		if (!press.panning && Math.hypot(dx, dy) < 4) return;
+		clearTimeout(press.timer);
+		press.panning = true;
+		if (zoomed) [fit.scrollLeft, fit.scrollTop] = [press.left - dx, press.top - dy];
+	}
+	function pressUp() {
+		if (!press) return;
+		clearTimeout(press.timer);
+		if (press.showing) (held = false), (shownAt = performance.now());
+		press = null;
+	}
+	function doubleClick(e: MouseEvent) {
+		if (performance.now() - shownAt < 600 || !(e.currentTarget instanceof Element)) return;
+		const r = e.currentTarget.getBoundingClientRect();
+		zoomAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+	}
 	// The photo's place moving with the strip: drawn as during a move.
 	let sliding = $state(false);
 	const dpr = $derived((moving || sliding) && box.w ? Math.min(density, Math.sqrt(moved / (box.w * box.h))) : density);
@@ -413,7 +460,9 @@
 			: e.key === '\\' ? () => (held = !held)
 			: k === 'a' ? () => (tab = 'adjust')
 			: k === 'c' ? () => (tab = 'crop')
-			: e.key === 'Escape' ? () => onclose()
+			// The viewer's zoom key; Esc zooms out before it closes.
+			: k === 'z' ? () => zoomAt(0.5, 0.5)
+			: e.key === 'Escape' ? () => (zoomed ? (zoom = null) : onclose())
 			: false;
 		if (!run) return;
 		e.preventDefault();
@@ -449,8 +498,19 @@
 	</Toolbar>
 	<div class="body">
 		<div class="stage" style:--strip={stripShown ? `calc(${stripH}px + var(--space-8))` : '0px'} ontransitionrun={() => (sliding = true)} ontransitionend={() => (sliding = false)} ontransitioncancel={() => (sliding = false)} role="presentation">
-			<div class="fit" bind:clientWidth={stageW} bind:clientHeight={stageH}>
-				<canvas bind:this={canvas} class:ready style:width="{box.w}px" style:height="{box.h}px"></canvas>
+			<div class="fit" class:zoomed bind:this={fit} bind:clientWidth={stageW} bind:clientHeight={stageH}>
+				<canvas
+					bind:this={canvas}
+					class:ready
+					class:zoomable={!cropping && fitScale < 1 / density}
+					style:width="{box.w}px"
+					style:height="{box.h}px"
+					onpointerdown={pressDown}
+					onpointermove={pressMove}
+					onpointerup={pressUp}
+					onpointercancel={pressUp}
+					ondblclick={doubleClick}
+				></canvas>
 				{#if held || nothing}<span class="note" in:swap out:swap={{ leaving: true }}>{held ? text.original : text.nothingToChange}</span>{/if}
 				{#if cropRect}
 					<!-- CropFrame: the thirds, the corners, and around it the photo dimmed. -->
@@ -637,8 +697,22 @@
 		position: absolute;
 		inset: var(--space-24);
 		display: grid;
-		place-items: center;
+		/* Safe: a photo zoomed in larger than the stage scrolls from its edge, not cut at it. */
+		place-items: safe center;
 		overflow: hidden;
+	}
+	.fit.zoomed {
+		overflow: auto;
+		scrollbar-width: none;
+	}
+	canvas.zoomable {
+		cursor: zoom-in;
+	}
+	.zoomed canvas.zoomable {
+		cursor: grab;
+	}
+	.zoomed canvas.zoomable:active {
+		cursor: grabbing;
 	}
 	canvas {
 		opacity: 0;
