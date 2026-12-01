@@ -10,6 +10,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { pictureOf, turned, type GridPhoto } from '#lib/api.js';
+	import { askAgain } from '#lib/retry.js';
 	import { text } from '#lib/strings.js';
 
 	let { label, photos }: { label: string; photos: GridPhoto[] } = $props();
@@ -74,7 +75,7 @@
 				{#if t.was}<img src={pictureOf(t.was)} alt="" style:transform={turned(t.was)} />{/if}
 				{#if t.now}
 					{#key t.now.id}
-						<img src={pictureOf(t.now)} alt={t.now.name} style:transform={turned(t.now)} class:in={loaded.has(t.now.id)} onload={() => shown(t.now!.id)} />
+						<img src={pictureOf(t.now)} alt={t.now.name} style:transform={turned(t.now)} class:in={loaded.has(t.now.id)} onload={() => shown(t.now!.id)} onerror={askAgain} />
 					{/key}
 				{/if}
 				{#if !t.now || (!t.was && !loaded.has(t.now.id))}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}

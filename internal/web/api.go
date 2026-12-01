@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/session"
 	"github.com/ruvido/homewend/internal/takeout"
+	"github.com/ruvido/homewend/internal/thumb"
 )
 
 // apiRoutes are the engine calls the page makes. Each is a thin translation
@@ -358,6 +360,10 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 				ctx = engine.Ahead(ctx)
 			}
 			file, kept, err := picture(ctx, photoOf(r), r.URL.Query().Get("edit"), r.URL.Query().Get("positive"))
+			// The page went away: a killed ffmpeg says so as its own error.
+			if r.Context().Err() != nil {
+				return
+			}
 			if err != nil {
 				reply(w, nil, err)
 				return
@@ -611,9 +617,16 @@ func reply(w http.ResponseWriter, v any, err error) {
 	// in needs, and the page says what to install.
 	case errors.Is(err, session.ErrNoBrowser):
 		http.Error(w, "no Chromium-family browser found", http.StatusFailedDependency)
+	// A file nothing here draws: no use asking again, nothing to log.
+	case errors.Is(err, thumb.ErrNoDecoder):
+		http.Error(w, err.Error(), http.StatusUnsupportedMediaType)
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, engine.ErrNoLibrary), errors.Is(err, engine.ErrNoSuchAccount):
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case err != nil:
+		// Ours, so the log says it; a page that went away is not.
+		if !errors.Is(err, context.Canceled) {
+			log.Printf("api: %v", err)
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "application/json")

@@ -25,6 +25,7 @@
 
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
+	import { askAgain } from '#lib/retry.js';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { pathOf, pictureOf, turned, type GridPhoto } from '#lib/api.js';
 	import Menu, { folderItems } from './Menu.svelte';
@@ -273,6 +274,7 @@
 			img.classList.add('in');
 			keep(img.src);
 		}}
+		onerrorcapture={askAgain}
 	>
 		{#each visible as row (row.top)}
 			{#if row.kind === 'month'}
