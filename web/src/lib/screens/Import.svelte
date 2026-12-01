@@ -73,7 +73,7 @@
 		if (!ready || (!q.has('card') && !q.has('folder'))) return;
 		goto('/import', { replaceState: true });
 		// A run under way, or waiting for its card, is what the screen shows.
-		if (im?.running || im?.problem === 'taken-out') return;
+		if (held) return;
 		choosing = true;
 		pending = q.get('card') ?? FOLDER;
 	});
@@ -83,10 +83,12 @@
 	// Said by the engine when the run began: a card taken out is no longer
 	// in the list, and is still a card.
 	const isCard = $derived(!!im?.card);
+	// A run under way, or waiting for its card: the screen is its, and no other starts.
+	const held = $derived(!!im?.running || im?.problem === 'taken-out');
 
 	type View = 'choose' | 'reading' | 'plan' | 'copying' | 'taken-out' | 'done' | 'stopped' | 'failed';
 	const view = $derived<View>(
-		!im || (choosing && !im.running && im.problem !== 'taken-out')
+		!im || (choosing && !held)
 			? 'choose'
 			: im.running
 				? im.kind === 'plan'
@@ -124,7 +126,7 @@
 		load().then(() => {
 			ready = true;
 			// A copy under way, or waiting for its card, is where the window opens.
-			if (im?.running || im?.problem === 'taken-out') {
+			if (held && im) {
 				choosing = false;
 				if (im.profile) profile = im.profile;
 				// What was given before the window closed goes on with it.

@@ -7,7 +7,7 @@
 	import Dialog from './Dialog.svelte';
 	import Icon from './Icon.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
-	import { cards } from '#lib/app.svelte.js';
+	import { app, cards } from '#lib/app.svelte.js';
 	import { text } from '#lib/strings.js';
 
 	let { onclose }: { onclose: () => void } = $props();
@@ -33,7 +33,8 @@
 		<button onclick={() => to('/import?folder')}
 			><span class="tile folder"><Icon name="folder-fill" size={20} /></span><span><b>{text.sourceFolder}</b><small>{text.sourceFolderDetail}</small></span></button
 		>
-		<button onclick={() => to('/choose')}
+		<!-- No Google account yet: signing in is the way to its photos. -->
+		<button onclick={() => to(app.overview?.accounts.length ? '/choose' : '/add')}
 			><span class="tile google"
 				><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
 					>{#each petals as [fill, turn] (turn)}<path {fill} transform="rotate({turn} 12 12)" d="M12 12V2a5 5 0 0 1 0 10z" />{/each}</svg

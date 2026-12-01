@@ -44,16 +44,7 @@
 </script>
 
 <!-- Esc is Cancel. -->
-<svelte:window
-	onkeydowncapture={(e) => {
-		if (e.key !== 'Escape') return;
-		e.stopPropagation();
-		e.preventDefault();
-		onclose();
-	}}
-/>
-
-<Dialog title={text.renameTitle(profile)}>
+<Dialog title={text.renameTitle(profile)} oncancel={onclose}>
 	<form onsubmit={rename}>
 		<label>
 			<span>{text.askProfileField}</span>
