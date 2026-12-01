@@ -154,6 +154,11 @@ func save(dst string, img image.Image, q int, durable bool) error {
 	}
 	if err != nil {
 		os.Remove(f.Name())
+		// Windows refuses to replace a file another is reading: the one
+		// there is the same picture, made by the other.
+		if _, there := os.Stat(dst); there == nil && errors.As(err, new(*os.LinkError)) {
+			return nil
+		}
 	}
 	return err
 }
