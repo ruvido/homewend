@@ -22,9 +22,7 @@
 	] as const;
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
-
-<Dialog title={text.importTitle}>
+<Dialog title={text.importTitle} oncancel={onclose}>
 	<p class="where">{text.importWhere}</p>
 	<div class="sources">
 		{#each cards.list as c (c.path)}
@@ -37,14 +35,14 @@
 		>
 		<button onclick={() => to('/choose')}
 			><span class="tile google"
-				><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"
+				><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
 					>{#each petals as [fill, turn] (turn)}<path {fill} transform="rotate({turn} 12 12)" d="M12 12V2a5 5 0 0 1 0 10z" />{/each}</svg
 				></span
 			><span><b>{text.sourceGoogle}</b><small>{text.sourceGoogleDetail}</small></span></button
 		>
 		<button onclick={() => to('/import?folder')}
 			><span class="tile"
-				><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"
+				><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"
 					><circle cx="12" cy="12" r="10" /><path d="M14.31 8l5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16L3.95 6.06M14.31 16H2.83M16.62 12l-5.74 9.94" /></svg
 				></span
 			><span><b>{text.sourceAperture}</b><small>{text.sourceApertureDetail}</small></span></button

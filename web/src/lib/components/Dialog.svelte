@@ -6,7 +6,12 @@
 	import type { Snippet } from 'svelte';
 	import { pop, reveal, swap } from '#lib/motion.js';
 
-	let { title, children, actions }: { title: string; children: Snippet; actions?: Snippet } = $props();
+	let {
+		title,
+		children,
+		actions,
+		oncancel
+	}: { title: string; children: Snippet; actions?: Snippet; /** Esc: nothing chosen, before the page under it hears the key. */ oncancel?: () => void } = $props();
 	let dialog: HTMLElement;
 	// A field, where there is one, takes the keyboard; else the first button,
 	// Cancel where there is one to choose: a key pressed by habit does nothing.
@@ -15,6 +20,15 @@
 	});
 	const id = `dialog-${Math.random().toString(36).slice(2)}`;
 </script>
+
+<svelte:window
+	onkeydowncapture={(e) => {
+		if (e.key !== 'Escape' || !oncancel) return;
+		e.stopPropagation();
+		e.preventDefault();
+		oncancel();
+	}}
+/>
 
 <div class="scrim" in:swap out:swap={{ leaving: true }}>
 	<div class="dialog" bind:this={dialog} in:pop out:pop={{ leaving: true }} role="dialog" aria-modal="true" aria-labelledby={id}>

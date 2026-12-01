@@ -24,18 +24,8 @@
 	const name = $derived(typed.trim());
 </script>
 
-<!-- Esc is Cancel: nothing is chosen. -->
-<svelte:window
-	onkeydowncapture={(e) => {
-		if (e.key !== 'Escape') return;
-		e.stopPropagation();
-		e.preventDefault();
-		if (naming) naming = false;
-		else oncancel();
-	}}
-/>
-
-<Dialog {title}>
+<!-- Esc is Cancel, or leaves the name being typed. -->
+<Dialog {title} oncancel={() => (naming ? (naming = false) : oncancel())}>
 	{#if lead}<p class="muted">{lead}</p>{/if}
 	{#if naming}
 		<!-- svelte-ignore a11y_autofocus -->

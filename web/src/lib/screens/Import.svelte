@@ -70,10 +70,12 @@
 	// whose photos they are; the address is then left plain.
 	$effect(() => {
 		const q = page.url.searchParams;
-		if (!ready || im?.running || (!q.has('card') && !q.has('folder'))) return;
+		if (!ready || (!q.has('card') && !q.has('folder'))) return;
+		goto('/import', { replaceState: true });
+		// A run under way, or waiting for its card, is what the screen shows.
+		if (im?.running || im?.problem === 'taken-out') return;
 		choosing = true;
 		pending = q.get('card') ?? FOLDER;
-		goto('/import', { replaceState: true });
 	});
 
 	// How the folder is named on every screen, as the engine names it.
