@@ -307,7 +307,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			continue
 		}
 		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
-		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), filed.Source != NoDate && filed.Source != ""
+		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), filed.Source != NoDate
 		group := byPath[item.Path]
 		file := ImportFile{Path: relativeTo(dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder}
 		if hasDate {
@@ -436,10 +436,8 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 	}
 	sort.Slice(plan.Others, func(i, j int) bool { return plan.Others[i].Name < plan.Others[j].Name })
 	plan.OtherFiles = len(f.Others)
-	for _, k := range f.Kept {
-		plan.Kept++
-		plan.KeptBytes += sizeOf(k.Path)
-	}
+	kept, keptBytes := f.keptFor(in)
+	plan.Kept, plan.KeptBytes = len(kept), keptBytes
 	plan.Others, plan.OthersMore = fewNames(plan.Others)
 	return plan, nil
 }

@@ -108,7 +108,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 		return m
 	}
 	byFolder := map[string]*Group{}
-	kept := map[string]bool{} // the groups of an app's library
+	ofApp := map[string]bool{} // the groups of an app's library
 	var order []string
 	for _, item := range f.Items {
 		folder, kind, mark := groupOf(f.Root, item.Path, markOf)
@@ -119,7 +119,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 			if folder == "." {
 				folder = relativeTo(f.Root, lib)
 			}
-			kept[folder] = true
+			ofApp[folder] = true
 		}
 		g := byFolder[folder]
 		if g == nil {
@@ -138,7 +138,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 	var of int
 	for _, folder := range order {
 		underDCIM := folder == "DCIM" || strings.HasPrefix(folder, "DCIM/") || strings.Contains(folder, "/DCIM/") || strings.HasSuffix(folder, "/DCIM")
-		if byFolder[folder].Kind != Photos || underDCIM || kept[folder] {
+		if byFolder[folder].Kind != Photos || underDCIM || ofApp[folder] {
 			continue
 		}
 		for _, p := range byFolder[folder].Paths {

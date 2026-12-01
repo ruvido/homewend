@@ -322,15 +322,19 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 		return img, nil, err
 	}
 	// A Photoshop file is the picture Photoshop flattened its layers into,
-	// which ffmpeg reads, its long edge size; one it cannot read has no
-	// decoder here.
+	// which ffmpeg reads, its long edge size. One it cannot read (a fifth
+	// channel, measured 01/12) is the small JPEG Photoshop keeps in it, as
+	// its file browser shows it; with none, there is no decoder here.
 	if ext == ".psd" {
 		n := strconv.Itoa(size)
 		img, err := frame(ctx, src, "scale="+n+":"+n+":force_original_aspect_ratio=decrease")
-		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %w", ErrNoDecoder, err)
+		if err == nil {
+			return img, nil, nil
 		}
-		return img, nil, nil
+		if small, ok := psdThumbnail(src); ok {
+			return small, nil, nil
+		}
+		return nil, nil, fmt.Errorf("%w: %w", ErrNoDecoder, err)
 	}
 	f, err := os.Open(src)
 	if err != nil {
@@ -702,4 +706,40 @@ func UprightShares(r [4]float64, orientation int) [4]float64 {
 	ax, ay := at(r[0], r[1])
 	bx, by := at(r[2], r[3])
 	return [4]float64{min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)}
+}
+
+// psdThumbnail is the JPEG thumbnail a Photoshop file keeps among its image
+// resources (ID 1036, Photoshop 5 and later: a 28-byte header, then the
+// JPEG), as Adobe's file format specification lays them out: the header,
+// the colour mode data, then the resources, each "8BIM", its ID, a Pascal
+// name padded to even, its size and its data, padded to even.
+func psdThumbnail(src string) (image.Image, bool) {
+	data, err := os.ReadFile(src)
+	if err != nil || len(data) < 34 || string(data[:4]) != "8BPS" {
+		return nil, false
+	}
+	be := binary.BigEndian
+	at := 26 + 4 + int(be.Uint32(data[26:30])) // past the colour mode data
+	if at+4 > len(data) {
+		return nil, false
+	}
+	end := min(at+4+int(be.Uint32(data[at:at+4])), len(data))
+	for at += 4; at+12 <= end && string(data[at:at+4]) == "8BIM"; {
+		id := be.Uint16(data[at+4 : at+6])
+		at += 6 + (int(data[at+6])+2)&^1
+		if at+4 > end {
+			break
+		}
+		n := int(be.Uint32(data[at : at+4]))
+		at += 4
+		if at+n > end {
+			break
+		}
+		if id == 1036 && n > 28 {
+			img, err := jpeg.Decode(bytes.NewReader(data[at+28 : at+n]))
+			return img, err == nil
+		}
+		at += n + n&1
+	}
+	return nil, false
 }

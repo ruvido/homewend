@@ -116,7 +116,7 @@ func (f *Folder) readAperture(dir string) error {
 			if slices.Contains(apertureCaches, strings.ToLower(filepath.Ext(path))) {
 				f.Others = append(f.Others, path)
 			} else {
-				f.Kept = append(f.Kept, KeptFile{Path: path, As: into + "/" + rel})
+				f.Kept = append(f.Kept, KeptFile{Path: path, As: into + "/" + rel, Size: sizeOf(path)})
 			}
 			return nil
 		}
@@ -125,7 +125,7 @@ func (f *Folder) readAperture(dir string) error {
 			if item.Capture.Source == NoDate && v.Date.After(cocoaZero) {
 				item.Capture = apertureDate(v, zones)
 			}
-			for _, name := range slices.Concat(albums.of[v.UUID], albums.of[v.Project]) {
+			for _, name := range slices.Concat(albums[v.UUID], albums[v.Project]) {
 				if !slices.Contains(item.Albums, name) {
 					item.Albums = append(item.Albums, name)
 				}
@@ -198,16 +198,12 @@ func versionRank(path string) string {
 	return filepath.Base(path)
 }
 
-// apertureNames are the albums of a library, by the versions and the
-// projects they hold.
-type apertureNames struct{ of map[string][]string }
-
 // apertureAlbums reads the albums of the library whose ApertureData.xml is
-// at path: each by its name, under the project or folder it is in
+// at path, by the versions and the projects they hold: each by its name, under the project or folder it is in
 // ("Trip · Day one"). A library whose file is missing or damaged has its
 // photos come in with no album: they are not lost for it.
-func apertureAlbums(path string) apertureNames {
-	names := apertureNames{of: map[string][]string{}}
+func apertureAlbums(path string) map[string][]string {
+	names := map[string][]string{}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return names
@@ -230,8 +226,8 @@ func apertureAlbums(path string) apertureNames {
 		return nameOf(parent, depth+1) + " · " + name
 	}
 	add := func(key, name string) {
-		if key != "" && name != "" && !slices.Contains(names.of[key], name) {
-			names.of[key] = append(names.of[key], name)
+		if key != "" && name != "" && !slices.Contains(names[key], name) {
+			names[key] = append(names[key], name)
 		}
 	}
 	for _, a := range d.Albums {

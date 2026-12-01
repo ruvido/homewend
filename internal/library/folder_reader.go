@@ -71,10 +71,32 @@ type Folder struct {
 	Kept []KeptFile
 }
 
-// KeptFile is a file an app kept beside its photos, and where it goes, as
-// a path with / below the library's metadata folder.
+// KeptFile is a file an app kept beside its photos, its size, and where it
+// goes, as a path with / below the library's metadata folder.
 type KeptFile struct {
 	Path, As string
+	Size     int64
+}
+
+// keptFor are the files the folder's app libraries kept, of those libraries
+// at least one photo of which comes in (in), and their bytes: a library
+// left out whole leaves its files too.
+func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
+	comes := map[string]bool{}
+	for path := range in {
+		if lib := f.appOf(path); lib != "" {
+			comes[lib] = true
+		}
+	}
+	var kept []KeptFile
+	var bytes int64
+	for _, k := range f.Kept {
+		if comes[f.appOf(k.Path)] {
+			kept = append(kept, k)
+			bytes += k.Size
+		}
+	}
+	return kept, bytes
 }
 
 // ReadFolder lists what is under dir. A file or folder that cannot be read
@@ -114,7 +136,7 @@ func ReadFolder(dir string) (Folder, error) {
 			f.Others = append(f.Others, path)
 			return nil
 		}
-		f.Items = append(f.Items, Item{Path: path})
+		f.Items = append(f.Items, Item{Path: path, Capture: Capture{Source: NoDate}})
 		return nil
 	})
 	return f, err

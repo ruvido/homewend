@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -240,17 +241,30 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 
 // fileInAlbums puts the photo k, at home, in each of albums: a second name
 // for a photo already stored, so it costs a directory entry and no bytes.
-// An album it is in already is left as it is.
+// An album the catalog has it in, its file there the same size, is left as
+// it is: on a disk with no hard links, telling the two apart would read
+// both again at every import.
 func (result *Organized) fileInAlbums(home string, k Key, albums []string, root string, catalog *Catalog, opt Options) error {
+	if len(albums) == 0 {
+		return nil
+	}
+	in, _, err := catalog.About(k)
+	if err != nil {
+		return err
+	}
+	size := sizeOf(home)
 	for _, album := range albums {
-		linked, err := linkInto(home, filepath.Join(profileRoot(root, opt), "albums", album, filepath.Base(home)))
-		if err != nil {
-			return err
-		}
-		if linked {
-			result.Linked++
-		} else {
-			result.Copied++
+		path := filepath.Join(profileRoot(root, opt), "albums", album, filepath.Base(home))
+		if !slices.Contains(in, album) || sizeOf(path) != size {
+			linked, err := linkInto(home, path)
+			if err != nil {
+				return err
+			}
+			if linked {
+				result.Linked++
+			} else {
+				result.Copied++
+			}
 		}
 		if err := catalog.addAlbum(album, k, opt.Account); err != nil {
 			return err

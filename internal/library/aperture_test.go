@@ -212,7 +212,6 @@ func TestTheFileDateBeatsOnlyAGuess(t *testing.T) {
 		{app, FromName, true, FromApp},  // a guess does not replace a guess
 		{app, FromEXIF, false, FromApp}, // nothing read
 		{Capture{Source: NoDate}, FromName, true, FromName},
-		{Capture{}, FromEXIF, true, FromEXIF},
 		{Capture{Source: FromGiven}, FromEXIF, true, FromGiven},
 	} {
 		if got := filedBy(c.known, camera, c.source, c.ok); got.Source != c.want {

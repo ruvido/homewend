@@ -529,7 +529,7 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		return Received{}, err
 	}
 	defer rw.Close()
-	folder := library.Folder{Root: dir, Items: []library.Item{{Path: file, Hash: known}}}
+	folder := library.Folder{Root: dir, Items: []library.Item{{Path: file, Hash: known, Capture: library.Capture{Source: library.NoDate}}}}
 	opt := library.Options{Profile: phone.Profile, SeparateMessaging: true, Account: library.LocalSource + phone.Name}
 	// Picked: a phone's every photo comes in, a screenshot too, which a
 	// card's look would set apart.

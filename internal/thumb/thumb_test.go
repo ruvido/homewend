@@ -373,3 +373,37 @@ func TestAPhotoshopFileIsDrawn(t *testing.T) {
 		t.Errorf("a file ffmpeg cannot read: %v, want no decoder", err)
 	}
 }
+
+func TestAPhotoshopFileFfmpegCannotReadShowsItsOwnThumbnail(t *testing.T) {
+	var small bytes.Buffer
+	if err := jpeg.Encode(&small, image.NewRGBA(image.Rect(0, 0, 160, 120)), nil); err != nil {
+		t.Fatal(err)
+	}
+	be := binary.BigEndian
+	var res bytes.Buffer
+	res.WriteString("8BIM")
+	binary.Write(&res, be, uint16(1036))
+	res.Write([]byte{0, 0}) // an empty name, padded to even
+	binary.Write(&res, be, uint32(28+small.Len()))
+	res.Write(make([]byte, 28))
+	res.Write(small.Bytes())
+	if res.Len()%2 == 1 {
+		res.WriteByte(0)
+	}
+	// A header, its resources, and no picture after them.
+	file := psd(600, 300, 0, 0, 0)[:26]
+	file = be.AppendUint32(file, 0)
+	file = be.AppendUint32(file, uint32(res.Len()))
+	file = append(file, res.Bytes()...)
+	src := filepath.Join(t.TempDir(), "a.psd")
+	if err := os.WriteFile(src, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	img, _, err := decode(t.Context(), src, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 160 || b.Dy() != 120 {
+		t.Errorf("%v, want the 160×120 thumbnail", b)
+	}
+}

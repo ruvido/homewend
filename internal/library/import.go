@@ -113,11 +113,8 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		all += sizes[i]
 	}
 	// What an app kept beside its photos goes through once, copied.
-	var kept int64
-	for _, k := range f.Kept {
-		kept += sizeOf(k.Path)
-	}
-	all += kept
+	kept, keptBytes := f.keptFor(in)
+	all += keptBytes
 	moved := func(n int64) { emit.Emit(progress.Event{Stage: progress.Moved, Done: n, Total: all}) }
 	for i, item := range items {
 		if i > 0 {
@@ -192,9 +189,6 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// it: a date the camera did not write, its albums.
 		arrival := Item{Capture: item.Capture, Albums: item.Albums, Again: held.Deleted, Arrival: true}
 		arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
-		if arrival.Capture.Source == "" {
-			arrival.Capture.Source = NoDate
-		}
 		if dated {
 			arrival.Capture.When, arrival.Capture.Source = when, FromGiven
 		}
@@ -254,7 +248,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		handled += sizes[len(items)-1]
 	}
 	// What the app kept beside the photos, once they are in.
-	if err := done.keep(ctx, f.Kept, root, how.Fits, func(n int64) { handled += n; moved(handled) }); err != nil {
+	if err := done.keep(ctx, kept, root, how.Fits, func(n int64) { handled += n; moved(handled) }); err != nil {
 		return done, err
 	}
 	moved(all)
@@ -273,7 +267,7 @@ func (done *Imported) keep(ctx context.Context, files []KeptFile, root string, f
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		size := sizeOf(k.Path)
+		size := k.Size
 		dst, err := safeJoin(into, k.As)
 		if err != nil {
 			return err
@@ -300,7 +294,7 @@ func (done *Imported) keep(ctx context.Context, files []KeptFile, root string, f
 // known, unless the file's own date, when it has one, is surer: any over
 // none, the camera's over a guess. The look and the copy agree through it.
 func filedBy(known Capture, when time.Time, source DateSource, ok bool) Capture {
-	if ok && (known.Source == NoDate || known.Source == "" || known.Source.Guessed() != "" && source.Guessed() == "") {
+	if ok && (known.Source == NoDate || known.Source.Guessed() != "" && source.Guessed() == "") {
 		known.When, known.Source = when, source
 	}
 	return known
