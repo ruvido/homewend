@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -266,21 +267,12 @@ var waiting = "_pragma=busy_timeout(30000)"
 // it asks again.
 const upgradeWait = 10 * time.Minute
 
-// cantOpenWait is how long an opening asks again for a catalog it cannot
-// open: another opening taking it out of WAL mode deletes its -wal and -shm
-// meanwhile, which on macOS's flock locks reads as a file not to be opened.
-const cantOpenWait = 2 * time.Second
-
 // patient is do, asked again while another has the catalog.
 func patient(do func() error) error {
-	start := time.Now()
+	until := time.Now().Add(upgradeWait)
 	for {
 		err := do()
-		switch code := sqliteCode(err); {
-		case code == sqlite3.SQLITE_BUSY && time.Since(start) < upgradeWait:
-		case code == sqlite3.SQLITE_CANTOPEN && time.Since(start) < cantOpenWait:
-			time.Sleep(20 * time.Millisecond)
-		default:
+		if sqliteCode(err) != sqlite3.SQLITE_BUSY || time.Now().After(until) {
 			return err
 		}
 	}
@@ -309,25 +301,30 @@ func sqliteCode(err error) int {
 // SQLite is asked which mode it is in, never the file: on Linux closing a
 // file drops every lock the process holds on it, an import's among them.
 func openCatalog(path, options string) (*sql.DB, error) {
-	db, err := openPool(path, options)
-	if err != nil {
-		return nil, err
-	}
-	// On macOS a catalog in WAL mode cannot even be asked.
-	var mode string
-	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err == nil && mode != "wal" {
-		return db, nil
-	}
 	opened.Lock()
 	defer opened.Unlock()
-	// Its closing would cut another connection of this process off (opened):
-	// it is left by an opening that finds none.
-	if opened.users[path] > 1 {
-		return db, nil
+	// On macOS a catalog in WAL mode cannot even be asked. It is left by the
+	// first opening here, before its pool: openings at once would each find
+	// another's, and none would leave it. Not left, using the catalog says
+	// whether it can be used.
+	if opened.users[path] == 0 && walHeader(path) {
+		_ = leaveWAL(path)
 	}
-	release(path)
-	_ = leaveWAL(path) // not left, using the catalog says whether it can be used
 	return pool(path, options)
+}
+
+// walHeader is whether the catalog at path is in WAL mode, by its header: its
+// read and write versions are 2 (sqlite.org/fileformat2.html, "The Database
+// Header", offsets 18 and 19). Asking SQLite would open a connection.
+func walHeader(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	header := make([]byte, 20)
+	_, err = io.ReadFull(f, header)
+	return err == nil && header[18] == 2 && header[19] == 2
 }
 
 // opened is every catalog this process has open, by path: a pool of

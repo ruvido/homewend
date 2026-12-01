@@ -428,15 +428,14 @@ func TestChangesFollowEveryWriter(t *testing.T) {
 	step("still gone", false)
 }
 
-// walMode says whether the catalog at path is in WAL mode: byte 19 of its
-// header is 2 (sqlite.org/fileformat2.html). Only with none of it open here.
+// walMode says whether the catalog at path is in WAL mode. Only with none
+// of it open here.
 func walMode(t *testing.T, path string) bool {
 	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
+	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	return b[19] == 2
+	return walHeader(path)
 }
 
 // inWAL leaves at a new path a catalog as an older version did when its
