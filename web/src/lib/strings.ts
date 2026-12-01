@@ -26,7 +26,16 @@ const mod = mac ? '⌘' : 'Ctrl+';
 export const text = {
 	brand: 'Homewend',
 	menu: 'Show or hide the sidebar',
-	importFolder: 'Import a folder',
+	importFolder: 'Import',
+	importTitle: 'Import photos',
+	importWhere: 'Where are they?',
+	sourceCard: 'Memory card',
+	sourceFolder: 'Local folder',
+	sourceFolderDetail: 'From a folder or a memory card',
+	sourceGoogle: 'Google Photos',
+	sourceGoogleDetail: 'From your Google account',
+	sourceAperture: 'Aperture library',
+	sourceApertureDetail: 'From an .aplibrary',
 
 	signInTitle: 'Google Photos,\non your own disk.',
 	signInLead:
@@ -265,7 +274,6 @@ export const text = {
 	moreActions: 'More',
 	until: (d: string) => `Until ${d}`,
 	download: 'Download',
-	newTakeout: 'New takeout',
 	readingImport: 'Looking at the import',
 	readingTakeouts: 'Reading your takeouts from Google…',
 	takeoutsFailed: 'Google did not answer.',

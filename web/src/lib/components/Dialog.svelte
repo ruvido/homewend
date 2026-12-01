@@ -40,7 +40,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-16);
-		background: var(--surface);
+		/* Above the window, lighter than it, its edge drawn: it stands out in the dark too. */
+		background: var(--raised);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-16);
 		box-shadow: var(--shadow-dialog);

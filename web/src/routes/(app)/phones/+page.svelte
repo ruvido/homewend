@@ -97,7 +97,7 @@
 		going: { tone: 'accent', status: () => text.phoneBackingUp },
 		// Its last backup ended before every photo came: not backed up.
 		paused: { tone: 'warn', status: (p) => text.phonePaused(leftOf(p)) },
-		stopped: { tone: 'warn', status: (p) => text.phoneStopped(leftOf(p)) },
+		stopped: { tone: 'err', status: (p) => text.phoneStopped(leftOf(p)) },
 		up: { tone: 'ok', status: () => text.phoneBackedUp },
 		paired: { tone: 'faint', status: () => text.phonePaired }
 	};
@@ -173,7 +173,14 @@
 								<td>{p.profile}</td>
 								<td>{p.backup ? ago(new Date(p.backup), new Date(now)) : '—'}</td>
 								<td>{b ? text.ofTotal(b.done, b.of) : p.photos.toLocaleString('en')}</td>
-								<td><span class="status {s.tone}"><i></i><b>{s.status(p)}</b></span></td>
+								<td>
+									{#if b && !b.state}
+										<!-- P1s: backing up is the bar alone, gliding as photos arrive. -->
+										<span class="bar" role="progressbar" aria-label={s.status(p)} aria-valuemin={0} aria-valuenow={b.done} aria-valuemax={b.of}><b style:width="{(b.done / b.of) * 100}%"></b></span>
+									{:else}
+										<span class="status {s.tone}"><i></i><b>{s.status(p)}</b></span>
+									{/if}
+								</td>
 								<td class="act">
 									<span class="slot"
 										><button class="more" aria-haspopup="menu" aria-label={text.moreActions} onclick={(e) => more(e, p)}
@@ -233,6 +240,21 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-8);
+	}
+	.bar {
+		display: block;
+		width: var(--size-slot-w);
+		height: var(--space-8);
+		border-radius: var(--radius-full);
+		background: var(--field);
+		overflow: hidden;
+	}
+	.bar b {
+		display: block;
+		height: 100%;
+		border-radius: var(--radius-full);
+		background: var(--accent);
+		transition: width var(--motion-ambient) var(--ease-out);
 	}
 	.err {
 		color: var(--err);

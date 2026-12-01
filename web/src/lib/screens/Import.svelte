@@ -7,6 +7,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import AskWhose from '#lib/components/AskWhose.svelte';
 	import { swap } from '#lib/motion.js';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -64,6 +65,16 @@
 		if (dir === FOLDER) chooseFolder();
 		else if (dir) bringIn(dir);
 	}
+
+	// I0: the source chosen in the Import dialog, a card or a folder, goes on to
+	// whose photos they are; the address is then left plain.
+	$effect(() => {
+		const q = page.url.searchParams;
+		if (!ready || im?.running || (!q.has('card') && !q.has('folder'))) return;
+		choosing = true;
+		pending = q.get('card') ?? FOLDER;
+		goto('/import', { replaceState: true });
+	});
 
 	// How the folder is named on every screen, as the engine names it.
 	const name = $derived(im?.top ?? '');

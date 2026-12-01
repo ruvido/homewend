@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
-	import { goto } from '$app/navigation';
 	import Brand from './Brand.svelte';
+	import ImportSources from './ImportSources.svelte';
 	import { finder } from '#lib/finder.svelte.js';
 	import { pane, swap } from '#lib/motion.js';
 	import { mac, text } from '#lib/strings.js';
@@ -13,6 +13,7 @@
 		open = false,
 		onmenu
 	}: { menu?: boolean; /** the sidebar is open */ open?: boolean; onmenu?: () => void } = $props();
+	let sources = $state(false);
 
 </script>
 
@@ -48,13 +49,11 @@
 			{/if}
 		</div>
 	{/if}
-	{#if menu}
-		<!-- The app's two ways in, always in the same place: from Google, and
-		     from a folder. -->
-		<button class="import" aria-label={text.newTakeout} onclick={() => goto('/choose')}><Icon name="plus-lg" size={14} /><span>{text.newTakeout}</span></button>
-	{/if}
-	<button class="import" aria-label={text.importFolder} onclick={() => goto('/import')}><Icon name="box-arrow-in-down" size={14} /><span>{text.importFolder}</span></button>
+	<!-- I0: one way in, the sources in a dialog. -->
+	<button class="import" aria-label={text.importFolder} aria-haspopup="dialog" onclick={() => (sources = true)}><Icon name="plus-lg" size={14} /><span>{text.importFolder}</span></button>
 </header>
+
+{#if sources}<ImportSources onclose={() => (sources = false)} />{/if}
 
 <style>
 	header {
