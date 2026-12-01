@@ -507,7 +507,16 @@ func (c *Catalog) Close() (err error) {
 // each write to the disk is waited for, and none is there without the others.
 func (c *Catalog) Put(photo Photo, sources ...string) error {
 	unpaired := `live IS NULL`
-	if !c.lives {
+	// Prepared before the transaction: prepared in it, it takes another
+	// connection, which a lock as exclusive as macOS's flock keeps waiting
+	// for this one until it gives up.
+	var partners *sql.Stmt
+	if c.lives {
+		var err error
+		if partners, err = c.partners(); err != nil {
+			return err
+		}
+	} else {
 		unpaired = `0`
 	}
 	// What it is as half of a Live Photo, the state the catalog has for it.
@@ -532,10 +541,6 @@ func (c *Catalog) Put(photo Photo, sources ...string) error {
 			return err
 		}
 		if alone {
-			partners, err := c.partners()
-			if err != nil {
-				return err
-			}
 			p.id = id
 			if err := pairIn(tx, partners, p); err != nil {
 				return err
