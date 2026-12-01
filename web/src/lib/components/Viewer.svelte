@@ -13,7 +13,7 @@
 	import { convertNegatives, getAbout, getFile, isNegative, originalOf, pathOf, pictureOf, turn as turnPhoto, type GridPhoto, type MarkAct, type PhotoAbout, type PhotoFile, type Shown } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
 	import { badgeOf } from '#lib/filter.js';
-	import { bytes, takenAt, takenDay } from '#lib/format.js';
+	import { bytes, takenAt } from '#lib/format.js';
 	import { app } from '#lib/app.svelte.js';
 	import Avatar from './Avatar.svelte';
 
@@ -245,13 +245,9 @@
 		drag = null;
 	}
 	const video = $derived(['mp4', 'webm', 'm4v'].includes(ext));
-	// What is known of the date: an estimated one says only what was read.
-	function when(iso: string, guessed?: GridPhoto['guessed']) {
-		const d = new Date(iso);
-		if (guessed === 'year') return String(d.getUTCFullYear());
-		return guessed === 'day' ? takenDay(d) : takenAt(d);
-	}
-	const date = $derived(p?.taken ? when(p.taken, p.guessed) : text.noDate);
+	// Whole, an estimated one too, as the phone shows it: "· estimated" says
+	// it is not the camera's.
+	const date = $derived(p?.taken ? takenAt(new Date(p.taken)) : text.noDate);
 	const badge = $derived(badgeOf(p?.origin));
 	// "Taken 14 July 2019, 18:32", as the design writes it, or
 	// "26 August 2026, 15:21 · estimated"; then whether it is edited.
