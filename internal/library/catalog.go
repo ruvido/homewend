@@ -137,16 +137,22 @@ type Catalog struct {
 
 func newCatalog(db *sql.DB, path string) *Catalog {
 	c := &Catalog{db: db, path: path}
+	// Prepared once it works: a catalog busy at the first ask is asked again.
 	prepare := func(query string) func() (*sql.Stmt, error) {
-		return sync.OnceValues(func() (*sql.Stmt, error) {
-			st, err := db.Prepare(query)
-			if err == nil {
-				c.preparedMu.Lock()
-				c.prepared = append(c.prepared, st)
-				c.preparedMu.Unlock()
+		var st *sql.Stmt
+		return func() (*sql.Stmt, error) {
+			c.preparedMu.Lock()
+			defer c.preparedMu.Unlock()
+			if st != nil {
+				return st, nil
 			}
-			return st, err
-		})
+			made, err := db.Prepare(query)
+			if err == nil {
+				st = made
+				c.prepared = append(c.prepared, st)
+			}
+			return made, err
+		}
 	}
 	c.held = prepare(`SELECT profile, path, ` + inTheTrash + `, archived, ` + deletedForGood + ` FROM library_photos WHERE hash = ?`)
 	c.partners = prepare(partnersOf)
