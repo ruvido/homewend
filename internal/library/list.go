@@ -63,6 +63,9 @@ type listed struct {
 	// Live: the video of the Live Photo it is the still of, which is in no
 	// month of its own.
 	Live string `json:"live,omitempty"`
+	// Guessed is how much of its date is a guess (DateSource.Guessed); none
+	// when it is not one.
+	Guessed string `json:"guessed,omitempty"`
 	// As the catalog has them.
 	id, taken    int64
 	dated        bool
@@ -174,6 +177,9 @@ func (m *monthSum) add(p listed) {
 	}
 	if p.Live != "" {
 		b = append(append(b, 2), p.Live...)
+	}
+	if p.Guessed != "" {
+		b = append(append(b, 3), p.Guessed...)
 	}
 	for _, n := range []int64{p.taken, int64(p.turnArchived), p.Bytes, int64(len(p.albums)), int64(len(p.Type))} {
 		b = binary.BigEndian.AppendUint64(b, uint64(n))
@@ -318,7 +324,7 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 		for i, a := range args {
 			named = append(named, driver.NamedValue{Ordinal: i + 2, Value: a})
 		}
-		rows, err := d.(driver.QueryerContext).QueryContext(ctx, `SELECT id, hash, taken, name, bytes, turn * 2 + archived, `+c.liveOf()+`
+		rows, err := d.(driver.QueryerContext).QueryContext(ctx, `SELECT id, hash, taken, name, bytes, turn * 2 + archived, `+c.liveOf()+`, source
 			FROM library_photos WHERE profile = ? AND NOT `+away+` AND `+c.still("library_photos")+where, named)
 		if err != nil {
 			return fmt.Errorf("reading the catalog: %w", err)
@@ -342,6 +348,8 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 			p.negative = negatives[p.id]
 			p.Positive = PositiveName(p.negative)
 			p.Live, _ = row[6].(string)
+			source, _ := row[7].(string)
+			p.Guessed = DateSource(source).Guessed()
 			each(p)
 			for _, copy := range copies[p.Hash] {
 				p.Copy = copy

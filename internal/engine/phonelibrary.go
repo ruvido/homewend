@@ -350,6 +350,9 @@ type PhoneInfo struct {
 	H      int    `json:"h"`
 	MS     int64  `json:"ms,omitempty"`
 	Camera string `json:"camera,omitempty"`
+	// Dated is where its date comes from (library.DateSource); none when
+	// nobody knows it.
+	Dated string `json:"dated,omitempty"`
 }
 
 // PhoneInfoOf reads it from the file of a photo of phone's library.
@@ -371,6 +374,9 @@ func PhoneInfoOf(ctx context.Context, phone Phone, hash string) (PhoneInfo, erro
 	path := filepath.Join(root, filepath.FromSlash(p.Path))
 	is := fileAt(path)
 	out := PhoneInfo{W: is.Width, H: is.Height, Camera: is.Camera}
+	if p.Source != library.NoDate {
+		out.Dated = string(p.Source)
+	}
 	if library.IsVideo(path) {
 		out.MS = library.VideoLength(path).Milliseconds()
 	}
