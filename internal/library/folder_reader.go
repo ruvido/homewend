@@ -18,7 +18,7 @@ import (
 var (
 	photoTypes = map[string]string{
 		".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".heic": "image/heic", ".heif": "image/heif", ".png": "image/png", ".gif": "image/gif",
-		".webp": "image/webp", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp", ".avif": "image/avif",
+		".webp": "image/webp", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp", ".avif": "image/avif", ".psd": "image/vnd.adobe.photoshop",
 		".dng": "image/x-adobe-dng", ".cr2": "image/x-canon-cr2", ".cr3": "image/x-canon-cr3", ".nef": "image/x-nikon-nef", ".arw": "image/x-sony-arw", ".raf": "image/x-fuji-raf",
 		".orf": "image/x-olympus-orf", ".rw2": "image/x-panasonic-rw2", ".pef": "image/x-pentax-pef", ".srw": "image/x-samsung-srw",
 	}
@@ -63,6 +63,9 @@ type Folder struct {
 	Items      []Item
 	Others     []string
 	Unreadable int
+	// App is the photo app whose library the folder is, "" for a plain
+	// folder: its items carry what the app knew of them.
+	App string
 }
 
 // ReadFolder lists what is under dir. A file or folder that cannot be read
@@ -70,8 +73,12 @@ type Folder struct {
 // rest of it.
 //
 // A folder's conventions are not Takeout's: there is no sidecar, and no
-// folder name is a year. The date is the camera's, or none.
+// folder name is a year. The date is the camera's, or none. An Aperture
+// library is read as Aperture keeps it (readAperture).
 func ReadFolder(dir string) (Folder, error) {
+	if isAperture(dir) {
+		return readAperture(dir)
+	}
 	f := Folder{Root: dir}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

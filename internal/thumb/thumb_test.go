@@ -325,3 +325,51 @@ func TestATIFFWaitingIsGivenUp(t *testing.T) {
 		t.Errorf("made: %v", err)
 	}
 }
+
+// psd is the smallest Photoshop file: w×h pixels of one colour, RGB, its
+// channels one after the other, uncompressed.
+func psd(w, h int, r, g, b byte) []byte {
+	var out bytes.Buffer
+	be := binary.BigEndian
+	out.WriteString("8BPS")
+	binary.Write(&out, be, uint16(1)) // version
+	out.Write(make([]byte, 6))        // reserved
+	binary.Write(&out, be, uint16(3)) // channels
+	binary.Write(&out, be, uint32(h))
+	binary.Write(&out, be, uint32(w))
+	binary.Write(&out, be, uint16(8))   // bits a channel
+	binary.Write(&out, be, uint16(3))   // RGB
+	binary.Write(&out, be, [3]uint32{}) // no colour table, resources, layers
+	binary.Write(&out, be, uint16(0))   // raw
+	for _, v := range []byte{r, g, b} {
+		out.Write(bytes.Repeat([]byte{v}, w*h))
+	}
+	return out.Bytes()
+}
+
+func TestAPhotoshopFileIsDrawn(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	src := filepath.Join(t.TempDir(), "a.psd")
+	if err := os.WriteFile(src, psd(600, 300, 0, 160, 0), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	img, _, err := decode(t.Context(), src, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 256 || b.Dy() != 128 {
+		t.Errorf("%v, want 256×128", b)
+	}
+	if r, g, _, _ := img.At(10, 10).RGBA(); r>>8 > 20 || g>>8 < 140 {
+		t.Errorf("colour %v, want green", img.At(10, 10))
+	}
+	bad := filepath.Join(t.TempDir(), "b.psd")
+	if err := os.WriteFile(bad, []byte("8BPS not a picture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := decode(t.Context(), bad, 256); !errors.Is(err, ErrNoDecoder) {
+		t.Errorf("a file ffmpeg cannot read: %v, want no decoder", err)
+	}
+}

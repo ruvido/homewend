@@ -561,6 +561,7 @@ export const text = {
 		folder: 'Year from Google Photos',
 		name: 'From the file name',
 		nameday: 'Day from the file name',
+		app: 'From the app it was kept in',
 		none: ''
 	},
 	noDateSub: (n: string) => `${n} photos and videos · no date in the file or its name`,

@@ -40,7 +40,7 @@ func ReadTakeout(root string) ([]Item, error) {
 		items = append(items, Item{
 			Path:    file,
 			Capture: capture,
-			Album:   albumOf(root, file),
+			Albums:  albumOf(root, file),
 			Sidecar: s.path,
 			Shared:  s.shared,
 		})
@@ -48,24 +48,24 @@ func ReadTakeout(root string) ([]Item, error) {
 	return items, nil
 }
 
-// albumOf returns the album a file sits in, or "" when it is in a year folder.
+// albumOf returns the album a file sits in, or none when it is in a year folder.
 //
 // Takeout's layout is Takeout/Google Photos/<folder>/<file>, where <folder> is
 // either "Photos from 2019" or an album name.
-func albumOf(srcDir, file string) string {
+func albumOf(srcDir, file string) []string {
 	relative, err := filepath.Rel(srcDir, file)
 	if err != nil {
-		return ""
+		return nil
 	}
 	parts := strings.Split(filepath.ToSlash(relative), "/")
 	if len(parts) < 2 {
-		return ""
+		return nil
 	}
 	folder := parts[len(parts)-2]
 	if folder == "" || yearFolder.MatchString(folder) {
-		return ""
+		return nil
 	}
-	return folder
+	return []string{folder}
 }
 
 // mediaFiles lists every non-sidecar file under dir, in a stable order so that

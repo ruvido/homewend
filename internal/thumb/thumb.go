@@ -23,6 +23,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -320,6 +321,15 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 	if library.IsVideo(src) {
 		img, err := frame(ctx, src, size)
 		return img, nil, err
+	}
+	// A Photoshop file is the picture Photoshop flattened its layers into,
+	// which ffmpeg reads whole; one it cannot read has no decoder here.
+	if ext == ".psd" {
+		img, err := frame(ctx, src, math.MaxInt32)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%w: %w", ErrNoDecoder, err)
+		}
+		return fit(img, size), nil, nil
 	}
 	f, err := os.Open(src)
 	if err != nil {

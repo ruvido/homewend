@@ -100,7 +100,7 @@ func (o Options) location() *time.Location {
 type Item struct {
 	Path    string
 	Capture Capture
-	Album   string // "" when the file belongs to no album
+	Albums  []string // none when the file belongs to no album
 	// A metadata file that travels with the photo, "" if none. Takeout's
 	// sidecar holds what the photo itself often does not: the description,
 	// the place, the people. It is kept, never merged into the photo.
@@ -231,24 +231,32 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			}
 		}
 
-		// An album copy is a second name for a photo already stored, so it
-		// costs a directory entry and no bytes.
-		if item.Album != "" {
-			linked, err := linkInto(home, filepath.Join(profileRoot(root, opt), "albums", item.Album, filepath.Base(home)))
-			if err != nil {
-				return result, err
-			}
-			if linked {
-				result.Linked++
-			} else {
-				result.Copied++
-			}
-			if err := catalog.addAlbum(item.Album, key, opt.Account); err != nil {
-				return result, err
-			}
+		if err := result.fileInAlbums(home, key, item.Albums, root, catalog, opt); err != nil {
+			return result, err
 		}
 	}
 	return result, nil
+}
+
+// fileInAlbums puts the photo k, at home, in each of albums: a second name
+// for a photo already stored, so it costs a directory entry and no bytes.
+// An album it is in already is left as it is.
+func (result *Organized) fileInAlbums(home string, k Key, albums []string, root string, catalog *Catalog, opt Options) error {
+	for _, album := range albums {
+		linked, err := linkInto(home, filepath.Join(profileRoot(root, opt), "albums", album, filepath.Base(home)))
+		if err != nil {
+			return err
+		}
+		if linked {
+			result.Linked++
+		} else {
+			result.Copied++
+		}
+		if err := catalog.addAlbum(album, k, opt.Account); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // destination is where the date of the photo k, at src, says it belongs, with
@@ -290,7 +298,7 @@ func folderOf(root string, capture Capture, opt Options) string {
 	local := capture.Local(opt.location())
 
 	switch capture.Source {
-	case FromSidecar, FromEXIF, FromVideo, FromGiven, FromName, FromNameDay:
+	case FromSidecar, FromEXIF, FromVideo, FromGiven, FromName, FromNameDay, FromApp:
 		return filepath.Join(base, local.Format("2006"), local.Format("01"))
 	case FromFolder:
 		// The year is Google's and the month is not known. Saying so in the

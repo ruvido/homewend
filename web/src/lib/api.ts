@@ -145,7 +145,7 @@ export interface GridPhoto extends PhotoKey, Shown {
 	copies?: GridPhoto[];
 	name: string;
 	taken?: string;
-	/** How much of taken is a guess: Google's folder gave the year, the file's name the day or the time. */
+	/** How much of taken is a guess: Google's folder gave the year, the file's name the day or the time, another app the time. */
 	guessed?: 'year' | 'day' | 'time';
 	video?: boolean;
 	/** The video of the Live Photo it is the still of, by its hash: one tile. */
@@ -349,7 +349,7 @@ export interface PhotoAbout {
 	accounts: string[];
 	local: string[];
 	/** Where its date comes from. */
-	dated: 'sidecar' | 'exif' | 'video' | 'given' | 'folder' | 'name' | 'nameday' | 'none';
+	dated: 'sidecar' | 'exif' | 'video' | 'given' | 'folder' | 'name' | 'nameday' | 'app' | 'none';
 	bytes: number;
 	/** In the library. */
 	path: string;

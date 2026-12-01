@@ -166,7 +166,7 @@ func (h Hashes) facts(path string) (fileFacts, error) {
 	}
 	facts := fileFacts{hash: hash}
 	if when, source, ok := fileDate(path, filepath.Base(path)); ok {
-		facts.taken, facts.dated = when, source != FromName && source != FromNameDay
+		facts.taken, facts.dated = when, source.Guessed() == ""
 	}
 	if h != nil {
 		h[path] = readHash{size: info.Size(), mod: info.ModTime(), fileFacts: facts}
@@ -305,11 +305,18 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			}
 			continue
 		}
-		hash, camera, hasDate := facts.hash, facts.taken, !facts.taken.IsZero()
+		// The date it would be filed by: the camera's, else what the source
+		// knows, else the name's.
+		read := FromEXIF
+		if !facts.dated {
+			read = FromName
+		}
+		filed := filedBy(item.Capture, facts.taken, read, !facts.taken.IsZero())
+		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), filed.Source != NoDate && filed.Source != ""
 		group := byPath[item.Path]
 		file := ImportFile{Path: relativeTo(dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder}
 		if hasDate {
-			file.Taken = camera
+			file.Taken = taken
 		}
 		// The size of an image only where the person picks among them.
 		if group.Kind == Project || group.Kind == Unsure {
@@ -322,11 +329,11 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			group.Photos++
 		}
 		if hasDate {
-			if group.First.IsZero() || camera.Before(group.First) {
-				group.First = camera
+			if group.First.IsZero() || taken.Before(group.First) {
+				group.First = taken
 			}
-			if camera.After(group.Last) {
-				group.Last = camera
+			if taken.After(group.Last) {
+				group.Last = taken
 			}
 		}
 		var held Held
@@ -358,9 +365,9 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			plan.Bytes += info.Size()
 		}
 		year, month := "", 0
-		// Filed by the date given, else the camera's.
+		// Filed by the date given, else by its own.
 		if !dated {
-			when = camera
+			when = taken
 		}
 		if dated || hasDate {
 			year, month = strconv.Itoa(when.Year()), int(when.Month())

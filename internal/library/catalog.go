@@ -56,7 +56,7 @@ func (c Capture) Kind() DateKind {
 		return DateTaken
 	case FromEXIF, FromGiven:
 		return DateTaken
-	case FromFolder, FromName, FromNameDay:
+	case FromFolder, FromName, FromNameDay, FromApp:
 		return DateGuessed
 	default:
 		return DateUnknown

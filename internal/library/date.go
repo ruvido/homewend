@@ -36,18 +36,20 @@ const (
 	FromFolder  DateSource = "folder"  // the year Takeout filed it under
 	FromName    DateSource = "name"    // the day and time in the file's name: a guess, the file says nothing
 	FromNameDay DateSource = "nameday" // only the day in the file's name, as WhatsApp writes it
+	FromApp     DateSource = "app"     // the date another photo app kept, for a file whose camera wrote none: a guess
 	NoDate      DateSource = "none"    // and we do not invent one
 )
 
 // Guessed is how much of a date this source guesses: "year" (Google's
-// folder), "day" or "time" (a file's name); "" when it is not a guess.
+// folder), "day" or "time" (a file's name, another app's record); "" when
+// it is not a guess.
 func (s DateSource) Guessed() string {
 	switch s {
 	case FromFolder:
 		return "year"
 	case FromNameDay:
 		return "day"
-	case FromName:
+	case FromName, FromApp:
 		return "time"
 	}
 	return ""
@@ -64,13 +66,13 @@ type Capture struct {
 }
 
 // Local is the capture's time on the clock it is filed by, in loc. Google's
-// sidecar is an instant, moved into loc. A camera's clock — a photo's EXIF,
+// sidecar is an instant, moved into loc, as another app's date with no zone. A camera's clock — a photo's EXIF,
 // a video's header as read — is already the clock of where it was taken,
 // with no zone to move from: it is kept, or a photo of 23:30 on New Year's
 // Eve in Rome, read as UTC and moved, lands in the next year. A folder's
 // year has no clock at all.
 func (c Capture) Local(loc *time.Location) time.Time {
-	if c.Source == FromSidecar && !c.clock {
+	if (c.Source == FromSidecar || c.Source == FromApp) && !c.clock {
 		return asClock(c.When.In(loc))
 	}
 	return c.When

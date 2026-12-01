@@ -174,11 +174,21 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 					return done, err
 				}
 			}
+			// The albums its source puts it in, the twin's too: a run
+			// stopped and started again still files the photos already in.
+			if err := fileInAlbums(root, catalog, key, item.Albums, opt); err != nil {
+				return done, err
+			}
 			continue
 		}
 		// Brought back, it is filed as new. The arrivals were emptied, so it
-		// is no move left halfway either.
-		arrival := Item{Capture: Capture{Source: NoDate, Origin: OriginOf("", filepath.Base(item.Path))}, Again: held.Deleted, Arrival: true}
+		// is no move left halfway either. What its source knows comes with
+		// it: a date the camera did not write, its albums.
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Again: held.Deleted, Arrival: true}
+		arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
+		if arrival.Capture.Source == "" {
+			arrival.Capture.Source = NoDate
+		}
 		if dated {
 			arrival.Capture.When, arrival.Capture.Source = when, FromGiven
 		}
@@ -235,8 +245,39 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		emit.Emit(e)
 	}
 	moved(all)
+	// What the app kept beside the photos, once they are in.
+	if err := keepApertureFiles(f, root); err != nil {
+		return done, err
+	}
 	done.end(done.Placed)
 	return done, nil
+}
+
+// filedBy is the date a file is filed by: what its source knows of it,
+// known, unless the file's own date, when it has one, is surer: any over
+// none, the camera's over a guess. The look and the copy agree through it.
+func filedBy(known Capture, when time.Time, source DateSource, ok bool) Capture {
+	if ok && (known.Source == NoDate || known.Source == "" || known.Source.Guessed() != "" && source.Guessed() == "") {
+		known.When, known.Source = when, source
+	}
+	return known
+}
+
+// fileInAlbums puts the photo k, filed in the library at root, in albums.
+// One the library lists and does not hold is left: its albums come with it.
+func fileInAlbums(root string, catalog *Catalog, k Key, albums []string, opt Options) error {
+	if len(albums) == 0 {
+		return nil
+	}
+	path, known, err := catalog.PathOf(k)
+	if err != nil || !known {
+		return err
+	}
+	home := filepath.Join(root, filepath.FromSlash(path))
+	if !exists(home) {
+		return nil
+	}
+	return new(Organized).fileInAlbums(home, k, albums, root, catalog, opt)
 }
 
 // kindOf is what a file is beside a photo: "video", "raw", or "".
@@ -322,8 +363,8 @@ func Holds(catalog *Catalog, root string, k Key) (Held, error) {
 }
 
 // bringIn copies or links one file into the arrivals, under name, and places
-// it as item, which holds all but its path. A capture
-// with no date is read from the copy, the camera's own.
+// it as item, which holds all but its path. A capture with no date, or a
+// guessed one, is read from the copy: the camera's own wins over a guess.
 func bringIn(src, name, hash string, i int, root string, catalog *Catalog, opt Options, link bool, fits func(int64) error, item Item, copied func(int64)) (Organized, error) {
 	// A folder of its own for each file: two cameras both name a photo
 	// DSCF0001.JPG. Emptied once the file is placed.
@@ -353,10 +394,9 @@ func bringIn(src, name, hash string, i int, root string, catalog *Catalog, opt O
 		}
 	}
 	item.Path = arrived
-	if item.Capture.Source == NoDate {
-		if when, source, ok := fileDate(arrived, name); ok {
-			item.Capture.When, item.Capture.Source = when, source
-		}
+	if item.Capture.Source == NoDate || item.Capture.Source.Guessed() != "" {
+		when, source, ok := fileDate(arrived, name)
+		item.Capture = filedBy(item.Capture, when, source, ok)
 	}
 	return Organize([]Item{item}, root, catalog, opt, nil)
 }
