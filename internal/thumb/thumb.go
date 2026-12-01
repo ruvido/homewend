@@ -713,18 +713,39 @@ func UprightShares(r [4]float64, orientation int) [4]float64 {
 // JPEG), as Adobe's file format specification lays them out: the header,
 // the colour mode data, then the resources, each "8BIM", its ID, a Pascal
 // name padded to even, its size and its data, padded to even.
+//
+// Only the resources are read, a few MB at most: the files that come here
+// are those ffmpeg refused, often a professional's of a gigabyte or two.
 func psdThumbnail(src string) (image.Image, bool) {
-	data, err := os.ReadFile(src)
-	if err != nil || len(data) < 34 || string(data[:4]) != "8BPS" {
+	f, err := os.Open(src)
+	if err != nil {
 		return nil, false
 	}
+	defer f.Close()
 	be := binary.BigEndian
-	at := 26 + 4 + int(be.Uint32(data[26:30])) // past the colour mode data
-	if at+4 > len(data) {
+	head := make([]byte, 30)
+	if _, err := io.ReadFull(f, head); err != nil || string(head[:4]) != "8BPS" {
 		return nil, false
 	}
-	end := min(at+4+int(be.Uint32(data[at:at+4])), len(data))
-	for at += 4; at+12 <= end && string(data[at:at+4]) == "8BIM"; {
+	// Past the colour mode data, the resources' length, then the resources.
+	if _, err := f.Seek(int64(be.Uint32(head[26:30])), io.SeekCurrent); err != nil {
+		return nil, false
+	}
+	size := make([]byte, 4)
+	if _, err := io.ReadFull(f, size); err != nil {
+		return nil, false
+	}
+	const most = 8 << 20
+	n := be.Uint32(size)
+	if n > most {
+		n = most
+	}
+	data := make([]byte, n)
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, false
+	}
+	at, end := 0, len(data)
+	for at+12 <= end && string(data[at:at+4]) == "8BIM" {
 		id := be.Uint16(data[at+4 : at+6])
 		at += 6 + (int(data[at+6])+2)&^1
 		if at+4 > end {
@@ -736,7 +757,13 @@ func psdThumbnail(src string) (image.Image, bool) {
 			break
 		}
 		if id == 1036 && n > 28 {
-			img, err := jpeg.Decode(bytes.NewReader(data[at+28 : at+n]))
+			// A thumbnail, a few hundred pixels: a damaged one claiming more
+			// is not decoded.
+			jpg := data[at+28 : at+n]
+			if c, err := jpeg.DecodeConfig(bytes.NewReader(jpg)); err != nil || max(c.Width, c.Height) > 1024 {
+				return nil, false
+			}
+			img, err := jpeg.Decode(bytes.NewReader(jpg))
 			return img, err == nil
 		}
 		at += n + n&1
