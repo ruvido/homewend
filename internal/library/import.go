@@ -112,6 +112,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		sizes[i] = sizeOf(item.Path)
 		all += sizes[i]
 	}
+	// What an app kept beside its photos goes through once, copied.
+	var kept int64
+	for _, k := range f.Kept {
+		kept += sizeOf(k.Path)
+	}
+	all += kept
 	moved := func(n int64) { emit.Emit(progress.Event{Stage: progress.Moved, Done: n, Total: all}) }
 	for i, item := range items {
 		if i > 0 {
@@ -176,7 +182,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			}
 			// The albums its source puts it in, the twin's too: a run
 			// stopped and started again still files the photos already in.
-			if err := fileInAlbums(root, catalog, key, item.Albums, opt); err != nil {
+			if err := fileKnownInAlbums(key, item.Albums, root, catalog, opt); err != nil {
 				return done, err
 			}
 			continue
@@ -244,13 +250,50 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		}
 		emit.Emit(e)
 	}
-	moved(all)
+	if len(items) > 0 {
+		handled += sizes[len(items)-1]
+	}
 	// What the app kept beside the photos, once they are in.
-	if err := keepApertureFiles(f, root); err != nil {
+	if err := done.keep(ctx, f.Kept, root, how.Fits, func(n int64) { handled += n; moved(handled) }); err != nil {
 		return done, err
 	}
+	moved(all)
 	done.end(done.Placed)
 	return done, nil
+}
+
+// keep copies the files an app kept beside its photos into the library's
+// metadata folder, as they were: what the library does not read yet is not
+// lost. One there already, the same size, is not copied again; one that
+// cannot be read is counted and passed over, as a photo would be. read hears
+// each file's bytes as it is done with.
+func (done *Imported) keep(ctx context.Context, files []KeptFile, root string, fits func(int64) error, read func(int64)) error {
+	into := filepath.Join(root, WorkDir, "metadata")
+	for _, k := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		size := sizeOf(k.Path)
+		dst, err := safeJoin(into, k.As)
+		if err != nil {
+			return err
+		}
+		if info, err := os.Stat(dst); err != nil || info.Size() != size {
+			if err := fits(size); err != nil {
+				return err
+			}
+			if _, err := copyFile(k.Path, dst, nil); err != nil {
+				os.Remove(dst)
+				done.Unreadable++
+				read(size)
+				continue
+			}
+		}
+		done.Kept++
+		done.KeptBytes += size
+		read(size)
+	}
+	return nil
 }
 
 // filedBy is the date a file is filed by: what its source knows of it,
@@ -263,9 +306,10 @@ func filedBy(known Capture, when time.Time, source DateSource, ok bool) Capture 
 	return known
 }
 
-// fileInAlbums puts the photo k, filed in the library at root, in albums.
-// One the library lists and does not hold is left: its albums come with it.
-func fileInAlbums(root string, catalog *Catalog, k Key, albums []string, opt Options) error {
+// fileKnownInAlbums is fileInAlbums for the photo k, already filed in the
+// library at root. One the library lists and does not hold is left: its
+// albums come with it.
+func fileKnownInAlbums(k Key, albums []string, root string, catalog *Catalog, opt Options) error {
 	if len(albums) == 0 {
 		return nil
 	}
@@ -363,8 +407,7 @@ func Holds(catalog *Catalog, root string, k Key) (Held, error) {
 }
 
 // bringIn copies or links one file into the arrivals, under name, and places
-// it as item, which holds all but its path. A capture with no date, or a
-// guessed one, is read from the copy: the camera's own wins over a guess.
+// it as item, which holds all but its path, dated as filedBy says.
 func bringIn(src, name, hash string, i int, root string, catalog *Catalog, opt Options, link bool, fits func(int64) error, item Item, copied func(int64)) (Organized, error) {
 	// A folder of its own for each file: two cameras both name a photo
 	// DSCF0001.JPG. Emptied once the file is placed.
@@ -394,9 +437,7 @@ func bringIn(src, name, hash string, i int, root string, catalog *Catalog, opt O
 		}
 	}
 	item.Path = arrived
-	if item.Capture.Source == NoDate || item.Capture.Source.Guessed() != "" {
-		when, source, ok := fileDate(arrived, name)
-		item.Capture = filedBy(item.Capture, when, source, ok)
-	}
+	when, source, ok := fileDate(arrived, name)
+	item.Capture = filedBy(item.Capture, when, source, ok)
 	return Organize([]Item{item}, root, catalog, opt, nil)
 }

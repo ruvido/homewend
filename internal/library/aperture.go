@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+	// The zones the photos were taken in, wherever homewend runs: Windows
+	// has no zone database of its own.
+	_ "time/tzdata"
 
 	"howett.net/plist"
 )
@@ -84,15 +87,19 @@ func isAperture(dir string) bool {
 	return found
 }
 
-// readAperture lists an Aperture library's photos as items that carry what
-// Aperture knew of them: the date it kept, for a photo whose camera wrote
-// none, and the albums and project it is in. Its previews and thumbnails,
-// and every file of its own, are the folder's others: kept with the photos
-// (keepApertureFiles), never taken for photos.
-func readAperture(dir string) (Folder, error) {
-	f := Folder{Root: dir, App: Aperture}
+// readAperture adds to f the photos of the Aperture library at dir, as
+// items that carry what Aperture knew of them: the date it kept, for a photo
+// whose camera wrote none, and the albums and project it is in. Every other
+// file of it — its records, its previews and thumbnails, its hidden files —
+// is kept beside the photos (Folder.Kept), never taken for a photo; only the
+// caches it makes again are left. An Aperture 3 library's Masters, or a file
+// Aperture referenced from its own folder, come in as photos, with no record.
+func (f *Folder) readAperture(dir string) error {
+	f.Apps = append(f.Apps, dir)
 	albums := apertureAlbums(filepath.Join(dir, "ApertureData.xml"))
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	into := apertureKept(dir)
+	zones := map[string]*time.Location{}
+	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if path == dir {
 				return err
@@ -101,21 +108,22 @@ func readAperture(dir string) (Folder, error) {
 			return nil
 		}
 		if entry.IsDir() {
-			if path != dir && isSystem(entry.Name()) {
-				return filepath.SkipDir
-			}
 			return nil
 		}
-		// Aperture's own hidden files are its records too: kept, as others.
+		rel := relativeTo(dir, path)
 		photo := filepath.Dir(path)
-		if isSystem(entry.Name()) || !IsMedia(path) || !exists(filepath.Join(photo, "Info.apmaster")) {
-			f.Others = append(f.Others, path)
+		if !IsMedia(path) || apertureOwn(rel) {
+			if slices.Contains(apertureCaches, strings.ToLower(filepath.Ext(path))) {
+				f.Others = append(f.Others, path)
+			} else {
+				f.Kept = append(f.Kept, KeptFile{Path: path, As: into + "/" + rel})
+			}
 			return nil
 		}
 		item := Item{Path: path, Capture: Capture{Source: NoDate}}
 		for _, v := range apertureVersions(photo) {
-			if item.Capture.Source == NoDate && !v.Date.IsZero() {
-				item.Capture = apertureDate(v)
+			if item.Capture.Source == NoDate && v.Date.After(cocoaZero) {
+				item.Capture = apertureDate(v, zones)
 			}
 			for _, name := range slices.Concat(albums.of[v.UUID], albums.of[v.Project]) {
 				if !slices.Contains(item.Albums, name) {
@@ -126,15 +134,37 @@ func readAperture(dir string) (Folder, error) {
 		f.Items = append(f.Items, item)
 		return nil
 	})
-	return f, err
 }
 
+// apertureOwn is whether rel, below an Aperture library, is a file of
+// Aperture's own though a picture: a preview or a thumbnail it drew, or in
+// a hidden folder.
+func apertureOwn(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for _, dir := range parts[:len(parts)-1] {
+		if dir == "Previews" || dir == "Thumbnails" || isSystem(dir) {
+			return true
+		}
+	}
+	return isSystem(parts[len(parts)-1])
+}
+
+// cocoaZero is the first instant of 2001 in UTC, where Apple's dates count
+// from: a date there is one never set.
+var cocoaZero = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // apertureDate is a version's date as a clock: Aperture keeps the instant
-// and the zone of where it was taken. With no zone it known, the instant is
-// moved into the library's zone when filed (Capture.Local).
-func apertureDate(v apertureVersion) Capture {
+// and the zone of where it was taken. With no zone it knows, the instant is
+// moved into the library's zone when filed (Capture.Local). zones keeps the
+// zones read: a library of ten thousand photos has a handful.
+func apertureDate(v apertureVersion, zones map[string]*time.Location) Capture {
 	c := Capture{When: v.Date.UTC(), Source: FromApp}
-	if zone, err := time.LoadLocation(v.Zone); v.Zone != "" && err == nil {
+	zone, ok := zones[v.Zone]
+	if !ok {
+		zone, _ = time.LoadLocation(v.Zone)
+		zones[v.Zone] = zone
+	}
+	if v.Zone != "" && zone != nil {
 		c.When, c.clock = asClock(v.Date.In(zone)), true
 	}
 	return c
@@ -219,17 +249,18 @@ func apertureAlbums(path string) apertureNames {
 	return names
 }
 
-// albumName is an album's name as a folder of the library can hold it.
+// albumName is an album's name as a folder of the library can hold it, on
+// this system.
 func albumName(name string) string {
 	name = strings.TrimSpace(strings.NewReplacer("/", "-", "\\", "-").Replace(name))
-	if name == "." || name == ".." {
+	if name == "" || name == "." || name == ".." {
 		return ""
 	}
-	return name
+	return fileName(name)
 }
 
-// apertureProject is the project folder that path, below an Aperture
-// library, is in: "." when none.
+// apertureProject is the project folder that rel, a path below the folder
+// imported, is in: "." when none.
 func apertureProject(rel string) string {
 	parts := strings.Split(rel, "/")
 	for i := len(parts) - 2; i >= 0; i-- {
@@ -244,30 +275,11 @@ func apertureProject(rel string) string {
 // thumbnails of a whole project: not worth their gigabytes.
 var apertureCaches = []string{".thumbnails", ".minis", ".tinies"}
 
-// keepApertureFiles copies what an Aperture library holds besides its
-// photos — its records of each photo, its albums, the previews of its edits
-// — into the library's metadata folder, as they were: what the library does
-// not read yet is not lost. A file already there, the same size, is not
-// copied again.
-func keepApertureFiles(f Folder, root string) error {
-	if f.App != Aperture {
-		return nil
-	}
-	into := filepath.Join(root, WorkDir, "metadata", "aperture", filepath.Base(f.Root))
-	for _, path := range f.Others {
-		if slices.Contains(apertureCaches, strings.ToLower(filepath.Ext(path))) {
-			continue
-		}
-		dst := filepath.Join(into, filepath.FromSlash(relativeTo(f.Root, path)))
-		if info, err := os.Stat(dst); err == nil && info.Size() == sizeOf(path) {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
-		}
-		if _, err := copyFile(path, dst, nil); err != nil {
-			return err
-		}
-	}
-	return nil
+// apertureKept is where the files of the Aperture library at dir are kept,
+// below the library's metadata folder: by its name and its record of
+// albums, so that two libraries of one name keep apart, and the same one
+// imported again goes where it went.
+func apertureKept(dir string) string {
+	id, _ := hashOf(filepath.Join(dir, "ApertureData.xml"))
+	return "aperture/" + filepath.Base(dir) + "-" + id[:min(len(id), 12)]
 }

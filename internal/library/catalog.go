@@ -56,11 +56,11 @@ func (c Capture) Kind() DateKind {
 		return DateTaken
 	case FromEXIF, FromGiven:
 		return DateTaken
-	case FromFolder, FromName, FromNameDay, FromApp:
-		return DateGuessed
-	default:
-		return DateUnknown
 	}
+	if c.Source.Guessed() != "" {
+		return DateGuessed
+	}
+	return DateUnknown
 }
 
 // Key names one photo of one library: its content, and whose library it is

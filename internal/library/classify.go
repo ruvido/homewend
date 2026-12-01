@@ -108,13 +108,18 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 		return m
 	}
 	byFolder := map[string]*Group{}
+	kept := map[string]bool{} // the groups of an app's library
 	var order []string
 	for _, item := range f.Items {
 		folder, kind, mark := groupOf(f.Root, item.Path, markOf)
 		// An app's library is photos the person kept: each project a group,
 		// all of them in, dated or not.
-		if f.App != "" {
-			folder, kind, mark = apertureProject(relativeTo(f.Root, item.Path)), Photos, f.App
+		if lib := f.appOf(item.Path); lib != "" {
+			folder, kind, mark = apertureProject(relativeTo(f.Root, item.Path)), Photos, Aperture
+			if folder == "." {
+				folder = relativeTo(f.Root, lib)
+			}
+			kept[folder] = true
 		}
 		g := byFolder[folder]
 		if g == nil {
@@ -133,7 +138,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 	var of int
 	for _, folder := range order {
 		underDCIM := folder == "DCIM" || strings.HasPrefix(folder, "DCIM/") || strings.Contains(folder, "/DCIM/") || strings.HasSuffix(folder, "/DCIM")
-		if byFolder[folder].Kind != Photos || underDCIM || f.App != "" {
+		if byFolder[folder].Kind != Photos || underDCIM || kept[folder] {
 			continue
 		}
 		for _, p := range byFolder[folder].Paths {

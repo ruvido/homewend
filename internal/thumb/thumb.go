@@ -23,7 +23,6 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -319,17 +318,19 @@ var tiffSlot = make(chan struct{}, 1)
 func decode(ctx context.Context, src string, size int) (image.Image, *profile, error) {
 	ext := strings.ToLower(filepath.Ext(src))
 	if library.IsVideo(src) {
-		img, err := frame(ctx, src, size)
+		img, err := frame(ctx, src, "scale='min("+strconv.Itoa(size)+",iw)':-2")
 		return img, nil, err
 	}
 	// A Photoshop file is the picture Photoshop flattened its layers into,
-	// which ffmpeg reads whole; one it cannot read has no decoder here.
+	// which ffmpeg reads, its long edge size; one it cannot read has no
+	// decoder here.
 	if ext == ".psd" {
-		img, err := frame(ctx, src, math.MaxInt32)
+		n := strconv.Itoa(size)
+		img, err := frame(ctx, src, "scale="+n+":"+n+":force_original_aspect_ratio=decrease")
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", ErrNoDecoder, err)
 		}
-		return fit(img, size), nil, nil
+		return img, nil, nil
 	}
 	f, err := os.Open(src)
 	if err != nil {
@@ -559,16 +560,16 @@ func unbarred(img image.Image, w, h int) image.Image {
 // brightest of 38 measured.
 const black = 40
 
-// frame is a video's first frame, already at size, from ffmpeg.
-func frame(ctx context.Context, src string, size int) (image.Image, error) {
+// frame is a video's first frame, or a picture's, from ffmpeg, scaled by
+// scale, an ffmpeg scale filter's first part.
+func frame(ctx context.Context, src, scale string) (image.Image, error) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		return nil, fmt.Errorf("%w: video needs ffmpeg", ErrNoDecoder)
+		return nil, fmt.Errorf("%w: it needs ffmpeg", ErrNoDecoder)
 	}
 	// A JPEG is BT.601, full range; HD video is BT.709, which ffmpeg leaves.
-	scale := "scale='min(" + strconv.Itoa(size) + ",iw)':-2:out_color_matrix=bt601:out_range=full"
 	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-i", src,
-		"-frames:v", "1", "-vf", scale, "-f", "image2pipe", "-vcodec", "mjpeg", "-")
+		"-frames:v", "1", "-vf", scale+":out_color_matrix=bt601:out_range=full", "-f", "image2pipe", "-vcodec", "mjpeg", "-")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)

@@ -47,6 +47,10 @@ type Counts struct {
 	DeletedMore  int      `json:"deleted_more,omitempty"`
 	// Files and folders that could not be read, passed over.
 	Unreadable int `json:"unreadable"`
+	// Files an app kept beside its photos, copied with them, and their
+	// bytes: Folder.Kept.
+	Kept      int   `json:"kept,omitempty"`
+	KeptBytes int64 `json:"kept_bytes,omitempty"`
 	// The groups that stay out, by their kind or as chosen: said, so that
 	// no photo stays out unseen. A look's Groups hold them too, among all,
 	// for the window's table; this list is what a look and its copy share,

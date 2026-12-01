@@ -63,9 +63,18 @@ type Folder struct {
 	Items      []Item
 	Others     []string
 	Unreadable int
-	// App is the photo app whose library the folder is, "" for a plain
-	// folder: its items carry what the app knew of them.
-	App string
+	// Apps are the photo apps' libraries in it, the folder itself perhaps,
+	// read as each keeps its photos: their items carry what the app knew.
+	Apps []string
+	// Kept are the files those apps kept beside their photos, copied into
+	// the library's metadata folder with them.
+	Kept []KeptFile
+}
+
+// KeptFile is a file an app kept beside its photos, and where it goes, as
+// a path with / below the library's metadata folder.
+type KeptFile struct {
+	Path, As string
 }
 
 // ReadFolder lists what is under dir. A file or folder that cannot be read
@@ -74,11 +83,9 @@ type Folder struct {
 //
 // A folder's conventions are not Takeout's: there is no sidecar, and no
 // folder name is a year. The date is the camera's, or none. An Aperture
-// library is read as Aperture keeps it (readAperture).
+// library, the folder or one in it, is read as Aperture keeps it
+// (readAperture).
 func ReadFolder(dir string) (Folder, error) {
-	if isAperture(dir) {
-		return readAperture(dir)
-	}
 	f := Folder{Root: dir}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -95,6 +102,12 @@ func ReadFolder(dir string) (Folder, error) {
 			return nil
 		}
 		if entry.IsDir() {
+			if (path == dir || strings.HasSuffix(entry.Name(), ".aplibrary")) && isAperture(path) {
+				if err := f.readAperture(path); err != nil {
+					return err
+				}
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !IsMedia(path) {
@@ -105,4 +118,14 @@ func ReadFolder(dir string) (Folder, error) {
 		return nil
 	})
 	return f, err
+}
+
+// appOf is the app library of the folder that path is in, "" none.
+func (f Folder) appOf(path string) string {
+	for _, lib := range f.Apps {
+		if strings.HasPrefix(path, lib+string(filepath.Separator)) {
+			return lib
+		}
+	}
+	return ""
 }

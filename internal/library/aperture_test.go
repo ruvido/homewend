@@ -67,8 +67,8 @@ func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.App != Aperture || len(f.Items) != 2 {
-		t.Fatalf("app %q, %d items, want Aperture's 2 photos", f.App, len(f.Items))
+	if !slices.Equal(f.Apps, []string{lib}) || len(f.Items) != 2 {
+		t.Fatalf("apps %q, %d items, want Aperture's 2 photos", f.Apps, len(f.Items))
 	}
 	scan := f.Items[slices.IndexFunc(f.Items, func(i Item) bool { return strings.HasSuffix(i.Path, "SCAN0001.jpg") })]
 	// 20:30 UTC is 22:30 in Rome, in April: the clock where it was taken.
@@ -82,8 +82,35 @@ func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 		t.Errorf("albums %q", scan.Albums)
 	}
 	for _, kept := range []string{"Previews/SCAN0001.jpg", "Thumbnails/SCAN0001.jpg", ".db-112", "Version-1.apversion"} {
-		if !slices.ContainsFunc(f.Others, func(p string) bool { return strings.HasSuffix(p, kept) }) {
-			t.Errorf("%s is not among the others", kept)
+		if !slices.ContainsFunc(f.Kept, func(k KeptFile) bool { return strings.HasSuffix(k.Path, kept) }) {
+			t.Errorf("%s is not kept", kept)
+		}
+	}
+	// Aperture's date for a photo it never dated is no date.
+	camera := f.Items[slices.IndexFunc(f.Items, func(i Item) bool { return strings.HasSuffix(i.Path, "IMG_0001.JPG") })]
+	if camera.Capture.Source != NoDate {
+		t.Errorf("a date of 2001-01-01T00:00:00Z is taken for %s", camera.Capture.Source)
+	}
+}
+
+func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
+	lib := apertureLibrary(t)
+	pictures := filepath.Dir(lib)
+	write(t, pictures, "loose.jpg", exifPhoto("2010:05:01 10:00:00", "a photo beside the library"))
+	f, err := ReadFolder(pictures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.Apps, []string{lib}) || len(f.Items) != 3 {
+		t.Fatalf("apps %q, %d items, want the library's 2 photos and the loose one", f.Apps, len(f.Items))
+	}
+	groups, err := classify(f, func(string) bool { return true }, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range groups {
+		if g.Kind != Photos {
+			t.Errorf("group %s is %s, want photos", g.Folder, g.Kind)
 		}
 	}
 }
@@ -91,8 +118,8 @@ func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 func TestAPlainFolderIsNoApertureLibrary(t *testing.T) {
 	card := cameraCard(t)
 	write(t, card, "ApertureData.xml", plistOf(""))
-	if f, _ := ReadFolder(card); f.App != "" {
-		t.Errorf("a card with an ApertureData.xml and no project is read as %q", f.App)
+	if f, _ := ReadFolder(card); len(f.Apps) != 0 {
+		t.Errorf("a card with an ApertureData.xml and no project is read as %q", f.Apps)
 	}
 }
 
@@ -101,8 +128,8 @@ func TestAnApertureLibraryComesInWholeAndKeepsItsFiles(t *testing.T) {
 	root := t.TempDir()
 	done := importCard(t, lib, root, false)
 
-	if done.Placed != 2 || len(done.LeftOut) != 0 {
-		t.Fatalf("%+v, want both photos in, none left out", done)
+	if done.Placed != 2 || len(done.LeftOut) != 0 || done.Kept == 0 {
+		t.Fatalf("%+v, want both photos in, none left out, Aperture's files kept", done)
 	}
 	// The camera's date wins over Aperture's; the scan takes Aperture's.
 	mustExist(t, filepath.Join(root, "ron", "2007", "12", "IMG_0001.JPG"))
@@ -122,7 +149,7 @@ func TestAnApertureLibraryComesInWholeAndKeepsItsFiles(t *testing.T) {
 		t.Errorf("the scan is %s, %s (%v), want the app's guessed date", p.Source, p.Kind, err)
 	}
 
-	kept := filepath.Join(root, WorkDir, "metadata", "aperture", "Old Library.aplibrary")
+	kept := filepath.Join(root, WorkDir, "metadata", filepath.FromSlash(apertureKept(lib)))
 	mustExist(t, filepath.Join(kept, "ApertureData.xml"))
 	mustExist(t, filepath.Join(kept, ".db-112"))
 	mustExist(t, filepath.Join(kept, "Holidays.approject/2006-04-11 @ 092239 PM - 1.apimportgroup/SCAN0001/Previews/SCAN0001.jpg"))
@@ -191,5 +218,45 @@ func TestTheFileDateBeatsOnlyAGuess(t *testing.T) {
 		if got := filedBy(c.known, camera, c.source, c.ok); got.Source != c.want {
 			t.Errorf("%s with %s (%v): %s, want %s", c.known.Source, c.source, c.ok, got.Source, c.want)
 		}
+	}
+}
+
+func TestTwoLibrariesOfOneNameKeepApart(t *testing.T) {
+	a, b := apertureLibrary(t), apertureLibrary(t)
+	write(t, b, "ApertureData.xml", plistOf(`<key>List of Albums</key><array></array>`))
+	if apertureKept(a) == apertureKept(b) {
+		t.Errorf("both kept in %s", apertureKept(a))
+	}
+}
+
+func TestAKeptFileThatCannotBeReadIsPassedOver(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	lib := apertureLibrary(t)
+	locked := filepath.Join(lib, ".db-112")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o644)
+	done := importCard(t, lib, t.TempDir(), false)
+	if done.Placed != 2 || done.Unreadable != 1 {
+		t.Errorf("%+v, want both photos in and one file unreadable", done)
+	}
+}
+
+func TestTwoPhotosOfOneNameAreBothInTheAlbum(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a/IMG_0001.JPG", []byte("one camera's"))
+	write(t, root, "b/IMG_0001.JPG", []byte("another's"))
+	album := filepath.Join(root, "albums", "Trip", "IMG_0001.JPG")
+	for _, src := range []string{"a", "b", "a"} {
+		if _, err := linkInto(filepath.Join(root, src, "IMG_0001.JPG"), album); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _ := os.ReadDir(filepath.Dir(album))
+	if len(entries) != 2 {
+		t.Errorf("%d in the album, want both photos once", len(entries))
 	}
 }

@@ -1093,7 +1093,7 @@ func sayImport(out *printer, w importWords, s summary) {
 	if w.link {
 		in = "link"
 	}
-	for _, verb := range []string{in, "skip", "date"} {
+	for _, verb := range []string{in, "skip", "date", "keep"} {
 		wide = max(wide, len(w.words("verb "+verb)))
 	}
 	const format = "%-*s %5v  %s"                         // the verb, the count, the reason
@@ -1119,6 +1119,7 @@ func sayImport(out *printer, w importWords, s summary) {
 		note(fmt.Sprintf(text["imported undated"], s.undated))
 	}
 	row("date", s.Redated, w.words("row redated"), nil)
+	row("keep", s.Kept, fmt.Sprintf(text["row kept"], size(s.KeptBytes)), nil)
 	row("skip", s.InLibrary, text["row already"], faintColour)
 	row("skip", s.Twins, text["row twins"], faintColour)
 	row("skip", s.Deleted, text["row deleted"], faintColour)

@@ -458,12 +458,20 @@ func same(a, b string) bool {
 
 // linkInto makes path a second name for src. Reports whether a hardlink worked;
 // a copy is the fallback on filesystems that have none, or across devices.
+// A name another photo holds is kept for it, and src takes a suffix: two
+// cameras' IMG_0001 in one album are two photos.
 func linkInto(src, path string) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
-	if _, err := os.Lstat(path); err == nil {
-		return true, nil // already there from an earlier run
+	for n, name := 2, path; ; n++ {
+		if _, err := os.Lstat(path); err != nil {
+			break
+		}
+		if same(path, src) {
+			return true, nil // already there from an earlier run
+		}
+		path = withSuffix(name, n)
 	}
 	if err := os.Link(src, path); err == nil {
 		return true, nil

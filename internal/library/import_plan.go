@@ -146,9 +146,10 @@ type readHash struct {
 // fileFacts are what a look reads of a file: its content, and the date its
 // camera wrote, when it wrote one.
 type fileFacts struct {
-	hash  string
-	taken time.Time // as the copy will file it: the camera's date, else the name's
-	dated bool      // the camera wrote a date: a sign of photographs (classify)
+	hash   string
+	taken  time.Time  // the file's own date: the camera's, else the name's
+	source DateSource // where taken came from, "" none
+	dated  bool       // the camera wrote a date: a sign of photographs (classify)
 }
 
 // facts are path's, read only when not known.
@@ -166,7 +167,7 @@ func (h Hashes) facts(path string) (fileFacts, error) {
 	}
 	facts := fileFacts{hash: hash}
 	if when, source, ok := fileDate(path, filepath.Base(path)); ok {
-		facts.taken, facts.dated = when, source.Guessed() == ""
+		facts.taken, facts.source, facts.dated = when, source, source.Guessed() == ""
 	}
 	if h != nil {
 		h[path] = readHash{size: info.Size(), mod: info.ModTime(), fileFacts: facts}
@@ -305,13 +306,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			}
 			continue
 		}
-		// The date it would be filed by: the camera's, else what the source
-		// knows, else the name's.
-		read := FromEXIF
-		if !facts.dated {
-			read = FromName
-		}
-		filed := filedBy(item.Capture, facts.taken, read, !facts.taken.IsZero())
+		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
 		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), filed.Source != NoDate && filed.Source != ""
 		group := byPath[item.Path]
 		file := ImportFile{Path: relativeTo(dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder}
@@ -441,6 +436,10 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 	}
 	sort.Slice(plan.Others, func(i, j int) bool { return plan.Others[i].Name < plan.Others[j].Name })
 	plan.OtherFiles = len(f.Others)
+	for _, k := range f.Kept {
+		plan.Kept++
+		plan.KeptBytes += sizeOf(k.Path)
+	}
 	plan.Others, plan.OthersMore = fewNames(plan.Others)
 	return plan, nil
 }

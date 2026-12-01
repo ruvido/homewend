@@ -274,7 +274,7 @@ func TestAVideosColours(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
-		img, err := frame(t.Context(), src, Size)
+		img, _, err := decode(t.Context(), src, Size)
 		if err != nil {
 			t.Fatal(err)
 		}
