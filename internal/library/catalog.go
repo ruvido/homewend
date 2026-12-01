@@ -266,12 +266,21 @@ var waiting = "_pragma=busy_timeout(30000)"
 // it asks again.
 const upgradeWait = 10 * time.Minute
 
+// cantOpenWait is how long an opening asks again for a catalog it cannot
+// open: another opening taking it out of WAL mode deletes its -wal and -shm
+// meanwhile, which on macOS's flock locks reads as a file not to be opened.
+const cantOpenWait = 2 * time.Second
+
 // patient is do, asked again while another has the catalog.
 func patient(do func() error) error {
-	until := time.Now().Add(upgradeWait)
+	start := time.Now()
 	for {
 		err := do()
-		if sqliteCode(err) != sqlite3.SQLITE_BUSY || time.Now().After(until) {
+		switch code := sqliteCode(err); {
+		case code == sqlite3.SQLITE_BUSY && time.Since(start) < upgradeWait:
+		case code == sqlite3.SQLITE_CANTOPEN && time.Since(start) < cantOpenWait:
+			time.Sleep(20 * time.Millisecond)
+		default:
 			return err
 		}
 	}

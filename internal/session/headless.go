@@ -221,6 +221,10 @@ func (s *Session) drive(ctx context.Context, flags []string, open chromedp.Actio
 	return p, nil
 }
 
+// browserStart is how long a browser just started is waited for: a cold
+// start on a busy machine was seen past 10 seconds.
+const browserStart = 30 * time.Second
+
 // blank is what the browser opens with: a page, so that there is a tab to
 // attach to, and nothing in it.
 const blank = "about:blank"
@@ -229,7 +233,7 @@ const blank = "about:blank"
 // to the caller: a browser just started may list no tab yet
 // (chromedp.Targets).
 func firstTab(ctx context.Context) (target.ID, error) {
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(browserStart); ; time.Sleep(20 * time.Millisecond) {
 		targets, err := chromedp.Targets(ctx)
 		if err != nil {
 			return "", err
@@ -248,7 +252,7 @@ func firstTab(ctx context.Context) (target.ID, error) {
 // browserSocket reads the address the browser writes once it listens: the
 // port on the first line, the browser's DevTools path on the second.
 func browserSocket(file string) (string, error) {
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(browserStart); ; time.Sleep(20 * time.Millisecond) {
 		if data, err := os.ReadFile(file); err == nil {
 			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 			if len(lines) == 2 {

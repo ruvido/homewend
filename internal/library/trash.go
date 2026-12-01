@@ -582,7 +582,7 @@ func rename(from, to string) error {
 // whose file is not surely its own, or is the last of a content another
 // library has, stays in the Trash with it, and so does one whose file is not
 // there with nothing to say it is not only away. It says those left there, and
-// the contents no library has any more. One restored after before (ms), and
+// the contents no library has any more. One restored at or after before (ms), and
 // put back in the Trash, is left there too: checked in the library's turn.
 func EmptyTrash(root, catalog string, photos []Key, before int64, turn Turn, write Write, told func(done int)) (left []Key, gone []string, err error) {
 	// Files not where they belong first.
@@ -793,7 +793,7 @@ func eraseRead(root string, c *Catalog, rows []Photo, read []doomed, was int, be
 			return changed, nil
 		}
 		err = c.inTx(func(tx *sql.Tx) error {
-			stmt, err := tx.Prepare(`UPDATE library_photos SET out = ? WHERE hash = ? AND profile = ? AND path = ? AND trashed = 1 AND out = ? AND restored <= ?`)
+			stmt, err := tx.Prepare(`UPDATE library_photos SET out = ? WHERE hash = ? AND profile = ? AND path = ? AND trashed = 1 AND out = ? AND restored < ?`)
 			if err != nil {
 				return err
 			}
