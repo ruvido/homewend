@@ -13,16 +13,24 @@ import (
 )
 
 // Backing is how far a phone's backup has come: Done of the Of photos its
-// /v1/have calls said the library lacks, filed by its PUTs since.
+// /v1/have calls said the library lacks, filed by its PUTs since. State is
+// "" while it goes, else why it halted.
 type Backing struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Done int    `json:"done"`
-	Of   int    `json:"of"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Done  int    `json:"done"`
+	Of    int    `json:"of"`
+	State string `json:"state,omitempty"`
 }
 
+// Why a backup halted before the end: Pause on the phone, or the phone gone.
+const (
+	backupPaused  = "paused"
+	backupStopped = "stopped"
+)
+
 // backupQuiet is how long a phone sends nothing before its backup is taken
-// as stopped: it left the Wi-Fi, it was closed. Nothing is said of it.
+// as stopped: it left the Wi-Fi, it was closed, and said nothing.
 const backupQuiet = time.Minute
 
 type backupRun struct {
@@ -31,11 +39,15 @@ type backupRun struct {
 	missing map[string]bool
 	sending int // PUTs under way: a video's minutes of upload are not silence
 	last    time.Time
+	halted  string // "" while it goes, backupPaused or backupStopped
 }
 
-func (r *backupRun) quiet() bool { return r.sending == 0 && time.Since(r.last) > backupQuiet }
+func (r *backupRun) quiet() bool {
+	return r.halted == "" && r.sending == 0 && time.Since(r.last) > backupQuiet
+}
 
 // Kept in memory: a backup is the phone's run, not a fact of the library.
+// A halted one stays, said, until the phone asks again.
 var backups = struct {
 	sync.Mutex
 	runs map[string]*backupRun
@@ -44,45 +56,81 @@ var backups = struct {
 // backupAsked notes what a /v1/have told phone: those in neither list are to come,
 // those now held are no longer awaited. Nothing left to come, no line.
 func backupAsked(phone Phone, hashes []string, held Held) {
-	noteLeft(phone.ID, awaitFrom(phone, hashes, held))
+	if left, halted := awaitFrom(phone, hashes, held); left >= 0 {
+		noteHalt(phone.ID, left, halted == backupPaused)
+	}
 }
 
-// awaitFrom is backupAsked's change to the runs, and what is left to come.
-func awaitFrom(phone Phone, hashes []string, held Held) int {
+// awaitFrom is backupAsked's change to the runs: what is left to come, and
+// why its run is halted. A halted run starts again only when the phone asks
+// of a photo to send: Free up space asks of those sent already. With no run
+// and none lacking it is -1: the record's word stands, a pause kept across a
+// restart of the computer included.
+func awaitFrom(phone Phone, hashes []string, held Held) (int, string) {
 	backups.Lock()
 	defer backups.Unlock()
-	r := backups.runs[phone.ID]
-	if r == nil || r.quiet() {
-		r = &backupRun{missing: map[string]bool{}}
-	}
 	known := map[string]bool{}
 	for _, h := range append(held.Have, held.Out...) {
 		known[h] = true
 	}
-	for _, h := range hashes {
-		if known[h] {
-			delete(r.missing, h)
-		} else {
-			r.missing[h] = true
-		}
+	lacking := slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return known[h] })
+	r := backups.runs[phone.ID]
+	if r == nil && len(lacking) == 0 {
+		return -1, ""
 	}
-	r.name, r.last = phone.Name, time.Now()
+	if r == nil || r.quiet() || r.halted != "" && len(lacking) > 0 {
+		r = &backupRun{missing: map[string]bool{}}
+	}
+	for _, h := range hashes {
+		delete(r.missing, h)
+	}
+	for _, h := range lacking {
+		r.missing[h] = true
+	}
+	r.name = phone.Name
+	if r.halted == "" {
+		r.last = time.Now()
+	}
 	backups.runs[phone.ID] = r
 	if len(r.missing) == 0 {
 		delete(backups.runs, phone.ID)
+		return 0, ""
 	}
-	return len(r.missing)
+	return len(r.missing), r.halted
 }
 
-// noteLeft keeps in phone id's record what its backup has left to bring:
-// written when a run is asked, ends or goes quiet, not at each photo.
-func noteLeft(id string, left int) {
+// BackupPaused is Pause, or Resume, on phone, as it says it: a paused
+// backup is said at once, with what it has left to bring.
+func BackupPaused(phone Phone, paused bool) {
+	backups.Lock()
+	left := -1
+	if r := backups.runs[phone.ID]; r != nil {
+		left, r.halted, r.last = len(r.missing), "", time.Now()
+		if paused {
+			r.halted = backupPaused
+		}
+	}
+	backups.Unlock()
+	noteHalt(phone.ID, left, paused)
+}
+
+// noteHalt keeps in phone id's record what its backup has left to bring,
+// and whether it is paused: written when a run is asked, halts or ends, not
+// at each photo. A left below 0 keeps the one written.
+func noteHalt(id string, left int, paused bool) {
 	_, err := UpdatePhones(func(p *Phones) error {
 		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
-		if i < 0 || p.Phones[i].Left == left {
+		if i < 0 {
 			return errSeen
 		}
-		p.Phones[i].Left = left
+		ph := &p.Phones[i]
+		if left < 0 {
+			left = ph.Left
+		}
+		if ph.Left == left && ph.Paused == paused {
+			return errSeen
+		}
+		ph.Left, ph.Paused = left, paused
 		return nil
 	})
 	if err != nil && !errors.Is(err, errSeen) {
@@ -90,20 +138,29 @@ func noteLeft(id string, left int) {
 	}
 }
 
-// backupSending notes a PUT of phone's begun; the function it gives notes its end,
-// filed or not. Only a photo the run awaits is counted, once.
-func backupSending(phone Phone) func(hash string, filed bool) {
+// backupSending notes a PUT of phone's begun: a halted run goes again, the
+// phone sends. The function it gives notes its end, filed or not, or cut
+// off: the phone gone halfway, the run is stopped at once. Only a photo the
+// run awaits is counted, once.
+func backupSending(phone Phone) func(hash string, filed, cut bool) {
 	backups.Lock()
-	defer backups.Unlock()
-	if r := backups.runs[phone.ID]; r != nil {
+	r := backups.runs[phone.ID]
+	again := -1
+	if r != nil {
 		r.sending++
+		if r.halted != "" {
+			r.halted, again = "", len(r.missing)
+		}
 	}
-	return func(hash string, filed bool) {
-		// The last one in: nothing is left.
-		var ended bool
+	backups.Unlock()
+	if again >= 0 {
+		noteHalt(phone.ID, again, false)
+	}
+	return func(hash string, filed, cut bool) {
+		left, note := 0, false
 		defer func() {
-			if ended {
-				noteLeft(phone.ID, 0)
+			if note {
+				noteHalt(phone.ID, left, false)
 			}
 		}()
 		backups.Lock()
@@ -118,21 +175,32 @@ func backupSending(phone Phone) func(hash string, filed bool) {
 			delete(r.missing, hash)
 			r.done++
 		}
-		if len(r.missing) == 0 {
+		switch {
+		// The last one in: nothing is left.
+		case len(r.missing) == 0:
 			delete(backups.runs, phone.ID)
-			ended = true
+			note = true
+		case cut && r.sending == 0 && r.halted == "":
+			r.halted, left, note = backupStopped, len(r.missing), true
 		}
 	}
 }
 
-// BackingNow is each phone's backup under way, by name.
+// forgetBackup drops phone id's run: unpaired, it is nobody's line.
+func forgetBackup(id string) {
+	backups.Lock()
+	defer backups.Unlock()
+	delete(backups.runs, id)
+}
+
+// BackingNow is each phone's backup under way or halted, by name.
 func BackingNow() []Backing {
 	stopped := map[string]int{}
 	// Kept once the lock is let go: a stopped run says, in its phone's
 	// record, what it did not bring.
 	defer func() {
 		for id, left := range stopped {
-			noteLeft(id, left)
+			noteHalt(id, left, false)
 		}
 	}()
 	backups.Lock()
@@ -140,11 +208,10 @@ func BackingNow() []Backing {
 	out := []Backing{}
 	for id, r := range backups.runs {
 		if r.quiet() {
+			r.halted = backupStopped
 			stopped[id] = len(r.missing)
-			delete(backups.runs, id)
-			continue
 		}
-		out = append(out, Backing{ID: id, Name: r.name, Done: r.done, Of: r.done + len(r.missing)})
+		out = append(out, Backing{ID: id, Name: r.name, Done: r.done, Of: r.done + len(r.missing), State: r.halted})
 	}
 	slices.SortFunc(out, func(a, b Backing) int { return strings.Compare(a.Name+a.ID, b.Name+b.ID) })
 	return out

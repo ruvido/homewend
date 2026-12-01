@@ -59,6 +59,17 @@ func TestAPhoneTalksAsTheContractSays(t *testing.T) {
 		t.Errorf("no token: %d, want 401", code)
 	}
 
+	if code, _ := call("POST", "/v1/backup", token, `{}`); code != http.StatusBadRequest {
+		t.Errorf("a pause of nothing: %d, want 400", code)
+	}
+	if code, _ := call("POST", "/v1/backup", token, `{"paused":true}`); code != http.StatusOK {
+		t.Errorf("pause: %d, want 200", code)
+	}
+	if p, _ := engine.LoadPhones(); len(p.Phones) != 1 || !p.Phones[0].Paused {
+		t.Errorf("%+v, want it paused", p.Phones)
+	}
+	call("POST", "/v1/backup", token, `{"paused":false}`)
+
 	photo := "the phone's photo"
 	sum := sha256.Sum256([]byte(photo))
 	hash := hex.EncodeToString(sum[:])

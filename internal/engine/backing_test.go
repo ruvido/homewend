@@ -100,8 +100,8 @@ func TestABackupCounts(t *testing.T) {
 	want(0, 0)
 }
 
-// Two phones at once are a line each; a phone silent a minute is none, and
-// its next have starts a run of its own.
+// Two phones at once are a line each; a phone silent a minute is said
+// stopped, and its next have starts a run of its own.
 func TestTwoPhonesAndASilence(t *testing.T) {
 	config(t)
 	backing(t)
@@ -124,7 +124,7 @@ func TestTwoPhonesAndASilence(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := BackingNow()
-	if len(got) != 2 || got[0] != (Backing{"p2", "Galaxy", 0, 3}) || got[1] != (Backing{"p1", "Pixel", 1, 2}) {
+	if len(got) != 2 || got[0] != (Backing{ID: "p2", Name: "Galaxy", Of: 3}) || got[1] != (Backing{ID: "p1", Name: "Pixel", Done: 1, Of: 2}) {
 		t.Fatalf("%+v, want the Galaxy 0 of 3 and the Pixel 1 of 2", got)
 	}
 	// A PUT under way is not silence, however long.
@@ -133,21 +133,21 @@ func TestTwoPhonesAndASilence(t *testing.T) {
 	backups.runs["p1"].last = time.Now().Add(-2 * backupQuiet)
 	backups.runs["p2"].last = time.Now().Add(-2 * backupQuiet)
 	backups.Unlock()
-	if got := BackingNow(); len(got) != 1 || got[0].Name != "Galaxy" {
-		t.Fatalf("%+v, want the Galaxy only", got)
+	if got := BackingNow(); len(got) != 2 || got[0].State != "" || got[1].State != backupStopped {
+		t.Fatalf("%+v, want the Galaxy going, the Pixel stopped", got)
 	}
 	// Its end is the last thing heard: the minute counts from there.
-	end(gh[0], false)
+	end(gh[0], false, false)
 	backups.Lock()
 	backups.runs["p2"].last = time.Now().Add(-2 * backupQuiet)
 	backups.Unlock()
-	if got := BackingNow(); len(got) != 0 {
-		t.Fatalf("%+v, want none after the silence", got)
+	if got := BackingNow(); len(got) != 2 || got[0].State != backupStopped || got[1].State != backupStopped {
+		t.Fatalf("%+v, want both stopped after the silence", got)
 	}
 	if _, err := Have(pixel, ph); err != nil {
 		t.Fatal(err)
 	}
-	if got := BackingNow(); len(got) != 1 || got[0] != (Backing{"p1", "Pixel", 0, 1}) {
+	if got := BackingNow(); len(got) != 2 || got[1] != (Backing{ID: "p1", Name: "Pixel", Of: 1}) {
 		t.Fatalf("%+v, want a new run, 0 of 1", got)
 	}
 }
@@ -196,5 +196,65 @@ func TestAStoppedBackupIsKept(t *testing.T) {
 	}
 	if n := left(); n != 0 {
 		t.Fatalf("ended: %d left, want 0", n)
+	}
+}
+
+// Pause on the phone is said at once, and kept; a have of nothing to send
+// leaves it paused; a PUT cut off halfway is a stop at once, and the next
+// PUT is the backup going again.
+func TestPauseAndACutAreSaidAtOnce(t *testing.T) {
+	config(t)
+	backing(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	phone, _ := paired(t, "ron", "Pixel")
+	want := func(state string, left int, paused bool) {
+		t.Helper()
+		got := BackingNow()
+		p, err := LoadPhones()
+		if err != nil || len(got) != 1 || got[0].State != state || got[0].Of-got[0].Done != left || p.Phones[0].Left != left || p.Phones[0].Paused != paused {
+			t.Fatalf("%+v, %+v, %v; want %q, %d left, paused %v", got, p.Phones, err, state, left, paused)
+		}
+	}
+	_, hashes := photosOf("pixel", 3)
+	if _, err := Have(phone, hashes); err != nil {
+		t.Fatal(err)
+	}
+	BackupPaused(phone, true)
+	want(backupPaused, 3, true)
+	if _, err := Have(phone, nil); err != nil {
+		t.Fatal(err)
+	}
+	want(backupPaused, 3, true)
+	BackupPaused(phone, false)
+	want("", 3, false)
+	backupSending(phone)(hashes[0], false, true)
+	want(backupStopped, 3, false)
+	end := backupSending(phone)
+	want("", 3, false)
+	end(hashes[0], false, false)
+}
+
+// Free up space asks of photos sent already: after a restart of the
+// computer, it leaves the pause and what is left as the record keeps them.
+func TestAPauseOutlivesARestart(t *testing.T) {
+	config(t)
+	backing(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	phone, _ := paired(t, "ron", "Pixel")
+	_, hashes := photosOf("pixel", 2)
+	if _, err := Have(phone, hashes); err != nil {
+		t.Fatal(err)
+	}
+	BackupPaused(phone, true)
+	backing(t) // the computer restarted: no run in memory
+	if _, err := Have(phone, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := LoadPhones(); err != nil || !p.Phones[0].Paused || p.Phones[0].Left != 2 {
+		t.Fatalf("%+v, %v; want paused, 2 left", p.Phones, err)
 	}
 }

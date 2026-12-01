@@ -227,9 +227,10 @@ export const text = {
 	phoneBackingUp: 'Backing up',
 	phoneNotSeen: 'Not seen',
 	phoneStopped: (n: number) => `Stopped · ${n.toLocaleString('en')} left`,
+	phonePaused: (n: number) => (n ? `Paused · ${n.toLocaleString('en')} left` : 'Paused'),
 	phonePaired: 'Paired',
-	phonesLine: (n: { up: number; going: number; stopped: number; away: number; paired: number }) =>
-		[n.up && `${n.up} backed up`, n.going && `${n.going} backing up`, n.stopped && `${n.stopped} stopped`, n.away && `${n.away} not seen`, n.paired && `${n.paired} paired`]
+	phonesLine: (n: { up: number; going: number; paused: number; stopped: number; away: number; paired: number }) =>
+		[n.up && `${n.up} backed up`, n.going && `${n.going} backing up`, n.paused && `${n.paused} paused`, n.stopped && `${n.stopped} stopped`, n.away && `${n.away} not seen`, n.paired && `${n.paired} paired`]
 			.filter(Boolean)
 			.join(' · '),
 	unpair: 'Unpair',

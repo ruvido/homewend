@@ -44,6 +44,8 @@ type Phone struct {
 	// Left are the photos its last backup said the library lacks and did
 	// not bring: more than 0, that backup stopped before the end.
 	Left int `json:"left,omitempty"`
+	// Paused is a backup halted by Pause on the phone, until it goes again.
+	Paused bool `json:"paused,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`
@@ -248,6 +250,7 @@ func PhoneOf(token string) (Phone, error) {
 // it in no more, and its history stays.
 func Unpair(id, by string) error {
 	defer stopWaiting(id)
+	defer forgetBackup(id)
 	_, err := UpdatePhones(func(p *Phones) error {
 		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
 		if i < 0 {
@@ -440,7 +443,9 @@ type Received struct {
 func ReceivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, body io.Reader) (Received, error) {
 	end := backupSending(phone)
 	got, err := receivePhoto(ctx, phone, hash, name, size, body)
-	end(hash, err == nil && got.Path != "")
+	// Cut off: the phone closed the request before its last byte, or gave
+	// up waiting once they were in. One that left the Wi-Fi is the silence.
+	end(hash, err == nil && got.Path != "", ctx.Err() != nil || errors.Is(err, io.ErrUnexpectedEOF))
 	return got, err
 }
 

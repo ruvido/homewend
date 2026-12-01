@@ -82,8 +82,8 @@ export const renameProfile = (from: string, to: string) => call<unknown>('POST',
 export const getOverview = () => call<Overview>('GET', '/api/overview');
 /** Moves each time the library's catalog changes, whoever changed it; with it, the thumbnails being made, the phones backing up and the raw files being developed. */
 export const getChanges = () => call<{ changes: string; thumbs: Thumbs; emptying: Emptying; backups: Backing[]; developing: Developing }>('GET', '/api/changes');
-/** A phone backing up: done of the photos it said it would send; gone when they are in, or it went quiet. */
-export type Backing = { id: string; name: string; done: number; of: number };
+/** A phone's backup: going, or halted by Pause on the phone, or by the phone gone. */
+export type Backing = { id: string; name: string; done: number; of: number; state?: 'paused' | 'stopped' };
 /** How many of the photos an Empty Trash was asked for it has done; of is 0 while none runs. */
 export type Emptying = { done: number; of: number };
 /** How many photos of the library have their thumbnail: made in the background. */
@@ -262,7 +262,7 @@ export interface YearCounts {
 export const getYears = (account: string) => call<YearCounts>('GET', `/api/years?${q({ account })}`);
 export const countYears = (account: string) => call<Record<string, never>>('POST', `/api/years?${q({ account })}`);
 /** A phone paired with this computer (docs/phone.md). */
-export type Phone = { id: string; name: string; profile: string; paired: string; seen?: string; backup?: string; photos: number; left?: number };
+export type Phone = { id: string; name: string; profile: string; paired: string; seen?: string; backup?: string; photos: number; left?: number; paused?: boolean };
 /** A phone no longer paired: what it brought, and where it was unpaired. */
 export type Unpaired = { name: string; profile: string; paired: string; unpaired: string; photos: number; by: 'phone' | 'computer' };
 export const getPhones = () => call<{ phones: Phone[]; unpaired: Unpaired[]; pairing: boolean; unreachable?: boolean }>('GET', '/api/phones');

@@ -91,25 +91,34 @@
 	}
 
 	const minute = 60_000;
-	type State = 'up' | 'going' | 'stopped' | 'away' | 'paired';
+	type State = 'up' | 'going' | 'paused' | 'stopped' | 'away' | 'paired';
 	const states: Record<State, { tone: string; status: (p: Phone) => string }> = {
 		away: { tone: 'warn', status: () => text.phoneNotSeen },
 		going: { tone: 'accent', status: () => text.phoneBackingUp },
 		// Its last backup ended before every photo came: not backed up.
-		stopped: { tone: 'warn', status: (p) => text.phoneStopped(p.left ?? 0) },
+		paused: { tone: 'warn', status: (p) => text.phonePaused(leftOf(p)) },
+		stopped: { tone: 'warn', status: (p) => text.phoneStopped(leftOf(p)) },
 		up: { tone: 'ok', status: () => text.phoneBackedUp },
 		paired: { tone: 'faint', status: () => text.phonePaired }
 	};
 	// P1: the computer counts what a phone said it would send (app.backups).
+	// Paused or stopped is said by the engine at once; its record keeps it
+	// past a restart.
 	const backingOf = (p: Phone) => app.backups.find((b) => b.id === p.id);
+	const leftOf = (p: Phone) => {
+		const b = backingOf(p);
+		return b ? b.of - b.done : (p.left ?? 0);
+	};
 	function stateOf(p: Phone): State {
 		if (p.seen && now - Date.parse(p.seen) > 7 * 24 * 60 * minute) return 'away';
-		if (backingOf(p)) return 'going';
+		const b = backingOf(p);
+		if (b) return b.state ?? 'going';
+		if (p.paused) return 'paused';
 		if (p.left) return 'stopped';
 		return p.photos > 0 ? 'up' : 'paired';
 	}
 	const counts = $derived.by(() => {
-		const n = { up: 0, going: 0, stopped: 0, away: 0, paired: 0 };
+		const n = { up: 0, going: 0, paused: 0, stopped: 0, away: 0, paired: 0 };
 		for (const p of phones ?? []) n[stateOf(p)]++;
 		return n;
 	});

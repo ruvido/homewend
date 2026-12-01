@@ -298,6 +298,18 @@ func phoneRoutes(l *phoneListener) http.Handler {
 		held, err := engine.Have(phone, hashes)
 		phoneReply(w, held, err)
 	}))
+	// Pause and Resume on the phone, said as they are pressed.
+	mux.Handle("POST /v1/backup", paired(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		var in struct {
+			Paused *bool `json:"paused"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Paused == nil {
+			phoneError(w, http.StatusBadRequest, `{"paused": true or false} is needed`)
+			return
+		}
+		engine.BackupPaused(phone, *in.Paused)
+		phoneReply(w, struct{}{}, nil)
+	}))
 	mux.Handle("POST /v1/marks", paired(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAsk))
 		if errors.As(err, new(*http.MaxBytesError)) {
