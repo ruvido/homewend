@@ -27,10 +27,11 @@ follows.
 
 ## Install it (Mac)
 
-For a Mac with Apple silicon (M1 or later).
-
-1. Download `Homewend-<version>-arm64.dmg` from the
-   [latest release](https://github.com/ruvido/homewend/releases/latest).
+1. Download, from the
+   [latest release](https://github.com/ruvido/homewend/releases/latest),
+   `Homewend-<version>-arm64.dmg` for a Mac with Apple silicon (M1 or later),
+   `Homewend-<version>-x64.dmg` for a Mac with Intel (Apple menu > About This
+   Mac says which). macOS 12 or later.
 2. Open it and drag **Homewend** into **Applications**.
 3. Open Homewend. The app is not notarized by Apple, so the first time macOS
    refuses to open it. Choose **Apple menu > System Settings > Privacy &

@@ -18,7 +18,7 @@ immich-go (https://github.com/simulot/immich-go, AGPL-3.0), whose test names
 are used in internal/library/sidecar_test.go, and GooglePhotosTakeoutHelper
 (https://github.com/TheLastGimbus/GooglePhotosTakeoutHelper, Apache-2.0).
 
-The desktop app for Linux carries homewend-raw (tools/libraw), which is
+The desktop app carries homewend-raw (tools/libraw), which is
 linked with LibRaw 0.21.5 (https://www.libraw.org), Copyright (C)
 2008-2021 LibRaw LLC, offered under the GNU Lesser General Public License
 2.1 or the CDDL 1.0 and used here under the LGPL 2.1.

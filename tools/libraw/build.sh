@@ -46,13 +46,14 @@ exe=homewend-raw
 libs=
 case "$(uname -s)" in
 Darwin)
-	arch="-arch arm64 -arch x86_64"
+	# The oldest macOS Electron runs on: else the helper asks for the build machine's.
+	arch="-arch arm64 -arch x86_64 -mmacosx-version-min=12.0"
 	static=
 	;;
 MINGW* | MSYS*)
 	static=-static
-	# Linked in, not imported from a DLL; its open_file takes wide names.
-	arch="-DLIBRAW_NODLL -DLIBRAW_WIN32_UNICODEPATHS"
+	# Its open_file takes wide names: library and helper must agree on it.
+	arch="-DLIBRAW_WIN32_UNICODEPATHS"
 	exe=homewend-raw.exe
 	libs="-lshell32 -lws2_32"
 	;;
@@ -71,8 +72,8 @@ echo "OpenMP: ${omp:-no}"
 # DNG and RED files are not read; add them when someone has such files.
 flags="-O3 -I. -w $omp $arch"
 $make -C "$src" -f Makefile.dist -j"$jobs" lib/libraw.a CFLAGS="$flags" LDADD=
-# LibRaw, libgomp and the C++ runtime inside, the C library the system's:
-# linked dynamically, as the LGPL asks of a library the user may replace.
+# LibRaw inside, with its source shipped so it can be relinked, as the LGPL
+# asks (NOTICE); the C++ runtime inside too; the C library the system's.
 g++ -DLIBRAW_NOTHREADS -O3 -w $arch -I"$src" $static -o "$out/$exe" \
 	"$here/homewend-raw.cpp" "$src/lib/libraw.a" $gomp ${gomp:+-lpthread} -lm $libs
 strip "$out/$exe" 2>/dev/null || true
