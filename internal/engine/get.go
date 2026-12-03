@@ -282,7 +282,11 @@ func indexOf(exports []takeout.Export, job string) int {
 
 // writeJSON writes v to path whole or not at all: a crash mid-write must never
 // leave a file that says less, or more, than what happened.
-func writeJSON(path string, v any) error {
+func writeJSON(path string, v any) error { return writeJSONAs(path, v, 0o644) }
+
+// writeJSONAs is writeJSON with the file's permissions: a secret is the
+// user's alone.
+func writeJSONAs(path string, v any, perm os.FileMode) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
@@ -290,7 +294,7 @@ func writeJSON(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".tmp", data, 0o644); err != nil {
+	if err := os.WriteFile(path+".tmp", data, perm); err != nil {
 		return err
 	}
 	return whenFree(func() error { return os.Rename(path+".tmp", path) })

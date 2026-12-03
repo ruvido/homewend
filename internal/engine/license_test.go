@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -22,7 +23,31 @@ func licensed(t *testing.T) *licensetest.Server {
 	if err := SetDefaultLibrary(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	pairing.phone = ""
+	helloAgain()
 	return licensetest.New(t)
+}
+
+// helloAgain lets every phone's next hello ask the server.
+func helloAgain() {
+	helloAsked.Lock()
+	clear(helloAsked.at)
+	helloAsked.Unlock()
+}
+
+// released waits for the background release of n seats in all.
+func released(t *testing.T, s *licensetest.Server, n int) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); s.Count("/v1/release") < n; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d seats released, want %d", s.Count("/v1/release"), n)
+		}
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if p, _ := LoadPhones(); len(p.Release) == 0 || time.Now().After(end) {
+			return
+		}
+	}
 }
 
 // pairPhone pairs a phone into ron with install, or fails the test.
@@ -128,6 +153,7 @@ func TestHelloNeverWaitsOnTheServer(t *testing.T) {
 	}
 	soon := s.Permit(key.ID(), phone.ID, time.Now().Add(2*24*time.Hour).Unix())
 	phone.Permit = soon
+	helloAgain()
 	renewed := RenewPermit(phone)
 	if renewed.Permit == soon || permitOf(t, renewed.Permit, phone).Exp < time.Now().Add(renewWithin).Unix() {
 		t.Error("a permit ending in two days not renewed")
@@ -135,6 +161,15 @@ func TestHelloNeverWaitsOnTheServer(t *testing.T) {
 	if p, _ := LoadPhones(); p.Phones[0].Permit != renewed.Permit {
 		t.Error("the renewed permit is not kept")
 	}
+	if RenewPermit(phone); s.Count("/v1/refresh") != 1 {
+		t.Error("a second hello within the hour asked the server")
+	}
+	helloAgain()
+	if phone.Permit = s.Permit(key.ID(), phone.ID, time.Now().Add(-time.Hour).Unix()); RenewPermit(phone).Permit != phone.Permit || s.Count("/v1/refresh") != 1 {
+		t.Error("an ended permit asked at hello, not left to the daily round")
+	}
+	phone.Permit = soon
+	helloAgain()
 	s.Close()
 	start := time.Now()
 	if got := RenewPermit(phone); got.Permit != soon || time.Since(start) > time.Second {
@@ -173,14 +208,13 @@ func TestUnpairReleasesTheSeat(t *testing.T) {
 	if err := Unpair(phone.ID, "computer"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Count("/v1/release") != 1 || len(s.Seated[key.ID()]) != 0 {
-		t.Errorf("released %d times, seats %v", s.Count("/v1/release"), s.Seated)
-	}
+	released(t, s, 1)
 	phone = pairPhone(t, "")
 	s.Close()
 	if err := Unpair(phone.ID, "phone"); err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(100 * time.Millisecond) // the background release, failed
 	if p, _ := LoadPhones(); len(p.Release) != 1 || p.Release[0] != phone.ID {
 		t.Fatalf("to release %v, want %s", p.Release, phone.ID)
 	}
@@ -204,6 +238,7 @@ func TestATrialNotAnsweredIsAskedAgain(t *testing.T) {
 		t.Error("the install id dropped with the server still down")
 	}
 	up := licensetest.New(t)
+	helloAgain()
 	renewed := RenewPermit(phone)
 	permitOf(t, renewed.Permit, phone)
 	if p, _ := LoadPhones(); p.Phones[0].Install != "" || p.Phones[0].Permit != renewed.Permit {
@@ -227,5 +262,74 @@ func TestATrialUsedAsksNothingAtHello(t *testing.T) {
 	RenewPermit(phone)
 	if s.Count("/v1/challenge") != before {
 		t.Error("a hello with no permit asked the server")
+	}
+}
+
+// Add a phone opened, cancelled and opened again keeps one seat: the
+// card's phone id is kept while it waits, its seat given back on Cancel.
+func TestAddAPhoneAgainTakesNoMoreSeats(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Plans[key.ID()] = "lifetime"
+	for range 3 {
+		if _, err := StartPairing("ron"); err != nil {
+			t.Fatalf("opened again: %v", err)
+		}
+	}
+	StopPairing()
+	released(t, s, 1)
+	if len(s.Seated[key.ID()]) != 0 {
+		t.Errorf("seats %v after Cancel, want none", s.Seated)
+	}
+	permitOf(t, pairPhone(t, "").Permit, Phone{ID: s.Seated[key.ID()][0]})
+}
+
+// A permit one hello won is not wiped by another, a step behind, that was
+// told the trial is used.
+func TestATrialAnsweredTwiceKeepsThePermit(t *testing.T) {
+	s := licensed(t)
+	s.Close()
+	phone := pairPhone(t, "install-1")
+	licensetest.New(t)
+	won := permitAgain(phone)
+	if late := permitAgain(phone); late.Permit != won.Permit || won.Permit == "" {
+		t.Errorf("the late answer %q, want the permit won", late.Permit)
+	}
+	if p, _ := LoadPhones(); p.Phones[0].Permit != won.Permit {
+		t.Error("the permit won is wiped")
+	}
+}
+
+// A license and the server down as the QR is shown: the seat is asked for
+// at the phone's next hello.
+func TestASeatNotAnsweredIsAskedAgain(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Close()
+	phone := pairPhone(t, "install-1")
+	if !phone.Seat || phone.Permit != "" {
+		t.Fatalf("%+v, want a seat waited for", phone)
+	}
+	up := licensetest.New(t)
+	up.Plans[key.ID()] = "lifetime"
+	got := RenewPermit(phone)
+	permitOf(t, got.Permit, phone)
+	if p, _ := LoadPhones(); p.Phones[0].Seat || p.Phones[0].Install != "" || up.Count("/v1/trial") != 0 {
+		t.Errorf("kept %+v, %d trials", p.Phones[0], up.Count("/v1/trial"))
+	}
+}
+
+// The seed is the user's alone.
+func TestTheSeedIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions")
+	}
+	licensed(t)
+	if _, err := libraryKey(true); err != nil {
+		t.Fatal(err)
+	}
+	root, _ := ChosenLibrary()
+	if fi, err := os.Stat(filepath.Join(root, library.WorkDir, "license.json")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("%v %v, want 0600", fi.Mode(), err)
 	}
 }

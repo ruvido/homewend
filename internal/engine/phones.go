@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -48,7 +49,9 @@ type Phone struct {
 	Paused bool `json:"paused,omitempty"`
 	// Permit is the newest the license server gave for it (docs/license.md).
 	Permit string `json:"permit,omitempty"`
-	// Install is the phone's own id while its trial waits for the server.
+	// Seat and Install are a permit it waits for, the server away as it
+	// paired: its seat, or the trial for its own install id.
+	Seat    bool   `json:"seat,omitempty"`
 	Install string `json:"install,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
@@ -184,7 +187,12 @@ func StartPairing(profile string) (string, error) {
 	if err := CheckProfile(profile); err != nil {
 		return "", err
 	}
-	phone := rand.Text()[:8]
+	// The card opened again keeps the phone's id, and with it its seat:
+	// each opening would take one more.
+	pairing.Lock()
+	phone := cmp.Or(pairing.phone, rand.Text()[:8])
+	pairing.phone = phone
+	pairing.Unlock()
 	permit, trial, err := seatFor(phone)
 	if err != nil {
 		return "", err
@@ -192,15 +200,20 @@ func StartPairing(profile string) (string, error) {
 	pairing.Lock()
 	defer pairing.Unlock()
 	pairing.code, pairing.profile, pairing.until = rand.Text(), profile, time.Now().Add(codeLife)
-	pairing.phone, pairing.permit, pairing.trial = phone, permit, trial
+	pairing.permit, pairing.trial = permit, trial
 	return pairing.code, nil
 }
 
-// StopPairing forgets the code: the person closed the card.
+// StopPairing forgets the code: the person closed the card. The seat taken
+// for it is given back.
 func StopPairing() {
 	pairing.Lock()
-	defer pairing.Unlock()
-	pairing.code = ""
+	id, seated := pairing.phone, !pairing.trial
+	pairing.code, pairing.phone = "", ""
+	pairing.Unlock()
+	if id != "" && seated {
+		releaseLater(id)
+	}
 }
 
 // Pair takes the code the phone read, once, and gives the phone its token,
@@ -212,7 +225,7 @@ func Pair(code, name, install string) (Phone, string, error) {
 		subtle.ConstantTimeCompare([]byte(code), []byte(pairing.code)) == 1
 	profile, id, permit, trial := pairing.profile, pairing.phone, pairing.permit, pairing.trial
 	if ok {
-		pairing.code = ""
+		pairing.code, pairing.phone = "", ""
 	}
 	pairing.Unlock()
 	if !ok {
@@ -220,12 +233,15 @@ func Pair(code, name, install string) (Phone, string, error) {
 	}
 	token := rand.Text()
 	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Permit: permit}
+	switch {
 	// A phone that sends no install id can have no trial (docs/license.md).
-	if trial && install != "" {
-		var err error
-		if phone.Permit, phone.PermitError, err = trialFor(id, install); err != nil {
-			phone.Install = install
-		}
+	case trial && install != "":
+		phone.Install = install
+		phone = askPermit(phone)
+	// The server away as the code was shown: the seat, or the trial if it
+	// says there is no license, is asked for at hello and by the hour.
+	case !trial && permit == "":
+		phone.Seat, phone.Install = true, install
 	}
 	_, err := UpdatePhones(func(p *Phones) error {
 		p.Phones = append(p.Phones, phone)
@@ -281,7 +297,7 @@ func PhoneOf(token string) (Phone, error) {
 func Unpair(id, by string) error {
 	defer stopWaiting(id)
 	defer forgetBackup(id)
-	defer releaseSeats()
+	found := false
 	_, err := UpdatePhones(func(p *Phones) error {
 		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
 		if i < 0 {
@@ -290,9 +306,12 @@ func Unpair(id, by string) error {
 		ph := p.Phones[i]
 		p.Unpaired = append(p.Unpaired, Unpaired{Name: ph.Name, Profile: ph.Profile, Paired: ph.Paired, Ended: time.Now(), Photos: ph.Photos, By: by})
 		p.Phones = slices.Delete(p.Phones, i, i+1)
-		p.Release = append(p.Release, id)
+		found = true
 		return nil
 	})
+	if found {
+		releaseLater(id)
+	}
 	return err
 }
 
