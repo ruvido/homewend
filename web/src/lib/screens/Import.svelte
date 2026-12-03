@@ -20,6 +20,7 @@
 		getLibrary,
 		planImport,
 		startImport,
+		startTakeout,
 		stopImport,
 		type GridPhoto,
 		againImport,
@@ -55,27 +56,32 @@
 	// Whose photos they are: asked each time a card or a folder is brought in
 	// (P6), nobody chosen beforehand.
 	let profile = $state('');
-	// What waits for that answer: a card's path, or a folder still to choose.
+	// What waits for that answer: a card's path, or a folder or a takeout's
+	// zips still to choose.
 	let pending = $state<string | null>(null);
 	const FOLDER = '';
+	// No path starts with a NUL.
+	const TAKEOUT = '\0takeout';
 	function whose(p: string) {
 		const dir = pending;
 		pending = null;
 		profile = p;
 		if (dir === FOLDER) chooseFolder();
+		else if (dir === TAKEOUT) chooseZips();
 		else if (dir) bringIn(dir);
 	}
 
-	// I0: the source chosen in the Import dialog, a card or a folder, goes on to
-	// whose photos they are; the address is then left plain.
+	// I0: the source chosen in the Import dialog, a card, a folder or a
+	// takeout's zips, goes on to whose photos they are; the address is then
+	// left plain.
 	$effect(() => {
 		const q = page.url.searchParams;
-		if (!ready || (!q.has('card') && !q.has('folder'))) return;
+		if (!ready || (!q.has('card') && !q.has('folder') && !q.has('takeout'))) return;
 		goto('/import', { replaceState: true });
 		// A run under way, or waiting for its card, is what the screen shows.
 		if (held) return;
 		choosing = true;
-		pending = q.get('card') ?? FOLDER;
+		pending = q.has('takeout') ? TAKEOUT : (q.get('card') ?? FOLDER);
 	});
 
 	// How the folder is named on every screen, as the engine names it.
@@ -98,7 +104,7 @@
 					: 'copying'
 				: im.problem === 'taken-out'
 					? 'taken-out'
-					: im.kind === 'import' && im.imported && !im.error
+					: im.kind !== 'plan' && im.imported && !im.error
 						? im.stopped
 							? 'stopped'
 							: 'done'
@@ -277,6 +283,12 @@
 	async function chooseFolder() {
 		const picked = await window.shell?.chooseFolder();
 		if (picked) bringIn(picked);
+	}
+	// A takeout downloaded by hand: its zips, unpacked and filed as a
+	// download's; the end is shown as a copy's.
+	async function chooseZips() {
+		const zips = await window.shell?.chooseZips();
+		if (zips?.length && profile) start(() => startTakeout(zips, profile));
 	}
 
 	// Hard links rather than copies: asked each time, copy unless said.

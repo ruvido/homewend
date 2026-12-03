@@ -126,3 +126,11 @@ func (c *Counts) end(fresh int) {
 		c.Outcome = OutcomeEmpty
 	}
 }
+
+// Imported says what Organize placed as a copy of a folder says it: the
+// end of a takeout's zips is shown as an import's.
+func (o Organized) Imported() Imported {
+	done := Imported{Placed: o.Placed, Bytes: o.Bytes, Undated: o.Undated, Counts: Counts{InLibrary: o.Skipped}}
+	done.end(o.Placed)
+	return done
+}

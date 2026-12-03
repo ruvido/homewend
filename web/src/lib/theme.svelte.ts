@@ -11,6 +11,7 @@ declare global {
 		shell?: {
 			setTheme(theme: Theme): void;
 			chooseFolder(start?: string): Promise<string>;
+			chooseZips(): Promise<string[]>;
 			showInFolder(path: string): void;
 			dragFile(path: string): void;
 			openFolder(path: string): void;

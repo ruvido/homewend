@@ -44,6 +44,9 @@ type ImportAsk struct {
 	Profile string `json:"profile"` // whose photos they are
 	library.Asked
 	Link bool `json:"link,omitempty"` // hard links, not copies
+	// Zips are a takeout downloaded by hand, for Takeout: Dir is then
+	// the folder they are in.
+	Zips []string `json:"zips,omitempty"`
 }
 
 // ImportState is where the window's import stands.
@@ -56,11 +59,12 @@ type ImportState struct {
 	// Top is how Dir is named on every screen (TopName).
 	Top string `json:"top"`
 	// "plan" while the folder is read to know what comes in, "import" while
-	// it is copied.
+	// it is copied, "takeout" while a takeout's zips are unpacked and placed.
 	Kind string `json:"kind,omitempty"`
 	// The file being read or copied, N of Of; Done of Total its bytes.
 	// Stage says which: "read" (a copy reads first the dates that decide
-	// its folders) or "copy".
+	// its folders) or "copy"; a takeout's, "unpack" (a zip, N of Of) or
+	// "place" (a photo of those it brought).
 	Stage string `json:"stage,omitempty"`
 	N     int    `json:"n"`
 	Of    int    `json:"of"`
@@ -131,6 +135,8 @@ func (im *Importing) Again() error {
 		return im.Plan(a)
 	case "import":
 		return im.Import(a)
+	case "takeout":
+		return im.Takeout(a)
 	}
 	return ErrNothingToRunAgain
 }
@@ -151,6 +157,25 @@ func (im *Importing) Import(a ImportAsk) error {
 	})
 }
 
+// Takeout brings a.Zips, a takeout downloaded by hand, into a.Profile, in
+// the background; its end is said as a copy's.
+func (im *Importing) Takeout(a ImportAsk) error {
+	if err := CheckProfile(a.Profile); err != nil {
+		return err
+	}
+	if len(a.Zips) == 0 {
+		return ErrNoZips
+	}
+	// Named on the screens, and its photos found at the end, by their folder.
+	a.Dir = filepath.Dir(a.Zips[0])
+	return im.start(a, "takeout", func(ctx context.Context, emit progress.Func, s *ImportState, _ library.Hashes) error {
+		result, err := ImportTakeout(ctx, a.Zips, a.Profile, emit)
+		done := result.Organized.Imported()
+		s.Imported = &done
+		return err
+	})
+}
+
 func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, progress.Func, *ImportState, library.Hashes) error) error {
 	// Looked at before the lock: a drive that does not answer must not
 	// hold up the window asking where things stand.
@@ -161,7 +186,7 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 		real = a.Dir
 	}
 	var from int64
-	if kind == "import" {
+	if kind != "plan" {
 		from = lastPhoto()
 	}
 	im.mu.Lock()
@@ -200,7 +225,7 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 			}
 		}
 	}
-	if kind == "import" {
+	if kind != "plan" {
 		im.from = from
 	}
 	im.state = ImportState{Running: true, ImportAsk: a, Top: top, Filed: filed, FiledVideos: videos, Kind: kind, Plan: plan, Card: card}
@@ -254,7 +279,7 @@ func (s *ImportState) record(e progress.Event) {
 		if e.Note == "video" {
 			s.FiledVideos = countIn(s.FiledVideos, e.Name)
 		}
-	case progress.Read, progress.Copy:
+	case progress.Read, progress.Copy, progress.Unpack, progress.Place:
 		// A new file starts at nothing; its bytes follow.
 		if e.N != s.N {
 			s.Done, s.Total = 0, 0
@@ -376,7 +401,7 @@ func (im *Importing) Arrived(n int) (PhotoList, error) {
 	im.mu.Lock()
 	dir, kind, from := im.state.Dir, im.state.Kind, im.from
 	im.mu.Unlock()
-	if kind != "import" {
+	if kind == "plan" || kind == "" {
 		return listOf([]GridPhoto{}, []string{}), nil
 	}
 	return Latest(n, from, sourceOf(dir))

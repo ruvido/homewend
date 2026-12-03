@@ -69,7 +69,6 @@ type Result struct {
 func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (Result, error) {
 	work := filepath.Join(f.Library, library.WorkDir, f.Target.Job)
 	parts := filepath.Join(work, "parts")
-	unpacked := filepath.Join(work, "unpacked")
 
 	st, err := loadState(work)
 	if err != nil {
@@ -88,7 +87,7 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 	// before that, even for a first download into a library or a profile
 	// not made yet.
 	profile := st.profileOf(f.Profile, f.Again)
-	for _, dir := range []string{filepath.Join(f.Library, profile), parts, unpacked} {
+	for _, dir := range []string{filepath.Join(f.Library, profile), parts} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return Result{}, err
 		}
@@ -136,76 +135,17 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 			return Result{}, err
 		}
 	}
-	home := filepath.Join(f.Library, profile)
-	years, err := newYears(f.Library, profile, manifest)
+	fl, err := openFiling(ctx, f.Library, profile, work, &st, manifest, library.Options{Location: f.Location, Account: f.Account, Profile: profile, SeparateMessaging: true}, emit)
 	if err != nil {
 		return Result{}, err
 	}
-	years.report(emit)
-
-	catalog, err := library.OpenCatalog(catalogPath(f.Library))
-	if err != nil {
-		return Result{}, err
-	}
-	defer catalog.Close()
-
-	// place moves what has been unpacked into the library: what came with its
-	// sidecar, or, once every part is here, all that is left. What still
-	// waits is shown in the library's unassigned folder, so that the library
-	// is never empty while the download is not.
-	var organized library.Organized
-	place := func(all bool) error {
-		items, err := library.ReadTakeout(unpacked)
-		if err != nil {
-			return err
-		}
-		// Arrived is arrived, filed or not: the year a photo belongs to is the
-		// manifest's, and does not wait for anything.
-		years.arrived(items, emit)
-		var waiting []library.Item
-		if !all {
-			ready := items[:0:0]
-			for _, item := range items {
-				if item.Sidecar != "" && !item.Shared {
-					ready = append(ready, item)
-				} else {
-					waiting = append(waiting, item)
-				}
-			}
-			items = ready
-		}
-		if len(items) > 0 {
-			// An import placing photos has the library: the download waits
-			// for its turn instead of moving files under it.
-			unlock, err := waitLibrary(ctx, f.Library, emit)
-			if err != nil {
-				return err
-			}
-			placed, err := library.Organize(items, f.Library, catalog, library.Options{Location: f.Location, Account: f.Account, Profile: profile, SeparateMessaging: true}, emit)
-			unlock()
-			organized.Add(placed)
-			if err != nil {
-				return err
-			}
-		}
-		shown, err := library.ShowUnassigned(home, waiting)
-		emit.Emit(progress.Event{Stage: progress.Unassigned, N: shown})
-		return err
-	}
-	// What a run that was stopped left unpacked.
-	if err := place(false); err != nil {
-		return Result{}, err
-	}
+	defer fl.catalog.Close()
 
 	for i, part := range f.Export.Parts {
 		path := filepath.Join(parts, part.Filename)
 		if !st.Unpacked[part.Filename] {
 			get := func() error { return download.Part(ctx, g, f.Target, part, i+2, of, parts, emit) }
-			unpack := func() error {
-				emit.Emit(progress.Event{Stage: progress.Unpack, N: i + 2, Of: of, Name: part.Filename})
-				_, err := library.UnpackPart(path, unpacked)
-				return err
-			}
+			unpack := func() error { return fl.unpack(path, i+2, of, emit) }
 			if err := get(); err != nil {
 				return Result{}, err
 			}
@@ -214,14 +154,7 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 			}); err != nil {
 				return Result{}, err
 			}
-			st.Unpacked[part.Filename] = true
-			if err := st.save(work); err != nil {
-				return Result{}, err
-			}
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return Result{}, err
-			}
-			if err := place(false); err != nil {
+			if err := fl.unpacked(ctx, part.Filename, emit); err != nil {
 				return Result{}, err
 			}
 		} else {
@@ -233,21 +166,129 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 			return Result{}, err
 		}
 	}
+	return fl.finish(ctx, manifest, emit)
+}
 
-	if err := place(true); err != nil {
+// filing is what a takeout's parts become once they are on this disk, for
+// a download and for zips downloaded by hand alike: each part unpacked in
+// turn into the work dir and recorded, and what came with it placed in the
+// library.
+type filing struct {
+	root, profile, work string
+	unpackedDir         string
+	st                  *state
+	opt                 library.Options
+	years               *years
+	catalog             *library.Catalog
+	organized           library.Organized
+}
+
+// openFiling counts the years against the manifest, opens the catalog, makes
+// the folder parts are unpacked in and places what a run that was stopped
+// left there. The caller closes the
+// catalog.
+func openFiling(ctx context.Context, root, profile, work string, st *state, manifest library.Manifest, opt library.Options, emit progress.Func) (*filing, error) {
+	years, err := newYears(root, profile, manifest)
+	if err != nil {
+		return nil, err
+	}
+	years.report(emit)
+	// Made first: it makes the catalog's folder too, in a new library.
+	unpacked := filepath.Join(work, "unpacked")
+	if err := os.MkdirAll(unpacked, 0o755); err != nil {
+		return nil, err
+	}
+	catalog, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
+		return nil, err
+	}
+	fl := &filing{root: root, profile: profile, work: work, unpackedDir: unpacked, st: st, opt: opt, years: years, catalog: catalog}
+	if err := fl.place(ctx, false, emit); err != nil {
+		catalog.Close()
+		return nil, err
+	}
+	return fl, nil
+}
+
+// unpack opens part path, number n of of, into the work dir.
+func (fl *filing) unpack(path string, n, of int, emit progress.Func) error {
+	emit.Emit(progress.Event{Stage: progress.Unpack, N: n, Of: of, Name: filepath.Base(path)})
+	_, err := library.UnpackPart(path, fl.unpackedDir)
+	return err
+}
+
+// unpacked records part name as unpacked, so no run opens it again, and
+// places what came with it.
+func (fl *filing) unpacked(ctx context.Context, name string, emit progress.Func) error {
+	fl.st.Unpacked[name] = true
+	if err := fl.st.save(fl.work); err != nil {
+		return err
+	}
+	return fl.place(ctx, false, emit)
+}
+
+// finish places all that is left, every part here, and counts the library
+// against the manifest; with none, there is nothing to count against.
+func (fl *filing) finish(ctx context.Context, manifest library.Manifest, emit progress.Func) (Result, error) {
+	if err := fl.place(ctx, true, emit); err != nil {
 		return Result{}, err
 	}
-
-	verification, err := verifyIn(f.Library, profile, manifest)
+	if len(manifest.Media) == 0 {
+		return Result{Organized: fl.organized}, nil
+	}
+	verification, err := verifyIn(fl.root, fl.profile, manifest)
 	if err != nil {
 		return Result{}, err
 	}
 	// Kept, so the takeouts list says what of it is here without counting again.
-	st.Checked = &checked{Declared: verification.Declared, Present: verification.Present}
-	if err := st.save(work); err != nil {
+	fl.st.Checked = &checked{Declared: verification.Declared, Present: verification.Present}
+	if err := fl.st.save(fl.work); err != nil {
 		return Result{}, err
 	}
-	return Result{Organized: organized, Verification: verification}, nil
+	return Result{Organized: fl.organized, Verification: verification}, nil
+}
+
+// place moves what has been unpacked into the library: what came with its
+// sidecar, or, once every part is here, all that is left. What still
+// waits is shown in the library's unassigned folder, so that the library
+// is never empty while the download is not.
+func (fl *filing) place(ctx context.Context, all bool, emit progress.Func) error {
+	items, err := library.ReadTakeout(fl.unpackedDir)
+	if err != nil {
+		return err
+	}
+	// Arrived is arrived, filed or not: the year a photo belongs to is the
+	// manifest's, and does not wait for anything.
+	fl.years.arrived(items, emit)
+	var waiting []library.Item
+	if !all {
+		ready := items[:0:0]
+		for _, item := range items {
+			if item.Sidecar != "" && !item.Shared {
+				ready = append(ready, item)
+			} else {
+				waiting = append(waiting, item)
+			}
+		}
+		items = ready
+	}
+	if len(items) > 0 {
+		// An import placing photos has the library: the download waits
+		// for its turn instead of moving files under it.
+		unlock, err := waitLibrary(ctx, fl.root, emit)
+		if err != nil {
+			return err
+		}
+		placed, err := library.Organize(items, fl.root, fl.catalog, fl.opt, emit)
+		unlock()
+		fl.organized.Add(placed)
+		if err != nil {
+			return err
+		}
+	}
+	shown, err := library.ShowUnassigned(filepath.Join(fl.root, fl.profile), waiting)
+	emit.Emit(progress.Event{Stage: progress.Unassigned, N: shown})
+	return err
 }
 
 // already says that a part a run before brought is here: whoever watches a
@@ -272,6 +313,11 @@ type years struct {
 // library off the disk: a run that carries on starts from where the last one
 // stopped, not from nothing.
 func newYears(libraryRoot, profile string, manifest library.Manifest) (*years, error) {
+	// Zips downloaded by hand may come without their manifest: no year is
+	// known, and the library is not walked for one.
+	if len(manifest.Media) == 0 {
+		return &years{}, nil
+	}
 	found, err := verifyIn(libraryRoot, profile, manifest)
 	if err != nil {
 		return nil, err

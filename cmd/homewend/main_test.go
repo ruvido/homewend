@@ -366,13 +366,24 @@ func TestImportReadsItsFolderWhereverTheFlagsAre(t *testing.T) {
 		{[]string{"/card", "--json", "--dry-run"}, "/card", true, false},
 		{[]string{"/card"}, "/card", false, false},
 		{[]string{"--dry-run", "/card", "/other"}, "/card", true, true},
-		{[]string{"/card", "/other", "--dry-run"}, "/card", false, true},
+		{[]string{"/card", "/other", "--dry-run"}, "/card", true, true},
 		{[]string{"--dry-run"}, "", true, false},
 	} {
 		w := importArgs(c.args)
 		if w.dir != c.dir || w.dryRun != c.dryRun || w.more != c.more {
 			t.Errorf("importArgs(%q) = %q, %v, %v; want %q, %v, %v", c.args, w.dir, w.dryRun, w.more, c.dir, c.dryRun, c.more)
 		}
+	}
+}
+
+// A takeout's zips are all taken, the flags among them; a folder is no zip.
+func TestImportReadsATakeoutsZips(t *testing.T) {
+	w := importArgs([]string{"a-001.zip", "--profile", "ron", "a-002.ZIP"})
+	if strings.Join(w.zips, " ") != "a-001.zip a-002.ZIP" || w.profile != "ron" {
+		t.Errorf("zips %q, profile %q", w.zips, w.profile)
+	}
+	if w := importArgs([]string{"/card"}); w.zips != nil {
+		t.Errorf("a folder read as zips: %q", w.zips)
 	}
 }
 

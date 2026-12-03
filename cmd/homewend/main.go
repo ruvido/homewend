@@ -775,6 +775,9 @@ func importCommand(args []string) int {
 		}
 		w.dir, w.card = card.Path, true
 	}
+	if w.zips != nil {
+		return importTakeout(w, args)
+	}
 	dir := w.dir
 	if w.more {
 		return w.failed(text["import one folder"], text["one folder hint"])
@@ -824,9 +827,9 @@ func importCommand(args []string) int {
 }
 
 // importArgs reads import's words: the folder, whether --dry-run was given,
-// and whether more than one folder was. The flags may come before the folder
-// or after it: Go's parser stops at the first word that is not a flag, so
-// what follows the folder is parsed again.
+// and whether more than one folder was, or a takeout's zips. The flags may
+// come before the folder or after it: Go's parser stops at the first word
+// that is not a flag, so what follows each word is parsed again.
 func importArgs(args []string) importWords {
 	flags := newFlags("import")
 	dry := flags.Bool("dry-run", false, "only tell what would happen")
@@ -838,12 +841,23 @@ func importArgs(args []string) importWords {
 	var dates, include listFlags
 	flags.Var(&dates, "date", "NAMES=WHEN: the right date of photos whose camera had it wrong")
 	flags.Var(&include, "include", "FOLDER: a folder that stays out by itself (a project, no camera data) brought in")
-	flags.Parse(bareBringBack(args))
-	dir := flags.Arg(0)
-	if flags.NArg() > 0 {
-		flags.Parse(flags.Args()[1:])
+	var words []string
+	for rest := bareBringBack(args); ; rest = flags.Args()[1:] {
+		flags.Parse(rest)
+		if flags.NArg() == 0 {
+			break
+		}
+		words = append(words, flags.Arg(0))
 	}
-	return importWords{dir: dir, dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, bringBack: back, more: dir != "" && flags.NArg() > 0}
+	w := importWords{dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, bringBack: back}
+	if len(words) > 0 {
+		w.dir, w.more = words[0], len(words) > 1
+	}
+	// A takeout downloaded by hand is its zips, one or many.
+	if strings.EqualFold(filepath.Ext(w.dir), ".zip") {
+		w.zips = words
+	}
+	return w
 }
 
 // bareBringBack gives an empty value, all as asked reads it, to a
@@ -932,6 +946,8 @@ type importWords struct {
 	card      bool // a card was found, no folder named
 	json      bool
 	more      bool // more than one folder
+	// zips are a takeout downloaded by hand, given instead of a folder
+	zips []string
 }
 
 // asked is what the person said on the command line, as the engine hears
@@ -1032,17 +1048,9 @@ func (w importWords) failed(said string, hints ...string) int {
 func importCopy(w importWords, args []string) int {
 	ctx, stop := interrupted()
 	defer stop()
-	if _, code := libraryFor(ctx, "", w.json, text["no library ask"]); code != exitOK {
+	profile, code := w.whose(ctx)
+	if code != exitOK {
 		return code
-	}
-	profile, err := pickProfile(ctx, w.profile, w.json)
-	if errors.Is(err, errNoProfile) {
-		// No Google account, no profile yet: a card needs no sign-in, only
-		// a name for whose photos these are.
-		return w.failed(text["import whose"], fmt.Sprintf(text["import whose hint"], typed()))
-	}
-	if err != nil {
-		return newPrinter(w.json).fail(err)
 	}
 	out := begin(args)
 	defer out.close()
@@ -1065,6 +1073,52 @@ func importCopy(w importWords, args []string) int {
 	}
 	sayImport(out, w, summary{Counts: done.Counts, copied: done.Placed, undated: done.Undated, last: fresh})
 	return exitOK
+}
+
+// whose is the library and the profile an import goes in, said or asked;
+// the exit code when there is none.
+func (w importWords) whose(ctx context.Context) (string, int) {
+	if _, code := libraryFor(ctx, "", w.json, text["no library ask"]); code != exitOK {
+		return "", code
+	}
+	profile, err := pickProfile(ctx, w.profile, w.json)
+	if errors.Is(err, errNoProfile) {
+		// No Google account, no profile yet: a card needs no sign-in, only
+		// a name for whose photos these are.
+		return "", w.failed(text["import whose"], fmt.Sprintf(text["import whose hint"], typed()))
+	}
+	if err != nil {
+		return "", newPrinter(w.json).fail(err)
+	}
+	return profile, exitOK
+}
+
+// importTakeout brings in the zips of a takeout downloaded by hand, and
+// counts them against its manifest when one of them holds it.
+func importTakeout(w importWords, args []string) int {
+	// Nothing is known of what zips hold until they are unpacked.
+	if w.dryRun {
+		return w.failed(text["import zips dry run"])
+	}
+	ctx, stop := interrupted()
+	defer stop()
+	profile, code := w.whose(ctx)
+	if code != exitOK {
+		return code
+	}
+	out := begin(args)
+	defer out.close()
+	result, err := engine.ImportTakeout(ctx, w.zips, profile, out.event)
+	if err != nil {
+		return out.fail(err)
+	}
+	out.now(going{})
+	out.sorted(result.Organized)
+	// No zip held the manifest: nothing to count against.
+	if result.Verification.Declared == 0 {
+		return exitOK
+	}
+	return out.checked(result.Verification, "", 0)
 }
 
 // summary is what sayImport says of a look or its copy: the counts, what

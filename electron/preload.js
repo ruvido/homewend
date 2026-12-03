@@ -8,6 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('shell', {
 	setTheme: (theme) => ipcRenderer.send('theme', theme),
 	chooseFolder: (start) => ipcRenderer.invoke('choose-folder', start),
+	chooseZips: () => ipcRenderer.invoke('choose-zips'),
 	showInFolder: (path) => ipcRenderer.send('show-in-folder', path),
 	dragFile: (path) => ipcRenderer.send('drag-file', path),
 	openFolder: (path) => ipcRenderer.send('open-folder', path),

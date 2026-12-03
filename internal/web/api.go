@@ -535,6 +535,14 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		err := importing.Import(ask)
 		reply(w, importing.State(), err)
 	})
+	mux.HandleFunc("POST /api/import/takeout", func(w http.ResponseWriter, r *http.Request) {
+		ask, ok := askOf(w, r)
+		if !ok {
+			return
+		}
+		err := importing.Takeout(ask)
+		reply(w, importing.State(), err)
+	})
 	mux.HandleFunc("GET /api/import/arrived", func(w http.ResponseWriter, r *http.Request) {
 		list, err := importing.Arrived(6)
 		reply(w, list, err)

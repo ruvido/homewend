@@ -34,6 +34,8 @@ export const text = {
 	sourceFolderDetail: 'From a folder or a memory card',
 	sourceGoogle: 'Google Photos',
 	sourceGoogleDetail: 'From your Google account',
+	sourceTakeout: 'Google Takeout',
+	sourceTakeoutDetail: 'From downloaded .zip files',
 	sourceAperture: 'Aperture library',
 	sourceApertureDetail: 'From an .aplibrary',
 

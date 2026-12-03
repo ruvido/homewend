@@ -480,6 +480,8 @@ export interface ImportAsk {
 	link?: boolean;
 	/** Photos deleted from the library to bring in again, by name, or "all". */
 	bring_back?: string[];
+	/** A takeout downloaded by hand: its zips; dir is then their folder. */
+	zips?: string[];
 }
 
 /** Among the names to bring back, every photo deleted from the library. */
@@ -492,9 +494,9 @@ export interface ImportState extends Partial<ImportAsk> {
 	card?: boolean;
 	/** How the folder is named on every screen. */
 	top?: string;
-	kind?: 'plan' | 'import';
+	kind?: 'plan' | 'import' | 'takeout';
 	/** The file being read or copied, n of of; done of total its bytes. */
-	stage?: 'read' | 'copy';
+	stage?: 'read' | 'copy' | 'unpack' | 'place';
 	n: number;
 	of: number;
 	name?: string;
@@ -523,6 +525,7 @@ export const ejectCard = (path: string) => call<null>('POST', '/api/cards/eject'
 export const againImport = () => call<ImportState>('POST', '/api/import/again');
 export const planImport = (ask: ImportAsk) => call<ImportState>('POST', '/api/import/plan', ask);
 export const startImport = (ask: ImportAsk) => call<ImportState>('POST', '/api/import', ask);
+export const startTakeout = (zips: string[], profile: string) => call<ImportState>('POST', '/api/import/takeout', { zips, profile });
 export const importThumbUrl = (path: string) => `/api/import/thumb?${q({ file: path })}`;
 export const getImport = () => call<ImportState>('GET', '/api/import');
 export const stopImport = () => call<ImportState>('POST', '/api/import/stop');

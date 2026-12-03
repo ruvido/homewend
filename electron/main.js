@@ -250,6 +250,14 @@ async function open() {
 		});
 		return r.canceled ? '' : r.filePaths[0];
 	});
+	// A takeout downloaded by hand comes as many zips, chosen together.
+	ipcMain.handle('choose-zips', async () => {
+		const r = await dialog.showOpenDialog(win, {
+			properties: ['openFile', 'multiSelections'],
+			filters: [{ name: 'Zip', extensions: ['zip'] }]
+		});
+		return r.canceled ? [] : r.filePaths;
+	});
 	nativeTheme.on('updated', () => {
 		win.setBackgroundColor(theme('bg'));
 		if (process.platform !== 'darwin' && windowButtons) win.setTitleBarOverlay(overlay());
