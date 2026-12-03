@@ -99,6 +99,7 @@ func (s *Server) ListenPhones() error {
 	}
 	// Quitting ends an upload under way too: the phone sends it again.
 	s.phones.srv.BaseContext = func(net.Listener) context.Context { return s.ctx }
+	go engine.KeepPermits(s.ctx)
 	return nil
 }
 

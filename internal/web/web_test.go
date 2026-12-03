@@ -299,7 +299,7 @@ func TestUnpairedPhonesThroughTheAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		phone, _, err := engine.Pair(code, p.name)
+		phone, _, err := engine.Pair(code, p.name, "")
 		if err != nil {
 			t.Fatal(err)
 		}

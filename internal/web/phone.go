@@ -38,7 +38,9 @@ const (
 // features are the calls a phone may find, or not on an older computer;
 // "live": a Live Photo is one entry of the library (docs/library.md).
 // Copies are said beside them, as "copies": true (docs/edit.md, "Copies").
-var features = []string{"marks", "edits", "library", "dates", "empty", "live"}
+// "permit": the library's id and the phone's permit are handed over
+// (docs/license.md).
+var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit"}
 
 // phoneListener is the second listener, on the local network, for the
 // phones' calls only: nothing of /api/ is reachable from it. Over TLS with
@@ -258,18 +260,24 @@ func askedHash(w http.ResponseWriter, r *http.Request) (string, bool) {
 func phoneRoutes(l *phoneListener) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Code, Name string }
+		// Install is the phone's own id, for its trial; an older phone sends none.
+		var in struct{ Code, Name, Install string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAsk)).Decode(&in); err != nil || in.Name == "" {
 			phoneError(w, http.StatusBadRequest, "a code and a name are needed")
 			return
 		}
-		phone, token, err := engine.Pair(in.Code, in.Name)
+		phone, token, err := engine.Pair(in.Code, in.Name, in.Install)
 		if err != nil {
 			phoneReply(w, nil, err)
 			return
 		}
 		host, _ := os.Hostname()
-		phoneReply(w, map[string]any{"phone": phone.ID, "token": token, "computer": host, "owner": phone.Profile, "ownerId": phone.OwnerID, "features": features, "copies": true}, nil)
+		paired := map[string]any{"phone": phone.ID, "token": token, "computer": host, "owner": phone.Profile, "ownerId": phone.OwnerID, "features": features, "copies": true}
+		withPermit(paired, phone)
+		if phone.PermitError != "" {
+			paired["permit_error"] = phone.PermitError
+		}
+		phoneReply(w, paired, nil)
 	})
 	// The phone asks, when it opens, whether it is still paired, with whom,
 	// and where the computer is now: an address changed meanwhile heals.
@@ -277,6 +285,7 @@ func phoneRoutes(l *phoneListener) http.Handler {
 		heard(phone, r.RemoteAddr)
 		host, _ := os.Hostname()
 		hello := map[string]any{"computer": host, "owner": phone.Profile, "ownerId": phone.OwnerID, "hosts": l.hosts(), "features": features, "copies": true}
+		withPermit(hello, engine.RenewPermit(phone))
 		// The library unanswered (its disk away, a catalog not read): hello
 		// still says the phone is paired and where the computer is.
 		if lib, err := engine.LibraryOf(phone); err == nil && lib.Known {
@@ -405,6 +414,18 @@ func phoneRoutes(l *phoneListener) http.Handler {
 	}))
 	libraryRoutes(mux)
 	return mux
+}
+
+// withPermit adds to answer the library's id and phone's permit, those
+// there are.
+func withPermit(answer map[string]any, phone engine.Phone) {
+	lib, permit := engine.PermitOf(phone)
+	if lib != "" {
+		answer["library"] = lib
+	}
+	if permit != "" {
+		answer["permit"] = permit
+	}
 }
 
 // paired lets in only a request with the token of a paired phone.

@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/library"
+	"github.com/ruvido/homewend/internal/license/licensetest"
 )
 
 // A phone pairs with the code, then asks and sends as docs/phone.md says,
@@ -150,4 +152,52 @@ func hasDisk(out map[string]any) bool {
 	total, _ := disk["total"].(float64)
 	photos, _ := disk["photos"].(float64)
 	return total > 0 && photos > 0
+}
+
+// The library's id and the phone's permit are handed over at pairing, at
+// hello and with have; a trial used pairs with the reason instead.
+func TestThePermitIsHandedOver(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", cfg)
+	if err := engine.SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	licensetest.New(t)
+	h := phoneRoutes(&phoneListener{port: 1})
+	call := func(method, target, token, body string) map[string]any {
+		r := httptest.NewRequest(method, target, strings.NewReader(body))
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out map[string]any
+		json.NewDecoder(w.Body).Decode(&out)
+		return out
+	}
+	pair := func(install string) map[string]any {
+		code, err := engine.StartPairing("ron")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call("POST", "/v1/pair", "", `{"code":"`+code+`","name":"Pixel","install":"`+install+`"}`)
+	}
+
+	paired := pair("install-1")
+	token, _ := paired["token"].(string)
+	if paired["library"] == nil || paired["permit"] == nil || paired["permit_error"] != nil {
+		t.Fatalf("pairing: %v", paired)
+	}
+	hello := call("GET", "/v1/hello", token, "")
+	if hello["library"] != paired["library"] || hello["permit"] != paired["permit"] || !slices.Contains(hello["features"].([]any), any("permit")) {
+		t.Errorf("hello: %v", hello)
+	}
+	if have := call("POST", "/v1/have", token, `{"hashes":[]}`); have["library"] != paired["library"] || have["permit"] != paired["permit"] {
+		t.Errorf("have: %v", have)
+	}
+	if again := pair("install-2"); again["token"] == nil || again["permit"] != nil || again["permit_error"] != "trial_used" {
+		t.Errorf("a trial used: %v", again)
+	}
 }

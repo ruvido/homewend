@@ -24,7 +24,7 @@ func paired(t *testing.T, profile, name string) (Phone, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	phone, token, err := Pair(code, name)
+	phone, token, err := Pair(code, name, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestARenameIsFollowedEverywhere(t *testing.T) {
 	}
 	// A new code was for ron: it is papà rossi's now.
 	code, _ := StartPairing("papà rossi")
-	if p, _, err := Pair(code, "Tab"); err != nil || p.OwnerID != phone.OwnerID {
+	if p, _, err := Pair(code, "Tab", ""); err != nil || p.OwnerID != phone.OwnerID {
 		t.Errorf("paired again %+v %v", p, err)
 	}
 }

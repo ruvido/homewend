@@ -25,17 +25,17 @@ func TestACodePairsOnePhoneOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Pair("wrong", "Pixel"); !errors.Is(err, ErrBadCode) {
+	if _, _, err := Pair("wrong", "Pixel", ""); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("a wrong code: %v, want ErrBadCode", err)
 	}
-	phone, token, err := Pair(code, "Pixel")
+	phone, token, err := Pair(code, "Pixel", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if phone.Profile != "ron" {
 		t.Errorf("profile %q, want ron", phone.Profile)
 	}
-	if _, _, err := Pair(code, "Another"); !errors.Is(err, ErrBadCode) {
+	if _, _, err := Pair(code, "Another", ""); !errors.Is(err, ErrBadCode) {
 		t.Errorf("the code again: %v, want ErrBadCode", err)
 	}
 	if got, err := PhoneOf(token); err != nil || got.ID != phone.ID {
@@ -63,7 +63,7 @@ func TestAnOldCodePairsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	pairing.until = time.Now().Add(-time.Second)
-	if _, _, err := Pair(code, "Pixel"); !errors.Is(err, ErrBadCode) {
+	if _, _, err := Pair(code, "Pixel", ""); !errors.Is(err, ErrBadCode) {
 		t.Errorf("%v, want ErrBadCode", err)
 	}
 }

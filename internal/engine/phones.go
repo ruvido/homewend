@@ -46,9 +46,14 @@ type Phone struct {
 	Left int `json:"left,omitempty"`
 	// Paused is a backup halted by Pause on the phone, until it goes again.
 	Paused bool `json:"paused,omitempty"`
+	// Permit is the newest the license server gave for it (docs/license.md).
+	Permit string `json:"permit,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`
+	// PermitError is why Pair got it no permit, as the phone is told:
+	// "trial_used".
+	PermitError string `json:"-"`
 }
 
 // Phones is phones.json: the phones, the port they reach this computer on,
@@ -62,6 +67,10 @@ type Phones struct {
 	// profile is renamed, so that a phone knows the library is still its
 	// person's under the new name.
 	Owners map[string]string `json:"owners,omitempty"`
+	// Refreshed is when the permits were last renewed, and Release the
+	// phones removed whose seat the server has not taken back yet.
+	Refreshed time.Time `json:"refreshed,omitzero"`
+	Release   []string  `json:"release,omitempty"`
 }
 
 // ownerOf is profile's owner id, made if it has none yet; made, whether it was.
@@ -106,11 +115,14 @@ const codeLife = 5 * time.Minute
 var phonesMu sync.Mutex
 
 // pairing is the one code shown on the computer, and the profile chosen
-// before it: a new code replaces it, a phone that uses it ends it.
+// before it: a new code replaces it, a phone that uses it ends it. The
+// phone's id is made with it, for the seat asked before the code is shown;
+// trial is a library with no license, whose phone asks for one as it pairs.
 var pairing struct {
 	sync.Mutex
-	code, profile string
-	until         time.Time
+	code, profile, phone, permit string
+	trial                        bool
+	until                        time.Time
 }
 
 func phonesPath() (string, error) {
@@ -164,14 +176,21 @@ func UpdatePhones(change func(*Phones) error) (Phones, error) {
 	return p, writeJSON(path, p)
 }
 
-// StartPairing makes the code a phone sends to pair, for profile.
+// StartPairing makes the code a phone sends to pair, for profile; none
+// when every seat of the library's license is taken (ErrNoSeat).
 func StartPairing(profile string) (string, error) {
 	if err := CheckProfile(profile); err != nil {
+		return "", err
+	}
+	phone := rand.Text()[:8]
+	permit, trial, err := seatFor(phone)
+	if err != nil {
 		return "", err
 	}
 	pairing.Lock()
 	defer pairing.Unlock()
 	pairing.code, pairing.profile, pairing.until = rand.Text(), profile, time.Now().Add(codeLife)
+	pairing.phone, pairing.permit, pairing.trial = phone, permit, trial
 	return pairing.code, nil
 }
 
@@ -182,12 +201,14 @@ func StopPairing() {
 	pairing.code = ""
 }
 
-// Pair takes the code the phone read, once, and gives the phone its token.
-func Pair(code, name string) (Phone, string, error) {
+// Pair takes the code the phone read, once, and gives the phone its token,
+// and its permit: the seat's, or a trial's for its install id. A trial
+// refused pairs it all the same.
+func Pair(code, name, install string) (Phone, string, error) {
 	pairing.Lock()
 	ok := pairing.code != "" && time.Now().Before(pairing.until) &&
 		subtle.ConstantTimeCompare([]byte(code), []byte(pairing.code)) == 1
-	profile := pairing.profile
+	profile, id, permit, trial := pairing.profile, pairing.phone, pairing.permit, pairing.trial
 	if ok {
 		pairing.code = ""
 	}
@@ -196,7 +217,11 @@ func Pair(code, name string) (Phone, string, error) {
 		return Phone{}, "", ErrBadCode
 	}
 	token := rand.Text()
-	phone := Phone{ID: rand.Text()[:8], Name: name, Profile: profile, Token: hashText(token), Paired: time.Now()}
+	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Permit: permit}
+	// A phone that sends no install id can have no trial (docs/license.md).
+	if trial && install != "" {
+		phone.Permit, phone.PermitError = trialFor(id, install)
+	}
 	_, err := UpdatePhones(func(p *Phones) error {
 		p.Phones = append(p.Phones, phone)
 		phone.OwnerID, _ = p.ownerOf(profile)
@@ -247,10 +272,11 @@ func PhoneOf(token string) (Phone, error) {
 }
 
 // Unpair forgets a phone, unpaired by "phone" or "computer": its token lets
-// it in no more, and its history stays.
+// it in no more, its history stays, and its seat is given back.
 func Unpair(id, by string) error {
 	defer stopWaiting(id)
 	defer forgetBackup(id)
+	defer releaseSeats()
 	_, err := UpdatePhones(func(p *Phones) error {
 		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
 		if i < 0 {
@@ -259,6 +285,7 @@ func Unpair(id, by string) error {
 		ph := p.Phones[i]
 		p.Unpaired = append(p.Unpaired, Unpaired{Name: ph.Name, Profile: ph.Profile, Paired: ph.Paired, Ended: time.Now(), Photos: ph.Photos, By: by})
 		p.Phones = slices.Delete(p.Phones, i, i+1)
+		p.Release = append(p.Release, id)
 		return nil
 	})
 	return err
@@ -333,6 +360,9 @@ type Held struct {
 	Archived []string `json:"archived"`
 	// Its library's marks; none with no library, or one that keeps none.
 	*library.Shelf
+	// The library's id and the phone's permit (docs/license.md).
+	Library string `json:"library,omitempty"`
+	Permit  string `json:"permit,omitempty"`
 }
 
 // Have splits the hashes phone asks about, by its own library: in it with
@@ -343,6 +373,7 @@ type Held struct {
 // nothing in: the phone asks about photos it means to delete as well.
 func Have(phone Phone, hashes []string) (Held, error) {
 	out := Held{Have: []string{}, Out: []string{}, Archived: []string{}}
+	out.Library, out.Permit = PermitOf(phone)
 	root, catalog, err := lookAtLibrary()
 	if err != nil {
 		return out, err
