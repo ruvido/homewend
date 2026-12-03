@@ -552,6 +552,8 @@
 						{#if photos > 0}<div><b>{photos.toLocaleString('en')}</b><span>{text.kindPhotos}</span></div>{/if}
 						{#if done.raw > 0}<div><b>{done.raw.toLocaleString('en')}</b><span>{text.kindRawOf}</span></div>{/if}
 						{#if done.videos > 0}<div><b>{done.videos.toLocaleString('en')}</b><span>{text.kindVideos}</span></div>{/if}
+						{#if done.albums}<div><b>{done.albums.toLocaleString('en')}</b><span>{text.kindAlbums}</span></div>{/if}
+						{#if done.guessed}<div><b>{done.guessed.toLocaleString('en')}</b><span>{text.kindEstimated}</span></div>{/if}
 						<div><b>{bytes(done.bytes)}</b><span>{text.onTheDisk}</span></div>
 						{#if done.unreadable > 0}<div class="warn"><b>{done.unreadable.toLocaleString('en')}</b><span>{text.importUnreadable}</span></div>{/if}
 					</div>

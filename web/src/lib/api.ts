@@ -457,6 +457,10 @@ export interface Imported extends Counts {
 	/** Of those placed, a camera's raw files and the videos: the rest are photos. */
 	raw: number;
 	videos: number;
+	/** Of those placed, dated by a guess: another app's date, a file's name. */
+	guessed?: number;
+	/** The albums they were filed in. */
+	albums?: number;
 }
 
 /** In the library and checked, by year and month; year "" month 0, the undated. */

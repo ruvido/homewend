@@ -421,6 +421,8 @@ export const text = {
 	kindRawOf: 'of them RAW',
 	kindVideos: 'videos',
 	onTheDisk: 'on the disk',
+	kindAlbums: 'albums',
+	kindEstimated: 'estimated dates',
 	importArrived: 'Just arrived',
 	notCopied: 'Not copied',
 	nPhotos: (n: number) => count(n, 'photo'),

@@ -30,6 +30,10 @@ type Imported struct {
 	// Of them, a camera's raw files and the videos: the rest are photos.
 	Raw    int `json:"raw"`
 	Videos int `json:"videos"`
+	// Of them, those dated by a guess: another app's date, a file's name.
+	Guessed int `json:"guessed,omitempty"`
+	// The albums the photos in were filed in, new or already there.
+	Albums int `json:"albums,omitempty"`
 	Counts
 }
 
@@ -101,6 +105,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		return done, err
 	}
 	in := chosen(f, groups, how.Choice)
+	albums := map[string]bool{}
 	done.LeftOut = leftOut(groups, how.Choice)
 	items := slices.DeleteFunc(slices.Clone(f.Items), func(item Item) bool { return !in[item.Path] })
 	seen := map[string]bool{}
@@ -182,6 +187,9 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			if err := fileKnownInAlbums(key, item.Albums, root, catalog, opt); err != nil {
 				return done, err
 			}
+			for _, a := range item.Albums {
+				albums[a] = true
+			}
 			continue
 		}
 		// Brought back, it is filed as new. The arrivals were emptied, so it
@@ -227,6 +235,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
+		if filed.Kind == DateGuessed {
+			done.Guessed++
+		}
+		for _, a := range item.Albums {
+			albums[a] = true
+		}
 		// A date given goes beside the copy too, for the photo apps that
 		// read it there.
 		if dated {
@@ -252,6 +266,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		return done, err
 	}
 	moved(all)
+	done.Albums = len(albums)
 	done.end(done.Placed)
 	return done, nil
 }
