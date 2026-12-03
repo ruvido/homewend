@@ -142,11 +142,15 @@ func send(ctx context.Context, method, path string, body []byte, h http.Header, 
 	}
 	defer res.Body.Close()
 	switch {
-	case res.StatusCode >= 500:
+	// Busy, or a 4xx with no code of the contract's (a proxy's page): the
+	// server did not say no, and is asked again later.
+	case res.StatusCode >= 500, res.StatusCode == http.StatusTooManyRequests:
 		return fmt.Errorf("%w: %s", ErrNoAnswer, res.Status)
 	case res.StatusCode >= 400:
 		var e struct{ Error string }
-		json.NewDecoder(res.Body).Decode(&e)
+		if json.NewDecoder(res.Body).Decode(&e) != nil || e.Error == "" {
+			return fmt.Errorf("%w: %s", ErrNoAnswer, res.Status)
+		}
 		return &Error{Status: res.StatusCode, Code: e.Error}
 	case out == nil || res.StatusCode == http.StatusNoContent:
 		return nil

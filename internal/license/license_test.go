@@ -126,13 +126,22 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 		t.Errorf("%d nonces asked, not one a call", got)
 	}
 
-	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "down", http.StatusBadGateway)
-	}))
-	defer failing.Close()
-	license.BaseURL = failing.URL
-	if _, err := license.License(ctx, key); !errors.Is(err, license.ErrNoAnswer) {
-		t.Errorf("a 502: %v, want ErrNoAnswer", err)
+	// Only a code of the contract's is a refusal: a proxy's page or a
+	// server busy is no answer.
+	for _, status := range []int{http.StatusBadGateway, http.StatusNotFound, http.StatusTooManyRequests} {
+		failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if status == http.StatusTooManyRequests {
+				w.WriteHeader(status)
+				w.Write([]byte(`{"error":"slow_down"}`))
+				return
+			}
+			http.Error(w, "not here", status)
+		}))
+		license.BaseURL = failing.URL
+		if _, err := license.License(ctx, key); !errors.Is(err, license.ErrNoAnswer) {
+			t.Errorf("a %d: %v, want ErrNoAnswer", status, err)
+		}
+		failing.Close()
 	}
 	s.Close()
 	license.BaseURL = s.URL
