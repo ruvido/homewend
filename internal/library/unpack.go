@@ -28,10 +28,12 @@ import (
 //
 // Running it again over the same part is harmless: files are rewritten whole,
 // and a link that already exists is left alone. ctx stops it between two
-// files of a zip: a stop does not wait for the whole part.
-func UnpackPart(ctx context.Context, path, dstDir string) (int, error) {
-	if strings.HasSuffix(path, ".zip") {
-		return unpackOne(ctx, path, dstDir)
+// files of a zip: a stop does not wait for the whole part. Only a zip's
+// files under folder come out, all of them when it is "": a takeout made
+// by hand holds other products than Photos, which never touch the disk.
+func UnpackPart(ctx context.Context, path, dstDir, folder string) (int, error) {
+	if isZip(path) {
+		return unpackOne(ctx, path, dstDir, folder)
 	}
 	target := filepath.Join(dstDir, "Takeout", "Google Photos", filepath.Base(path))
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -55,12 +57,17 @@ func linked(path, target string) bool {
 	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
-// MediaBytes is how much the photos and videos of a part take once
-// unpacked, read off the zip's directory without unpacking it; a part that
-// is no zip is a video, whole. Google's other products, in a takeout made
-// by hand, take no room in the library and are not counted.
-func MediaBytes(path string) (int64, error) {
-	if !strings.HasSuffix(path, ".zip") {
+// IsPart is whether the file at path can be a part of a takeout: a zip, or
+// a video too large for one, which Takeout gives bare.
+func IsPart(path string) bool { return isZip(path) || IsVideo(path) }
+
+func isZip(path string) bool { return strings.EqualFold(filepath.Ext(path), ".zip") }
+
+// UnpackedBytes is how much UnpackPart writes of a part, its files under
+// folder, read off the zip's directory without unpacking it; a part that
+// is no zip is a video, whole.
+func UnpackedBytes(path, folder string) (int64, error) {
+	if !isZip(path) {
 		info, err := os.Stat(path)
 		if err != nil {
 			return 0, err
@@ -74,11 +81,55 @@ func MediaBytes(path string) (int64, error) {
 	defer reader.Close()
 	var n int64
 	for _, entry := range reader.File {
-		if IsMedia(entry.Name) {
+		if strings.HasPrefix(entry.Name, folder) {
 			n += int64(entry.UncompressedSize64)
 		}
 	}
 	return n, nil
+}
+
+// PhotosFolder finds Google Photos' folder in the zips of a takeout,
+// "Takeout/<name>/": the one whose photos and videos have their sidecars
+// beside them. Its name is in the account's language, so it is known by
+// what it holds, not by what it is called. "" when no zip has one.
+func PhotosFolder(paths []string) (string, error) {
+	var media []string
+	sidecars := map[string]bool{}
+	for _, p := range paths {
+		if !isZip(p) {
+			continue
+		}
+		reader, err := zip.OpenReader(p)
+		if err != nil {
+			return "", damaged(fmt.Errorf("opening %s: %w", p, err))
+		}
+		for _, entry := range reader.File {
+			switch {
+			case strings.HasSuffix(entry.Name, ".json"):
+				sidecars[entry.Name] = true
+			case IsMedia(entry.Name):
+				media = append(media, entry.Name)
+			}
+		}
+		reader.Close()
+	}
+	// A photo's sidecar may travel in another zip: they are paired once
+	// every zip is read. Two of Google's names are enough to tell the
+	// folder; the others (cut short, numbered) need not be matched.
+	paired := map[string]int{}
+	for _, m := range media {
+		parts := strings.SplitN(m, "/", 3)
+		if len(parts) == 3 && (sidecars[m+".supplemental-metadata.json"] || sidecars[m+".json"]) {
+			paired[parts[0]+"/"+parts[1]+"/"]++
+		}
+	}
+	best := ""
+	for folder, n := range paired {
+		if n > paired[best] || n == paired[best] && folder < best {
+			best = folder
+		}
+	}
+	return best, nil
 }
 
 // ErrDamaged means a part's bytes are not what Google zipped: a file in it
@@ -95,7 +146,7 @@ func damaged(err error) error {
 	return err
 }
 
-func unpackOne(ctx context.Context, archivePath, dstDir string) (files int, err error) {
+func unpackOne(ctx context.Context, archivePath, dstDir, folder string) (files int, err error) {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return 0, damaged(fmt.Errorf("opening %s: %w", archivePath, err))
@@ -106,7 +157,7 @@ func unpackOne(ctx context.Context, archivePath, dstDir string) (files int, err 
 		if err := ctx.Err(); err != nil {
 			return files, err
 		}
-		if entry.FileInfo().IsDir() {
+		if entry.FileInfo().IsDir() || !strings.HasPrefix(entry.Name, folder) {
 			continue
 		}
 		// An archive that names a file outside the destination is either

@@ -130,7 +130,7 @@ func (c *Counts) end(fresh int) {
 // Imported says what Organize placed as a copy of a folder says it: the
 // end of a takeout's zips is shown as an import's.
 func (o Organized) Imported() Imported {
-	done := Imported{Placed: o.Placed, Bytes: o.Bytes, Undated: o.Undated, Videos: o.Videos, Raw: o.Raw, Counts: Counts{InLibrary: o.Skipped}}
+	done := Imported{Placed: o.Placed, Bytes: o.Bytes, Undated: o.Undated, Videos: o.Videos, Raw: o.Raw, Guessed: o.Guessed, Counts: Counts{InLibrary: o.Skipped}}
 	done.end(o.Placed)
 	return done
 }

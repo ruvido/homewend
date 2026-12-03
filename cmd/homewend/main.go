@@ -1105,11 +1105,6 @@ func importTakeout(w importWords, args []string) int {
 	if w.link || len(w.include) > 0 || len(w.dates) > 0 || len(w.bringBack) > 0 {
 		return w.failed(text["import zips flags"])
 	}
-	for _, p := range w.zips {
-		if !strings.EqualFold(filepath.Ext(p), ".zip") && !library.IsVideo(p) {
-			return w.failed(fmt.Sprintf(text["import zips not a part"], p))
-		}
-	}
 	ctx, stop := interrupted()
 	defer stop()
 	profile, code := w.whose(ctx)

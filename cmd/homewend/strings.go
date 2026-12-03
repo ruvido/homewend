@@ -325,7 +325,6 @@ Examples:
 	"import not a folder":    "%s is a file, not a folder",
 	"import zips dry run":    "--dry-run cannot tell what zips hold without unpacking them",
 	"import zips flags":      "--link, --include, --date and --bring-back are for a card or a folder, not a takeout's zips",
-	"import zips not a part": "%s is not a takeout's part: give its .zip files, and the videos it gave on their own",
 	"library gone":           "the library folder %s is not there: is its disk connected?",
 	"library gone hint":      "connect the library's disk, then run: **%s**",
 	"reading":                "Reading the photos",

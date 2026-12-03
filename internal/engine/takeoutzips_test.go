@@ -45,6 +45,7 @@ func TestTakeoutZipsDownloadedByHandAreImported(t *testing.T) {
 			"Takeout/Google Photos/Trip/a.jpg":                            "photo a",
 			"Takeout/Google Photos/Trip/a.jpg.supplemental-metadata.json": taken,
 			"Takeout/Drive/report.pdf":                                    "a document",
+			"Takeout/Drive/holiday.jpg":                                   "a picture in Drive",
 		}),
 		"takeout-002.zip": archive(t, map[string]string{
 			"Takeout/Google Photos/Photos from 2024/b.jpg.supplemental-metadata.json": taken,
@@ -102,7 +103,7 @@ func TestTakeoutZipsDownloadedByHandAreImported(t *testing.T) {
 		if err == nil && !d.IsDir() && strings.Contains(path, "zips") && !strings.HasSuffix(path, ".json") && !strings.HasSuffix(path, ".html") {
 			t.Errorf("left in the work dir: %s", path)
 		}
-		if err == nil && d.Name() == "report.pdf" {
+		if err == nil && (d.Name() == "report.pdf" || d.Name() == "holiday.jpg") {
 			t.Errorf("Drive's file is in the library: %s", path)
 		}
 		return nil
@@ -129,6 +130,11 @@ func TestTakeoutZipsDownloadedByHandAreImported(t *testing.T) {
 	if err != nil || strings.Contains(strings.Join(story, ", "), "already") {
 		t.Errorf("into another profile: %q, %v", story, err)
 	}
+
+	// A file that is no part is refused before anything is read.
+	if _, err := ImportTakeout(context.Background(), append(paths, filepath.Join(downloads, "TAKEOUT-003.ZIP.txt")), "ron", nil); !errors.As(err, new(NotAPartError)) {
+		t.Errorf("no part: %v", err)
+	}
 }
 
 // Without the zip that holds the manifest, the photos come all the same,
@@ -145,6 +151,13 @@ func TestTakeoutZipsWithoutTheManifestAreImported(t *testing.T) {
 		"Takeout/Google Photos/Photos from 2024/a.jpg.supplemental-metadata.json": `{"photoTakenTime":{"timestamp":"1721000000"}}`,
 	}), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	drive := filepath.Join(t.TempDir(), "takeout-009.zip")
+	if err := os.WriteFile(drive, archive(t, map[string]string{"Takeout/Drive/a.jpg": "a picture"}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportTakeout(context.Background(), []string{drive}, "ron", nil); !errors.Is(err, ErrNoPhotos) {
+		t.Errorf("Drive alone: %v", err)
 	}
 	result, err := ImportTakeout(context.Background(), []string{path}, "ron", nil)
 	if err != nil || result.Organized.Placed != 1 || result.Verification.Declared != 0 {
@@ -165,7 +178,8 @@ func TestTheWindowImportsATakeoutsZips(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "takeout-001.zip")
 	if err := os.WriteFile(path, archive(t, map[string]string{
-		"Takeout/Google Photos/Photos from 2024/a.jpg": "photo a",
+		"Takeout/Google Photos/Photos from 2024/a.jpg":      "photo a",
+		"Takeout/Google Photos/Photos from 2024/a.jpg.json": `{"photoTakenTime":{"timestamp":"1721000000"}}`,
 	}), 0o644); err != nil {
 		t.Fatal(err)
 	}

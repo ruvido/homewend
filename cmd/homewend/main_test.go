@@ -391,8 +391,7 @@ func TestImportReadsATakeoutsZips(t *testing.T) {
 	}
 }
 
-// What only a folder's copy understands, and a file that is no part, are
-// refused before anything is read.
+// What only a folder's copy understands is refused before anything is read.
 func TestATakeoutsImportRefusesWhatIsNotForIt(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -401,7 +400,6 @@ func TestATakeoutsImportRefusesWhatIsNotForIt(t *testing.T) {
 		{[]string{"a-001.zip", "--dry-run"}, "--dry-run cannot tell"},
 		{[]string{"a-001.zip", "--link"}, "are for a card or a folder"},
 		{[]string{"a-001.zip", "--date", "A.JPG=2020-01-01"}, "are for a card or a folder"},
-		{[]string{"a-001.zip", "report.pdf"}, "report.pdf is not a takeout's part"},
 	} {
 		out, code := homewendIn(t, t.TempDir(), append([]string{"import"}, c.args...)...)
 		if code != exitError || !strings.Contains(out, c.said) {

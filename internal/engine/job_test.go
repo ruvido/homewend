@@ -251,6 +251,10 @@ func TestJobRecordsWhenAStepBegan(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	jb.record(progress.Event{Stage: progress.Request})
 	jb.record(progress.Event{Stage: progress.Retry, Note: "no network"})
+	// Each photo placed is said filed: placing goes on, one step.
+	if jb.record(progress.Event{Stage: progress.Filed, Name: "2024", N: 7}) || jb.state.Stage != progress.Request {
+		t.Fatalf("a photo filed began a step: %s", jb.state.Stage)
+	}
 	if !jb.state.StageSince.Equal(began) {
 		t.Fatalf("the same step moved its start: %v, then %v", began, jb.state.StageSince)
 	}

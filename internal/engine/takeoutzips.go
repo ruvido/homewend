@@ -23,6 +23,16 @@ import (
 // ErrNoZips is a takeout's import asked with no part.
 var ErrNoZips = errors.New("no takeout zip given")
 
+// NotAPartError is a file given as a takeout's part that cannot be one.
+type NotAPartError struct{ Path string }
+
+func (e NotAPartError) Error() string {
+	return e.Path + " is not a takeout's part: give its .zip files, and the videos it gave on their own"
+}
+
+// ErrNoPhotos is a takeout's zips with no Google Photos in them.
+var ErrNoPhotos = errors.New("no Google Photos in these zips: none of their photos has its sidecar")
+
 // ImportTakeout brings into profile the photos of a takeout downloaded by
 // hand: its parts, as takeout.google.com gave them — zips, and the videos
 // too large for one, bare. They go through what a download goes through
@@ -43,6 +53,9 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 	}
 	var export takeout.Export
 	for _, path := range parts {
+		if !library.IsPart(path) {
+			return Result{}, NotAPartError{Path: path}
+		}
 		info, err := os.Stat(path)
 		if err != nil {
 			return Result{}, err
@@ -55,14 +68,24 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 	if err != nil {
 		return Result{}, err
 	}
-	// The parts are on a disk already: the room is what their photos and
-	// videos take once unpacked, each moved, not copied, into the library.
+	// Only Photos' folder comes out of the zips: Drive's, Gmail's and the
+	// others' files would take room, and their photos would pass for
+	// Google Photos'.
+	folder, err := library.PhotosFolder(parts)
+	if err != nil {
+		return Result{}, err
+	}
+	if folder == "" && slices.ContainsFunc(parts, func(p string) bool { return !library.IsVideo(p) }) {
+		return Result{}, ErrNoPhotos
+	}
+	// The parts are on a disk already: the room is what comes out of them,
+	// each file then moved, not copied, into the library.
 	var need int64
 	for i, path := range parts {
 		if st.Unpacked[export.Parts[i].Filename] {
 			continue
 		}
-		n, err := library.MediaBytes(path)
+		n, err := library.UnpackedBytes(path, folder)
 		if err != nil {
 			return Result{}, err
 		}
@@ -92,16 +115,25 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 		return Result{}, err
 	}
 	defer fl.catalog.Close()
-	fl.others = true
+	fl.folder = folder
+	// What these parts hold in the library, kept for a run that opens none
+	// and places nothing, a stopped one's too.
+	filed := st.Filed
+	defer func() {
+		if n := fl.organized.Placed + fl.organized.Skipped; n > 0 {
+			st.Filed = filed + n
+			if err := st.save(work); err != nil {
+				log.Printf("takeout import: %v", err)
+			}
+		}
+	}()
 	// The parts' bytes gone through, for the window's bar and time left.
 	var moved int64
-	fresh := false
 	for i, path := range parts {
 		part := export.Parts[i]
 		if st.Unpacked[part.Filename] {
 			emit.Emit(already(part, i+1, len(parts)))
 		} else {
-			fresh = true
 			if err := fl.unpack(ctx, path, i+1, len(parts), emit); err != nil {
 				return Result{Organized: fl.organized}, err
 			}
@@ -120,13 +152,9 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 		return result, err
 	}
 	o := &result.Organized
-	if fresh {
-		// What these parts hold in the library, for a run that opens none.
-		st.Filed += o.Placed + o.Skipped
-		err = st.save(work)
-	} else {
-		// Nothing opened: all they hold is in already.
-		o.Skipped += st.Filed
+	if o.Placed+o.Skipped == 0 {
+		// Nothing placed or found: all they hold is in already.
+		o.Skipped = filed
 	}
 	if o.Placed > 0 {
 		// The profile is offered by the window, as after a card's import.

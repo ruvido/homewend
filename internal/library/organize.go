@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +32,8 @@ type Organized struct {
 	// counts them.
 	Videos int `json:"videos"`
 	Raw    int `json:"raw"`
+	// Of those placed, the ones whose date is a guess.
+	Guessed int `json:"guessed"`
 	// Where each date came from, so the app can say how much it is guessing.
 	BySource map[DateSource]int `json:"by_source"`
 	// What made each photo. A quarter of a real library arrives through chats,
@@ -50,6 +51,7 @@ func (o *Organized) Add(more Organized) {
 	o.Undated += more.Undated
 	o.Videos += more.Videos
 	o.Raw += more.Raw
+	o.Guessed += more.Guessed
 	if o.BySource == nil {
 		o.BySource = map[DateSource]int{}
 	}
@@ -237,20 +239,16 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			if moved {
 				result.Bytes += size
 			}
-			// Its year and month, for the window that counts what came in,
-			// as an import says them.
-			kind := kindOf(item.Path)
-			switch kind {
+			switch kindOf(item.Path) {
 			case "video":
 				result.Videos++
 			case "raw":
 				result.Raw++
 			}
-			e := progress.Event{Stage: progress.Filed, Note: kind}
-			if !record.Taken.IsZero() {
-				e.Name, e.N = strconv.Itoa(record.Taken.Year()), int(record.Taken.Month())
+			if record.Kind == DateGuessed {
+				result.Guessed++
 			}
-			emit.Emit(e)
+			emit.Emit(filedEvent(item.Path, record.Taken))
 		}
 
 		if err := result.fileInAlbums(home, key, item.Albums, root, catalog, opt); err != nil {

@@ -223,14 +223,8 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		done.Placed += placed.Placed
 		done.Bytes += placed.Bytes
 		done.Undated += placed.Undated
-		// What it is, said once: for the counts and for the year it is filed in.
-		kind := kindOf(item.Path)
-		switch kind {
-		case "video":
-			done.Videos += placed.Placed
-		case "raw":
-			done.Raw += placed.Placed
-		}
+		done.Videos += placed.Videos
+		done.Raw += placed.Raw
 		filed, err := catalog.Photo(key)
 		if err != nil {
 			return done, err
@@ -252,11 +246,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// Its month, for the window that counts what came in by month: as
 		// it was filed, the catalog's date. bringIn dates it as the look
 		// does (the date given, else the camera's), so the two agree.
-		e := progress.Event{Stage: progress.Filed, Note: kind}
-		if !filed.Taken.IsZero() {
-			e.Name, e.N = strconv.Itoa(filed.Taken.Year()), int(filed.Taken.Month())
-		}
-		emit.Emit(e)
+		emit.Emit(filedEvent(item.Path, filed.Taken))
 	}
 	if len(items) > 0 {
 		handled += sizes[len(items)-1]
@@ -331,6 +321,17 @@ func fileKnownInAlbums(k Key, albums []string, root string, catalog *Catalog, op
 		return nil
 	}
 	return new(Organized).fileInAlbums(home, k, albums, root, catalog, opt)
+}
+
+// filedEvent says that the file at path is in the library, by the year and
+// month it is filed under, taken; none when it has no date. What it is goes
+// in its note, for the window's counts of videos.
+func filedEvent(path string, taken time.Time) progress.Event {
+	e := progress.Event{Stage: progress.Filed, Note: kindOf(path)}
+	if !taken.IsZero() {
+		e.Name, e.N = strconv.Itoa(taken.Year()), int(taken.Month())
+	}
+	return e
 }
 
 // kindOf is what a file is beside a photo: "video", "raw", or "".

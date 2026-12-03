@@ -48,12 +48,6 @@ func ReadTakeout(root string) ([]Item, error) {
 	return items, nil
 }
 
-// FromPhotos is whether item is Google Photos' own: a photo or a video, or
-// a file its sidecar is paired with — a Pixel's .MP, a Live Photo's video
-// Google left with no extension. A takeout made by hand holds Drive's,
-// Gmail's and Keep's files too, which are neither, and stay out.
-func (item Item) FromPhotos() bool { return IsMedia(item.Path) || item.Sidecar != "" }
-
 // albumOf returns the album a file sits in, or none when it is in a year folder.
 //
 // Takeout's layout is Takeout/Google Photos/<folder>/<file>, where <folder> is

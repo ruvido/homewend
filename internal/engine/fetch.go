@@ -182,9 +182,9 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 type filing struct {
 	root, profile, work string
 	unpackedDir         string
-	// others: the takeout was made by hand, and may hold Google's other
-	// products besides Photos: only Photos' own files are placed.
-	others    bool
+	// folder is the one folder of the zips unpacked, Photos', in a takeout
+	// made by hand; "" for a download, which holds Photos alone.
+	folder    string
 	st        *state
 	opt       library.Options
 	years     *years
@@ -222,7 +222,7 @@ func openFiling(ctx context.Context, root, profile, work string, st *state, mani
 // unpack opens part path, number n of of, into the work dir.
 func (fl *filing) unpack(ctx context.Context, path string, n, of int, emit progress.Func) error {
 	emit.Emit(progress.Event{Stage: progress.Unpack, N: n, Of: of, Name: filepath.Base(path)})
-	_, err := library.UnpackPart(ctx, path, fl.unpackedDir)
+	_, err := library.UnpackPart(ctx, path, fl.unpackedDir, fl.folder)
 	return err
 }
 
@@ -262,22 +262,6 @@ func (fl *filing) place(ctx context.Context, all bool, emit progress.Func) error
 	items, err := library.ReadTakeout(fl.unpackedDir)
 	if err != nil {
 		return err
-	}
-	if fl.others {
-		photos := items[:0:0]
-		for _, item := range items {
-			switch {
-			case item.FromPhotos():
-				photos = append(photos, item)
-			case all:
-				// A file of another product never gets a sidecar: once
-				// every part is here, it is gone from the work dir.
-				if err := os.Remove(item.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
-					return err
-				}
-			}
-		}
-		items = photos
 	}
 	// Arrived is arrived, filed or not: the year a photo belongs to is the
 	// manifest's, and does not wait for anything.

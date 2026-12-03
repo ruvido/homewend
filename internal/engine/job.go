@@ -413,6 +413,10 @@ func (jb *job) record(e progress.Event) bool {
 	case progress.Retry:
 		s.Retry = e.Note
 		return false
+	// Said after every photo placed, for an import's window: a download is
+	// still placing, and its step does not change with each photo.
+	case progress.Filed:
+		return false
 	case progress.Ready:
 		s.Export, s.Of, s.Total = e.Name, e.Of, e.Total
 	case progress.Waiting:
