@@ -227,3 +227,20 @@ func TestAGooglePhotosFolderThatCannotBeReadIsSaid(t *testing.T) {
 		t.Errorf("%d unreadable, err %v: want the folder counted", f.Unreadable, err)
 	}
 }
+
+func TestATakeoutInAnotherLanguageIsATakeout(t *testing.T) {
+	dir := t.TempDir()
+	taken := time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC).Unix()
+	write(t, dir, "Takeout/Google Foto/Foto del 2021/IMG_1.jpg", []byte("a photo"))
+	sidecar(t, dir, "Takeout/Google Foto/Foto del 2021/IMG_1.jpg", taken)
+	write(t, dir, "Takeout/Drive/notes.pdf", []byte("not Photos"))
+	for _, chosen := range []string{dir, filepath.Join(dir, "Takeout"), filepath.Join(dir, "Takeout/Google Foto")} {
+		f, err := ReadFolder(chosen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(f.Apps) != 1 || len(f.Items) != 1 || f.Items[0].Capture.Source != FromSidecar {
+			t.Errorf("%s: apps %v, items %+v, want the photo dated by its sidecar", chosen, f.Apps, f.Items)
+		}
+	}
+}

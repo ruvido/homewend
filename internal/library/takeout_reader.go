@@ -118,31 +118,37 @@ func albumOf(srcDir, file string) []string {
 // GoogleTakeout is the app whose export readTakeout reads.
 const GoogleTakeout = "Google Takeout"
 
-// isTakeout is whether dir, of name, is the Google Photos folder of a
-// Takeout unpacked by hand: of that name, in Takeout's own folder or with
-// Google's "Photos from <year>" and its sidecars in it. Only a folder of
-// that name is opened. root, chosen by the person, may be a Google Photos
-// folder by another name, or one year folder of it, with its sidecars.
+// isTakeout is whether dir is Google Photos' folder of a Takeout unpacked
+// by hand, as PhotosFolder knows it in the zips: its name is in the
+// account's language, so it is known by what it holds, photos with their
+// sidecars beside them. Looked for in a folder of Takeout's own, or in the
+// folder the person chose (root): Photos' folder, or one of its folders.
+// Only the folder and its own folders are opened: Photos keeps its photos
+// one level down, by album and year.
 func isTakeout(dir, root string) bool {
-	name := filepath.Base(dir)
-	switch {
-	case name == "Google Photos" && filepath.Base(filepath.Dir(dir)) == "Takeout":
-		return true
-	case name != "Google Photos" && dir != root:
+	inTakeout := filepath.Base(filepath.Dir(dir)) == "Takeout"
+	if !inTakeout && (dir != root || filepath.Base(dir) == "Takeout" || exists(filepath.Join(dir, "Takeout"))) {
 		return false
-	case yearFolder.MatchString(name):
-		return hasSidecar(dir)
+	}
+	if paired(dir) {
+		return true
 	}
 	entries, _ := os.ReadDir(dir)
 	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		return e.IsDir() && yearFolder.MatchString(e.Name()) && hasSidecar(filepath.Join(dir, e.Name()))
+		return e.IsDir() && !isSystem(e.Name()) && paired(filepath.Join(dir, e.Name()))
 	})
 }
 
-// hasSidecar is whether dir holds one of Google's sidecars.
-func hasSidecar(dir string) bool {
+// paired is whether a photo or a video in dir has its sidecar beside it.
+func paired(dir string) bool {
 	entries, _ := os.ReadDir(dir)
-	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.HasSuffix(e.Name(), ".json") })
+	names := map[string]bool{}
+	for _, e := range entries {
+		names[e.Name()] = true
+	}
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		return IsMedia(e.Name()) && slices.ContainsFunc(sidecarNames(e.Name()), func(n string) bool { return names[n] })
+	})
 }
 
 // readTakeout adds to f the photos of a Takeout's Google Photos folder,
