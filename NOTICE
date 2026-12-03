@@ -27,3 +27,8 @@ LibRaw.LICENSE.LGPL and LibRaw.COPYRIGHT. LibRaw's source, as built, is
 attached to each GitHub release that carries the app
 (LibRaw-0.21.5.tar.gz); with it and tools/libraw (the helper's source and
 build script), the helper can be relinked with another LibRaw.
+
+The recovery words are the BIP39 English wordlist
+(internal/license/english.txt), from
+https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt, by Marek
+Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe, under the MIT License.

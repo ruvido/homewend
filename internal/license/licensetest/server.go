@@ -1,0 +1,221 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package licensetest is a license server built from docs/license.md, for
+// tests: it checks every signature and nonce, and signs its permits with a
+// key of its own.
+package licensetest
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ruvido/homewend/internal/license"
+)
+
+// Server is the fake server. Its fields are the test's to set and read,
+// under its lock once calls run.
+type Server struct {
+	*httptest.Server
+	Key *ecdsa.PrivateKey // signs the permits, as kid "test"
+	sync.Mutex
+	Plans  map[string]string           // by library id; none when missing
+	Seated map[string][]string         // phones with a seat, by library id
+	Trials map[string]int64            // the trial's end, by library id
+	Phones map[string]string           // the phone each library's trial is for
+	Used   map[string]bool             // install ids that had a trial
+	Calls  map[string]int              // by path
+	Bodies map[string][]map[string]any // what each call sent, by path
+	nonces map[string]time.Time
+}
+
+// New starts a fake server and points the license client at it until t ends.
+func New(t testing.TB) *Server {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Key: key, Plans: map[string]string{}, Seated: map[string][]string{}, Trials: map[string]int64{},
+		Phones: map[string]string{}, Used: map[string]bool{}, Calls: map[string]int{}, Bodies: map[string][]map[string]any{},
+		nonces: map[string]time.Time{}}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	was := license.BaseURL
+	license.BaseURL = s.URL
+	t.Cleanup(func() { s.Close(); license.BaseURL = was })
+	return s
+}
+
+// Count is how many times path was called.
+func (s *Server) Count(path string) int {
+	s.Lock()
+	defer s.Unlock()
+	return s.Calls[path]
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	s.Lock()
+	defer s.Unlock()
+	s.Calls[r.URL.Path]++
+	if r.URL.Path == "/v1/challenge" {
+		nonce := rand.Text()
+		s.nonces[nonce] = time.Now()
+		answer(w, 200, map[string]string{"nonce": nonce})
+		return
+	}
+	body, _ := io.ReadAll(r.Body)
+	lib, code := s.signer(r, body)
+	if code != "" {
+		answer(w, 401, map[string]string{"error": code})
+		return
+	}
+	var in map[string]any
+	json.Unmarshal(body, &in)
+	s.Bodies[r.URL.Path] = append(s.Bodies[r.URL.Path], in)
+	phone, _ := in["phone"].(string)
+	plan := s.Plans[lib]
+	if plan == "" {
+		plan = "none"
+	}
+	switch r.Method + " " + r.URL.Path {
+	case "GET /v1/license":
+		answer(w, 200, s.status(lib, plan))
+	case "POST /v1/checkout":
+		if p, _ := in["plan"].(string); !slices.Contains([]string{"monthly", "yearly", "lifetime", "family"}, p) {
+			answer(w, 400, map[string]string{"error": "bad_plan"})
+			return
+		}
+		answer(w, 200, map[string]string{"url": "https://checkout.example/" + lib})
+	case "POST /v1/trial":
+		install, _ := in["install"].(string)
+		if s.Trials[lib] != 0 || s.Used[install] {
+			answer(w, 409, map[string]string{"error": "trial_used"})
+			return
+		}
+		s.Trials[lib], s.Phones[lib], s.Used[install] = time.Now().AddDate(0, 0, 10).Unix(), phone, true
+		if s.Plans[lib] == "" {
+			s.Plans[lib] = "trial"
+		}
+		answer(w, 200, map[string]string{"permit": s.permit(lib, "trial", phone, s.Trials[lib])})
+	case "POST /v1/seat":
+		switch {
+		case plan == "none" || plan == "trial":
+			answer(w, 402, map[string]string{"error": "no_license"})
+		case !slices.Contains(s.Seated[lib], phone) && len(s.Seated[lib]) >= seats(plan):
+			answer(w, 409, map[string]string{"error": "no_seat"})
+		default:
+			if !slices.Contains(s.Seated[lib], phone) {
+				s.Seated[lib] = append(s.Seated[lib], phone)
+			}
+			answer(w, 200, map[string]string{"permit": s.permit(lib, plan, phone, s.paidEnd())})
+		}
+	case "POST /v1/refresh":
+		permits := map[string]string{}
+		phones, _ := in["phones"].([]any)
+		for _, p := range phones {
+			p, _ := p.(string)
+			switch {
+			case slices.Contains(s.Seated[lib], p):
+				permits[p] = s.permit(lib, plan, p, s.paidEnd())
+			case s.Phones[lib] == p && s.Trials[lib] > time.Now().Unix():
+				permits[p] = s.permit(lib, "trial", p, s.Trials[lib])
+			}
+		}
+		answer(w, 200, map[string]any{"permits": permits})
+	case "POST /v1/release":
+		if i := slices.Index(s.Seated[lib], phone); i >= 0 {
+			s.Seated[lib] = slices.Delete(s.Seated[lib], i, i+1)
+			w.WriteHeader(204)
+			return
+		}
+		answer(w, 404, map[string]string{"error": "unknown_phone"})
+	case "POST /v1/apple":
+		if in["jws"] != "valid" {
+			answer(w, 400, map[string]string{"error": "apple_invalid"})
+			return
+		}
+		s.Plans[lib] = "yearly"
+		answer(w, 200, s.status(lib, "yearly"))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// signer is the library id of the key that signed r, or the error's code.
+func (s *Server) signer(r *http.Request, body []byte) (string, string) {
+	nonce := r.Header.Get("HW-Nonce")
+	made, ok := s.nonces[nonce]
+	delete(s.nonces, nonce)
+	if !ok || time.Since(made) > 5*time.Minute {
+		return "", "bad_nonce"
+	}
+	raw, err1 := base64.RawURLEncoding.DecodeString(r.Header.Get("HW-Key"))
+	sig, err2 := base64.RawURLEncoding.DecodeString(r.Header.Get("HW-Sig"))
+	pub, err3 := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return "", "bad_signature"
+	}
+	bodySum := sha256.Sum256(body)
+	signed := sha256.Sum256(fmt.Appendf(nil, "hw1\n%s\n%s\n%s\n%x", r.Method, r.URL.Path, nonce, bodySum))
+	if !ecdsa.VerifyASN1(pub, signed[:], sig) {
+		return "", "bad_signature"
+	}
+	id := sha256.Sum256(raw)
+	return base64.RawURLEncoding.EncodeToString(id[:]), ""
+}
+
+func (s *Server) status(lib, plan string) map[string]any {
+	state := "active"
+	if plan == "none" {
+		state = "none"
+	}
+	phones := []map[string]any{}
+	for _, p := range s.Seated[lib] {
+		phones = append(phones, map[string]any{"phone": p, "expires": s.paidEnd()})
+	}
+	return map[string]any{"plan": plan, "state": state, "expires": nil, "seats": seats(plan), "phones": phones}
+}
+
+func (s *Server) paidEnd() int64 { return time.Now().AddDate(1, 0, 0).Unix() }
+
+// permit is signed by the server's key, as the server makes them.
+func (s *Server) permit(lib, plan, phone string, exp int64) string {
+	payload, _ := json.Marshal(map[string]any{"v": 1, "kid": "test", "license": plan, "plan": plan,
+		"phone": phone, "library": lib, "iat": time.Now().Unix(), "exp": exp})
+	signed := "hw1." + base64.RawURLEncoding.EncodeToString(payload)
+	sum := sha256.Sum256([]byte(signed))
+	sig, _ := ecdsa.SignASN1(rand.Reader, s.Key, sum[:])
+	return signed + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+// Permit is a permit for phone of lib ending at exp, as the server signs them.
+func (s *Server) Permit(lib, phone string, exp int64) string {
+	return s.permit(lib, "lifetime", phone, exp)
+}
+
+func seats(plan string) int {
+	switch plan {
+	case "family":
+		return 4
+	case "none":
+		return 0
+	}
+	return 1
+}
+
+func answer(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}

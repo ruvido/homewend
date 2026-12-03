@@ -1,0 +1,175 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package license_test
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/ruvido/homewend/internal/license"
+	"github.com/ruvido/homewend/internal/license/licensetest"
+)
+
+// BIP39's own 128-bit vectors (github.com/trezor/python-mnemonic, vectors.json).
+var vectors = []struct{ entropy, words string }{
+	{"00000000000000000000000000000000", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"},
+	{"7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f", "legal winner thank year wave sausage worth useful legal winner thank yellow"},
+	{"80808080808080808080808080808080", "letter advice cage absurd amount doctor acoustic avoid letter advice cage above"},
+	{"ffffffffffffffffffffffffffffffff", "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong"},
+	{"9e885d952ad362caeb4efe34a8e91bd2", "ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic"},
+	{"c0ba5a8e914111210f2bd131f3d5e08d", "scheme spot photo card baby mountain device kick cradle pact join borrow"},
+	{"23db8160a31d3e0dca3688ed941adbf3", "cat swing flag economy stadium alone churn speed unique patch report train"},
+	{"f30f8c1da665478f49b001d94c5fc452", "vessel ladder alter error federal sibling chat ability sun glass valve picture"},
+}
+
+func seedOf(t *testing.T, h string) license.Seed {
+	var s license.Seed
+	if b, err := hex.DecodeString(h); err != nil || copy(s[:], b) != 16 {
+		t.Fatalf("seed %q", h)
+	}
+	return s
+}
+
+// A seed is BIP39's words, and the words give the seed back.
+func TestSeedWords(t *testing.T) {
+	for _, v := range vectors {
+		seed := seedOf(t, v.entropy)
+		if got := strings.Join(license.SeedWords(seed), " "); got != v.words {
+			t.Errorf("%s: %q, want %q", v.entropy, got, v.words)
+		}
+		if got, err := license.SeedFromWords(strings.Fields(strings.ToUpper(v.words))); err != nil || got != seed {
+			t.Errorf("%s back: %x %v", v.entropy, got, err)
+		}
+	}
+	for _, bad := range []string{
+		"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon", // checksum
+		"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",         // 11
+		"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon homewend",
+	} {
+		if _, err := license.SeedFromWords(strings.Fields(bad)); !errors.Is(err, license.ErrBadWords) {
+			t.Errorf("%q: %v, want ErrBadWords", bad, err)
+		}
+	}
+}
+
+// The same seed is the same library id, on any computer.
+func TestASeedIsOneLibraryID(t *testing.T) {
+	key, err := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := key.ID(); id != fixedID {
+		t.Errorf("id %q, want %q", id, fixedID)
+	}
+	other, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0e"))
+	if other.ID() == fixedID {
+		t.Error("another seed, the same id")
+	}
+}
+
+// fixedID was worked out apart from this code, from the contract alone.
+const fixedID = "Ay3PheVnVDC8C5F6eaoJsXj7SiFdXXaI76s8fRi_VCs"
+
+// Every call is signed with a nonce the server checks; a refusal is its
+// code, a server down or failing is no answer.
+func TestTheClientTalksAsTheContractSays(t *testing.T) {
+	s := licensetest.New(t)
+	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
+	ctx := context.Background()
+
+	if st, err := license.License(ctx, key); err != nil || st.Plan != "none" || st.Paid() {
+		t.Fatalf("license: %+v %v", st, err)
+	}
+	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
+		t.Errorf("a seat with no license: %v", err)
+	}
+	permit, err := license.Trial(ctx, key, "p1", "install-1")
+	if p, perr := license.ReadPermit(permit); err != nil || perr != nil || p.Phone != "p1" || p.Library != key.ID() || p.Exp == 0 {
+		t.Errorf("trial: %+v %v %v", p, err, perr)
+	}
+	if _, err := license.Trial(ctx, key, "p2", "install-2"); !license.Refused(err, "trial_used") {
+		t.Errorf("a second trial: %v", err)
+	}
+	if _, err := license.Checkout(ctx, key, "weekly"); !license.Refused(err, "bad_plan") {
+		t.Errorf("a plan not sold: %v", err)
+	}
+	if url, err := license.Checkout(ctx, key, "family"); err != nil || !strings.Contains(url, key.ID()) {
+		t.Errorf("checkout: %q %v", url, err)
+	}
+	if st, err := license.Apple(ctx, key, "valid"); err != nil || !st.Paid() {
+		t.Errorf("apple: %+v %v", st, err)
+	}
+	if _, err := license.Seat(ctx, key, "p2"); err != nil {
+		t.Errorf("a seat: %v", err)
+	}
+	if _, err := license.Seat(ctx, key, "p3"); !license.Refused(err, "no_seat") {
+		t.Errorf("a second seat on one: %v", err)
+	}
+	if got, err := license.Refresh(ctx, key, []string{"p1", "p2", "p9"}); err != nil || len(got) != 2 || got["p2"] == "" {
+		t.Errorf("refresh: %v %v", got, err)
+	}
+	if err := license.Release(ctx, key, "p2"); err != nil {
+		t.Errorf("release: %v", err)
+	}
+	if err := license.Release(ctx, key, "p2"); !license.Refused(err, "unknown_phone") {
+		t.Errorf("release again: %v", err)
+	}
+	if got := s.Count("/v1/challenge"); got != s.Count("/v1/license")+s.Count("/v1/seat")+s.Count("/v1/trial")+
+		s.Count("/v1/checkout")+s.Count("/v1/apple")+s.Count("/v1/refresh")+s.Count("/v1/release") {
+		t.Errorf("%d nonces asked, not one a call", got)
+	}
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer failing.Close()
+	license.BaseURL = failing.URL
+	if _, err := license.License(ctx, key); !errors.Is(err, license.ErrNoAnswer) {
+		t.Errorf("a 502: %v, want ErrNoAnswer", err)
+	}
+	s.Close()
+	license.BaseURL = s.URL
+	if _, err := license.License(ctx, key); !errors.Is(err, license.ErrNoAnswer) {
+		t.Errorf("a server down: %v, want ErrNoAnswer", err)
+	}
+}
+
+// The fake server refuses a signature that is not the call's, and a nonce
+// used once: what passes it is signed as the contract says.
+func TestTheServerChecksNonceAndSignature(t *testing.T) {
+	s := licensetest.New(t)
+	res, err := http.Post(s.URL+"/v1/challenge", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var challenge struct{ Nonce string }
+	json.NewDecoder(res.Body).Decode(&challenge)
+	res.Body.Close()
+	refused := func() string {
+		req, _ := http.NewRequest("GET", s.URL+"/v1/license", nil)
+		req.Header.Set("HW-Nonce", challenge.Nonce)
+		req.Header.Set("HW-Key", "BAAA")
+		req.Header.Set("HW-Sig", "MEUC")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var e struct{ Error string }
+		json.NewDecoder(res.Body).Decode(&e)
+		return e.Error
+	}
+	if got := refused(); got != "bad_signature" {
+		t.Errorf("a bad signature: %q", got)
+	}
+	if got := refused(); got != "bad_nonce" {
+		t.Errorf("a nonce used again: %q", got)
+	}
+}
