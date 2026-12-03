@@ -420,6 +420,8 @@ export const text = {
 	importEndWithoutDesc: 'What came in stays in; the rest can come in next time.',
 	importStopped: 'The import was stopped.',
 	importStoppedLead: 'What came in stays in your library. Look at the card again to bring the rest.',
+	importStoppedLeadFolder: 'What came in stays in your library. Choose the folder again to bring the rest.',
+	importStoppedNothing: 'Nothing was copied. Your library is as it was.',
 	imported: 'Imported.',
 	kindPhotos: 'photos',
 	kindRawOf: 'of them RAW',

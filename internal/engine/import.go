@@ -26,7 +26,7 @@ func (e LibraryGoneError) Error() string { return "the library folder " + e.Root
 // is made whole: a name given as the shell completes it, from here or from
 // /, is found below it. A folder not there is a card taken out: the window
 // asks for a card it saw a moment before.
-func readFolder(dir string) (string, library.Folder, error) {
+func readFolder(ctx context.Context, dir string) (string, library.Folder, error) {
 	dir, err := library.RealPath(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", library.Folder{}, FolderGoneError{Dir: dir}
@@ -34,7 +34,7 @@ func readFolder(dir string) (string, library.Folder, error) {
 	if err != nil {
 		return "", library.Folder{}, err
 	}
-	folder, err := library.ReadFolder(dir)
+	folder, err := library.ReadFolder(ctx, dir)
 	return dir, folder, err
 }
 
@@ -47,7 +47,7 @@ func PlanImport(ctx context.Context, dir string, opt library.PlanOptions, emit p
 			return library.ImportPlan{}, err
 		}
 	}
-	dir, folder, err := readFolder(dir)
+	dir, folder, err := readFolder(ctx, dir)
 	if err != nil {
 		return library.ImportPlan{}, err
 	}
@@ -83,7 +83,7 @@ func Import(ctx context.Context, dir, profile string, how library.ImportOptions,
 	// The photos' badge: the card's name, or the folder's, as the person
 	// put it in or chose it.
 	source := sourceOf(dir)
-	dir, folder, err := readFolder(dir)
+	dir, folder, err := readFolder(ctx, dir)
 	if err != nil {
 		return library.Imported{}, err
 	}

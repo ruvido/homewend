@@ -891,7 +891,7 @@ func TestAnEmptiedPhotoIsSkipped(t *testing.T) {
 		t.Errorf("%+v %v", done, err)
 	}
 	l.isErased(a)
-	folder, err := ReadFolder(card)
+	folder, err := ReadFolder(context.Background(), card)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -426,7 +427,7 @@ func TestAChangedFileIsNotShared(t *testing.T) {
 	}
 	defer c.Close()
 	write(t, root, "ron/2018/01/DSCF0002.JPG", []byte("changed"))
-	folder, err := ReadFolder(card)
+	folder, err := ReadFolder(context.Background(), card)
 	if err != nil {
 		t.Fatal(err)
 	}

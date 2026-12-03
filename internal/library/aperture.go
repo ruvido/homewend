@@ -4,6 +4,9 @@
 package library
 
 import (
+	"bytes"
+	"context"
+	"html"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -94,12 +97,15 @@ func isAperture(dir string) bool {
 // is kept beside the photos (Folder.Kept), never taken for a photo; only the
 // caches it makes again are left. An Aperture 3 library's Masters, or a file
 // Aperture referenced from its own folder, come in as photos, with no record.
-func (f *Folder) readAperture(dir string) error {
+func (f *Folder) readAperture(ctx context.Context, dir string) error {
 	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: Aperture})
 	albums := apertureAlbums(filepath.Join(dir, "ApertureData.xml"))
 	into := apertureKept(dir)
 	zones := map[string]*time.Location{}
 	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err != nil {
 			if path == dir {
 				return err
@@ -183,12 +189,73 @@ func apertureVersions(folder string) []apertureVersion {
 		if err != nil {
 			continue
 		}
-		var v apertureVersion
-		if _, err := plist.Unmarshal(data, &v); err == nil {
+		if v, ok := apertureVersionOf(data); ok {
 			versions = append(versions, v)
 		}
 	}
 	return versions
+}
+
+// apertureVersionOf reads the four keys a version's file is read for. A library
+// holds one file per version, each mostly its picture's EXIF and edits:
+// decoding them whole took most of the time of reading a library of ten
+// thousand photos, so the XML ones Aperture 1 and 2 write are scanned for
+// the top dictionary's keys only. Any other form is decoded whole.
+func apertureVersionOf(data []byte) (apertureVersion, bool) {
+	var v apertureVersion
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("<?xml")) {
+		_, err := plist.Unmarshal(data, &v)
+		return v, err == nil
+	}
+	depth, key := 0, ""
+	for rest := data; ; {
+		open := bytes.IndexByte(rest, '<')
+		if open < 0 {
+			return v, depth == 0
+		}
+		end := bytes.IndexByte(rest[open:], '>')
+		if end < 0 {
+			return v, false
+		}
+		tag := string(rest[open+1 : open+end])
+		rest = rest[open+end+1:]
+		if strings.HasSuffix(tag, "/") || strings.HasPrefix(tag, "?") || strings.HasPrefix(tag, "!") {
+			continue
+		}
+		switch tag {
+		case "dict", "array":
+			depth++
+			continue
+		case "/dict", "/array":
+			depth--
+			continue
+		}
+		if depth != 1 || strings.HasPrefix(tag, "/") {
+			continue
+		}
+		next := bytes.IndexByte(rest, '<')
+		if next < 0 {
+			return v, false
+		}
+		text := html.UnescapeString(string(rest[:next]))
+		if tag == "key" {
+			key = text
+			continue
+		}
+		switch key {
+		case "uuid":
+			v.UUID = text
+		case "projectUuid":
+			v.Project = text
+		case "imageTimeZoneName":
+			v.Zone = text
+		case "imageDate":
+			if t, err := time.Parse(time.RFC3339, text); err == nil {
+				v.Date = t
+			}
+		}
+		key = ""
+	}
 }
 
 func versionRank(path string) string {

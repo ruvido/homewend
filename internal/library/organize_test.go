@@ -4,6 +4,7 @@
 package library
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -335,7 +336,7 @@ func TestAPhotoNotPlacedIsNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(card)
+	folder, err := ReadFolder(context.Background(), card)
 	if err != nil {
 		t.Fatal(err)
 	}

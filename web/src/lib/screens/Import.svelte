@@ -195,15 +195,17 @@
 			im = { running: false, n: 0, of: 0, done: 0, total: 0, moved: 0, bytes: 0, error: said };
 		}
 	}
-	// A card or a folder comes in at once, each group as its kind says, like
-	// the command line; what stayed out is shown at the end (J1–J3).
-	function bringIn(dir: string) {
+	// A card comes in at once, each group as its kind says, like the command
+	// line; what stayed out is shown at the end (J1–J3). A folder chosen
+	// (look) is read first and copied only on the person's word (I2–I4): it
+	// may be a whole library, years of photos.
+	function bringIn(dir: string, look = false) {
 		if (!profile) return;
 		redates = [];
 		link = false;
 		choice = null;
 		bringBack = [];
-		start(() => startImport({ dir, profile }));
+		start(() => (look ? planImport : startImport)({ dir, profile }));
 	}
 	// After it: the look at the folder, to pick from a group left out, bring
 	// back what was deleted, or give dates; the copy that follows adds them.
@@ -282,7 +284,7 @@
 	}
 	async function chooseFolder() {
 		const picked = await window.shell?.chooseFolder();
-		if (picked) bringIn(picked);
+		if (picked) bringIn(picked, true);
 	}
 	// A takeout downloaded by hand: its zips, unpacked and filed as a
 	// download's; the end is shown as a copy's.
@@ -547,20 +549,21 @@
 	{:else if (view === 'done' || view === 'stopped') && im}
 		<!-- J3: what came in, by kind and by year; what did not, each shown on asking. -->
 		{@const done = im.imported}
+		{@const placed = done?.placed ?? 0}
 		<div class="end">
 			<div class="main">
 				<span class="pill" class:ok={view === 'done'}>{#if view === 'done'}<Icon name="check-circle" size={14} />{/if}{name}</span>
 				<!-- How it ended, as the engine says it. -->
 				{#if view === 'stopped'}
 					<h1 class="hero">{text.importStopped}</h1>
-					<p class="lead">{text.importStoppedLead}</p>
+					<p class="lead">{!placed ? text.importStoppedNothing : isCard ? text.importStoppedLead : text.importStoppedLeadFolder}</p>
 				{:else if done && done.outcome !== 'new'}
 					<h1 class="hero">{text.importNothingNew}</h1>
 					<p class="lead">{(text.doneLead[done.outcome as keyof typeof text.doneLead] ?? text.planLead[done.outcome])(done)}</p>
 				{:else}
 					<h1 class="hero">{text.imported}</h1>
 				{/if}
-				{#if done && done.placed > 0}
+				{#if done && placed > 0}
 					{@const photos = done.placed - done.videos}
 					<div class="numbers">
 						{#if photos > 0}<div><b>{photos.toLocaleString('en')}</b><span>{text.kindPhotos}</span></div>{/if}
@@ -574,9 +577,9 @@
 				{/if}
 				<div class="actions">
 					<PrimaryButton onclick={() => goto('/library')}>{text.seeLibraryNow}</PrimaryButton>
-					<SecondaryButton onclick={() => lookAt(null, true)}>{text.anyDatesWrong}</SecondaryButton>
+					{#if done && placed > 0}<SecondaryButton onclick={() => lookAt(null, true)}>{text.anyDatesWrong}</SecondaryButton>{/if}
 				</div>
-				{#if done && done.placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} />{/if}
+				{#if done && placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} />{/if}
 				{#if done && ((done.left_out?.length ?? 0) > 0 || done.deleted > 0 || done.in_library > 0)}
 					<div class="out">
 						<span class="outhead">{text.notCopied}</span>

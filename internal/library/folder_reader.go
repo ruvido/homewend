@@ -5,6 +5,7 @@ package library
 
 import (
 	"cmp"
+	"context"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -114,12 +115,15 @@ func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 // library, the folder or one in it, is read as Aperture keeps it
 // (readAperture); the Google Photos folder of a Takeout unpacked by hand,
 // as a Takeout (readTakeout).
-func ReadFolder(dir string) (Folder, error) {
+func ReadFolder(ctx context.Context, dir string) (Folder, error) {
 	f := Folder{Root: dir}
 	err := walk(dir, func(error) { f.Unreadable++ }, func(path string, entry fs.DirEntry) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if entry.IsDir() {
 			if (path == dir || strings.HasSuffix(entry.Name(), ".aplibrary")) && isAperture(path) {
-				if err := f.readAperture(path); err != nil {
+				if err := f.readAperture(ctx, path); err != nil {
 					return err
 				}
 				return filepath.SkipDir

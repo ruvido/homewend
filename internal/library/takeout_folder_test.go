@@ -4,6 +4,7 @@
 package library
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,7 +34,7 @@ func unpackedTakeout(t *testing.T) (string, int64) {
 
 func TestATakeoutUnpackedByHandIsReadAsATakeout(t *testing.T) {
 	dir, taken := unpackedTakeout(t)
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestAYearFolderGivesAYearAndNoMonth(t *testing.T) {
 	dir, _ := unpackedTakeout(t)
 	// No sidecar of its own: Google's folder says the year only.
 	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestATakeoutUnpackedOnAMacBringsNoSystemFiles(t *testing.T) {
 	gp := "Downloads/Takeout/Google Photos/"
 	write(t, dir, gp+"Trip/._IMG_0001.jpg", []byte("a Mac's twin"))
 	write(t, dir, gp+".Trashes/501/X.jpg", []byte("a Mac's trash"))
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func TestAFolderOfATakeoutThatCannotBeReadIsPassedOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(locked, 0o755)
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil || len(f.Items) != 2 || f.Unreadable != 1 {
 		t.Errorf("%d items, %d unreadable, err %v: want 2 photos and the folder counted", len(f.Items), f.Unreadable, err)
 	}
@@ -139,7 +140,7 @@ func TestATakeoutPartOfAlbumsOnlyIsATakeout(t *testing.T) {
 	taken := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
 	write(t, dir, "takeout-002/Takeout/Google Photos/Trip2/D.jpg", []byte("an album's photo"))
 	sidecar(t, dir, "takeout-002/Takeout/Google Photos/Trip2/D.jpg", taken)
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +152,7 @@ func TestATakeoutPartOfAlbumsOnlyIsATakeout(t *testing.T) {
 func TestAYearFolderChosenAloneIsATakeout(t *testing.T) {
 	dir, taken := unpackedTakeout(t)
 	year := filepath.Join(dir, "Downloads/Takeout/Google Photos/Photos from 2019")
-	f, err := ReadFolder(year)
+	f, err := ReadFolder(context.Background(), year)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func TestAFolderNamedLikeGooglesIsNotATakeout(t *testing.T) {
 	write(t, dir, "Pictures/Photos from 2019/a.jpg", exifPhoto("2019:05:05 10:00:00", "a"))
 	write(t, dir, "Pictures/Photos from 2019/notes.json", []byte("{}"))
 	write(t, dir, "Pictures/Family/2015/x.jpg", exifPhoto("2015:01:01 10:00:00", "x"))
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestTheEndSaysNoMonthForAYearFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestTheEndSaysNoMonthForAYearFolder(t *testing.T) {
 func TestAYearFolderPhotoShowsNoDay(t *testing.T) {
 	dir, _ := unpackedTakeout(t)
 	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +233,7 @@ func TestAGooglePhotosFolderThatCannotBeReadIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(gp, 0o755)
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil || f.Unreadable == 0 {
 		t.Errorf("%d unreadable, err %v: want the folder counted", f.Unreadable, err)
 	}
@@ -245,7 +246,7 @@ func TestATakeoutInAnotherLanguageIsATakeout(t *testing.T) {
 	sidecar(t, dir, "Takeout/Google Foto/Foto del 2021/IMG_1.jpg", taken)
 	write(t, dir, "Takeout/Drive/notes.pdf", []byte("not Photos"))
 	for _, chosen := range []string{dir, filepath.Join(dir, "Takeout"), filepath.Join(dir, "Takeout/Google Foto")} {
-		f, err := ReadFolder(chosen)
+		f, err := ReadFolder(context.Background(), chosen)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +261,7 @@ func TestPixelSidecarsCutShortAreFound(t *testing.T) {
 	// Google cuts a sidecar's name to 51 characters.
 	write(t, dir, "Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg", []byte("a Pixel's photo"))
 	writeJSON(t, dir, "Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg.supplemental-metad.json", 1672570000)
-	f, err := ReadFolder(filepath.Join(dir, "Takeout/Google Photos"))
+	f, err := ReadFolder(context.Background(), filepath.Join(dir, "Takeout/Google Photos"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func TestAFolderWithOnePairedAlbumIsNotATakeout(t *testing.T) {
 	write(t, dir, "myapp/package.json", []byte("{}"))
 	write(t, dir, "myapp/assets/icon.png", []byte("an icon"))
 	write(t, dir, "Holiday 2019/day1/DSC_1.jpg", exifPhoto("2019:08:01 10:00:00", "d"))
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +288,7 @@ func TestAFolderWithOnePairedAlbumIsNotATakeout(t *testing.T) {
 
 func TestTheLookAndTheCopyDateATakeoutAlike(t *testing.T) {
 	dir, _ := unpackedTakeout(t)
-	f, err := ReadFolder(dir)
+	f, err := ReadFolder(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

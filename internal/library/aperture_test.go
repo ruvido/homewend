@@ -5,6 +5,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -64,7 +65,7 @@ func apertureLibrary(t *testing.T) string {
 
 func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 	lib := apertureLibrary(t)
-	f, err := ReadFolder(lib)
+	f, err := ReadFolder(context.Background(), lib)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 	lib := apertureLibrary(t)
 	pictures := filepath.Dir(lib)
 	write(t, pictures, "loose.jpg", exifPhoto("2010:05:01 10:00:00", "a photo beside the library"))
-	f, err := ReadFolder(pictures)
+	f, err := ReadFolder(context.Background(), pictures)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 func TestAPlainFolderIsNoApertureLibrary(t *testing.T) {
 	card := cameraCard(t)
 	write(t, card, "ApertureData.xml", plistOf(""))
-	if f, _ := ReadFolder(card); len(f.Apps) != 0 {
+	if f, _ := ReadFolder(context.Background(), card); len(f.Apps) != 0 {
 		t.Errorf("a card with an ApertureData.xml and no project is read as %q", f.Apps)
 	}
 }
@@ -182,7 +183,7 @@ func TestPhotosAlreadyInTakeTheirAlbums(t *testing.T) {
 
 func TestADryRunDatesAsTheCopyDoes(t *testing.T) {
 	lib := apertureLibrary(t)
-	f, err := ReadFolder(lib)
+	f, err := ReadFolder(context.Background(), lib)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +268,7 @@ func TestApertureMastersAreOneGroup(t *testing.T) {
 	lib := apertureLibrary(t)
 	write(t, lib, "Masters/2010/01/01/a.jpg", exifPhoto("2010:01:01 10:00:00", "a"))
 	write(t, lib, "Masters/2010/01/02/b.jpg", exifPhoto("2010:01:02 10:00:00", "b"))
-	f, err := ReadFolder(lib)
+	f, err := ReadFolder(context.Background(), lib)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,5 +283,36 @@ func TestApertureMastersAreOneGroup(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, []string{".", "Holidays.approject"}) {
 		t.Errorf("groups %q, want the project and the library", names)
+	}
+}
+
+// A version's file is read for its own keys only: the same names in its
+// EXIF or edits below do not count, and a control character in them, which
+// a strict reader refuses, does not lose the photo its date.
+func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
+	data := plistOf(`<key>RKImageAdjustments</key><array><dict><key>uuid</key><string>an-edit</string></dict></array>
+<key>exifProperties</key><dict><key>imageDate</key><date>1999-01-01T00:00:00Z</date><key>Maker</key><string>` + "\x01" + `</string></dict>
+<key>isOriginalVersion</key><true/>
+<key>uuid</key><string>v-1</string>
+<key>projectUuid</key><string>p-1</string>
+<key>imageDate</key><date>2005-10-03T11:57:25Z</date>
+<key>imageTimeZoneName</key><string>America/Port-au-Prince</string>
+<key>name</key><string>Tom &amp; Jerry</string>`)
+	v, ok := apertureVersionOf(data)
+	want := apertureVersion{UUID: "v-1", Project: "p-1", Date: time.Date(2005, 10, 3, 11, 57, 25, 0, time.UTC), Zone: "America/Port-au-Prince"}
+	if !ok || v != want {
+		t.Fatalf("read %+v, %v; want %+v", v, ok, want)
+	}
+	if _, ok := apertureVersionOf(data[:len(data)/2]); ok {
+		t.Error("a file cut short is read as whole")
+	}
+}
+
+// A stop asked for while a library is being read ends the read.
+func TestReadingALibraryStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := ReadFolder(ctx, apertureLibrary(t)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("read on after a stop: %v", err)
 	}
 }
