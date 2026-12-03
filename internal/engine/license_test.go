@@ -190,3 +190,42 @@ func TestUnpairReleasesTheSeat(t *testing.T) {
 		t.Errorf("released %d times, %v left", up.Count("/v1/release"), p.Release)
 	}
 }
+
+// A trial the server did not answer at pairing is asked again at the
+// phone's next hello, and by the hourly round, until it is answered.
+func TestATrialNotAnsweredIsAskedAgain(t *testing.T) {
+	s := licensed(t)
+	s.Close()
+	phone := pairPhone(t, "install-1")
+	if phone.Permit != "" || phone.PermitError != "" || phone.Install != "install-1" {
+		t.Fatalf("permit %q, error %q, install %q", phone.Permit, phone.PermitError, phone.Install)
+	}
+	if got := RenewPermit(phone); got.Install != "install-1" {
+		t.Error("the install id dropped with the server still down")
+	}
+	up := licensetest.New(t)
+	renewed := RenewPermit(phone)
+	permitOf(t, renewed.Permit, phone)
+	if p, _ := LoadPhones(); p.Phones[0].Install != "" || p.Phones[0].Permit != renewed.Permit {
+		t.Errorf("kept %+v, want the permit and no install id", p.Phones[0])
+	}
+
+	other := pairPhone(t, "")
+	UpdatePhones(func(p *Phones) error { p.Phones[1].Install = "install-1"; return nil })
+	keepPermits()
+	if p, _ := LoadPhones(); p.Phones[1].Install != "" || p.Phones[1].Permit != "" || up.Count("/v1/trial") != 2 {
+		t.Errorf("%s after the round: %+v, %d trials", other.ID, p.Phones[1], up.Count("/v1/trial"))
+	}
+}
+
+// A phone whose trial was used costs no call at hello.
+func TestATrialUsedAsksNothingAtHello(t *testing.T) {
+	s := licensed(t)
+	pairPhone(t, "install-1")
+	phone := pairPhone(t, "install-2")
+	before := s.Count("/v1/challenge")
+	RenewPermit(phone)
+	if s.Count("/v1/challenge") != before {
+		t.Error("a hello with no permit asked the server")
+	}
+}

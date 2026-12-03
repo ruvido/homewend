@@ -48,6 +48,8 @@ type Phone struct {
 	Paused bool `json:"paused,omitempty"`
 	// Permit is the newest the license server gave for it (docs/license.md).
 	Permit string `json:"permit,omitempty"`
+	// Install is the phone's own id while its trial waits for the server.
+	Install string `json:"install,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`
@@ -220,7 +222,10 @@ func Pair(code, name, install string) (Phone, string, error) {
 	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Permit: permit}
 	// A phone that sends no install id can have no trial (docs/license.md).
 	if trial && install != "" {
-		phone.Permit, phone.PermitError = trialFor(id, install)
+		var err error
+		if phone.Permit, phone.PermitError, err = trialFor(id, install); err != nil {
+			phone.Install = install
+		}
 	}
 	_, err := UpdatePhones(func(p *Phones) error {
 		p.Phones = append(p.Phones, phone)

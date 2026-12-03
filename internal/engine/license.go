@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -119,19 +120,42 @@ func seatFor(phone string) (permit string, trial bool, err error) {
 }
 
 // trialFor is the trial's permit for phone, or the server's refusal the
-// phone is told: "trial_used".
-func trialFor(phone, install string) (permit, refused string) {
-	err := licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
+// phone is told: "trial_used". An error is no answer: the trial is asked
+// again, never lost to a server away for a minute.
+func trialFor(phone, install string) (permit, refused string, err error) {
+	err = licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
 		permit, err = license.Trial(ctx, k, phone, install)
 		return err
 	})
-	if license.Refused(err, "trial_used") {
-		return "", "trial_used"
-	}
-	if err != nil {
+	var e *license.Error
+	switch {
+	case license.Refused(err, "trial_used"):
+		return "", "trial_used", nil
+	// Refused otherwise, asking again changes nothing.
+	case errors.As(err, &e):
+		log.Printf("license: a trial for a phone: %v", err)
+		return "", "", nil
+	case err != nil:
 		log.Printf("license: a trial for a phone: %v", err)
 	}
-	return permit, ""
+	return permit, "", err
+}
+
+// trialAgain asks again for the trial of phone, paired while the server was
+// not reached, and keeps the answer: its permit, or none once refused.
+func trialAgain(phone Phone) Phone {
+	permit, _, err := trialFor(phone.ID, phone.Install)
+	if err != nil {
+		return phone
+	}
+	phone.Install, phone.Permit = "", cmp.Or(permit, phone.Permit)
+	UpdatePhones(func(p *Phones) error {
+		if i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID }); i >= 0 {
+			p.Phones[i].Install, p.Phones[i].Permit = "", phone.Permit
+		}
+		return nil
+	})
+	return phone
 }
 
 // PermitOf is the library's id and phone's permit, as the phone is handed
@@ -143,10 +167,15 @@ func PermitOf(phone Phone) (lib, permit string) {
 	return lib, phone.Permit
 }
 
-// RenewPermit is phone with its permit renewed when it has none or it ends
-// within renewWithin; the server unreachable, with the one it had.
+// RenewPermit is phone with its trial asked again, or its permit renewed
+// when it ends within renewWithin; the server unreachable, as it was. A
+// phone with no permit asks nothing: a trial used would cost a call at
+// every hello, and a purchase reaches it by the daily refresh.
 func RenewPermit(phone Phone) Phone {
-	if p, err := license.ReadPermit(phone.Permit); err == nil && time.Until(time.Unix(p.Exp, 0)) > renewWithin {
+	if phone.Install != "" {
+		return trialAgain(phone)
+	}
+	if p, err := license.ReadPermit(phone.Permit); err != nil || time.Until(time.Unix(p.Exp, 0)) > renewWithin {
 		return phone
 	}
 	if got, _ := refresh([]string{phone.ID}); got[phone.ID] != "" {
@@ -193,6 +222,13 @@ func KeepPermits(ctx context.Context) {
 
 func keepPermits() {
 	releaseSeats()
+	if p, err := LoadPhones(); err == nil {
+		for _, ph := range p.Phones {
+			if ph.Install != "" {
+				trialAgain(ph)
+			}
+		}
+	}
 	if key, err := libraryKey(false); err != nil || key == nil {
 		return
 	}
