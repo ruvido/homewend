@@ -55,6 +55,15 @@ func (s DateSource) Guessed() string {
 	return ""
 }
 
+// monthOf is the month a date from s is filed in, t's own; none for
+// Google's year folder, which says the year only (folderOf).
+func monthOf(s DateSource, t time.Time) int {
+	if s == FromFolder {
+		return 0
+	}
+	return int(t.Month())
+}
+
 // Capture is when a photo was taken, how we know, and what made it.
 type Capture struct {
 	When   time.Time

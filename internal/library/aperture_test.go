@@ -259,3 +259,25 @@ func TestTwoPhotosOfOneNameAreBothInTheAlbum(t *testing.T) {
 		t.Errorf("%d in the album, want both photos once", len(entries))
 	}
 }
+
+func TestApertureMastersAreOneGroup(t *testing.T) {
+	lib := apertureLibrary(t)
+	write(t, lib, "Masters/2010/01/01/a.jpg", exifPhoto("2010:01:01 10:00:00", "a"))
+	write(t, lib, "Masters/2010/01/02/b.jpg", exifPhoto("2010:01:02 10:00:00", "b"))
+	f, err := ReadFolder(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := classify(f, func(string) bool { return true }, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, g := range groups {
+		names = append(names, g.Folder)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{".", "Holidays.approject"}) {
+		t.Errorf("groups %q, want the project and the library", names)
+	}
+}

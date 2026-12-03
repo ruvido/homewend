@@ -115,11 +115,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 		// An app's library is photos the person kept: each project a group,
 		// all of them in, dated or not.
 		if lib, ok := f.appOf(item.Path); ok {
-			folder, kind, mark = apertureProject(relativeTo(f.Root, item.Path)), Photos, lib.App
-			if folder == "." {
-				// Outside a project, or an app with none: its own folder.
-				folder = relativeTo(f.Root, filepath.Dir(item.Path))
-			}
+			folder, kind, mark = appGroup(f.Root, lib, item.Path), Photos, lib.App
 			ofApp[folder] = true
 		}
 		g := byFolder[folder]
@@ -273,4 +269,17 @@ func small(path string) bool {
 	defer file.Close()
 	c, _, err := image.DecodeConfig(file)
 	return err == nil && max(c.Width, c.Height) <= 400
+}
+
+// appGroup is the group of path in an app's library, below root: an
+// Aperture project (the library itself for what is in none: Masters by
+// day would be hundreds), a Takeout's album or year folder.
+func appGroup(root string, lib AppLibrary, path string) string {
+	if lib.App == GoogleTakeout {
+		return relativeTo(root, filepath.Dir(path))
+	}
+	if p := apertureProject(relativeTo(root, path)); p != "." {
+		return p
+	}
+	return relativeTo(root, lib.Root)
 }

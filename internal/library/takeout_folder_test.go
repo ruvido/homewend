@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // unpackedTakeout is a Takeout someone unpacked by hand into a folder of
@@ -91,4 +93,103 @@ func TestAYearFolderGivesAYearAndNoMonth(t *testing.T) {
 	root := t.TempDir()
 	importCard(t, dir, root, false)
 	mustExist(t, filepath.Join(root, "ron", "2019", "unknown-month", "IMG_0002.jpg"))
+}
+
+func TestATakeoutUnpackedOnAMacBringsNoSystemFiles(t *testing.T) {
+	dir, _ := unpackedTakeout(t)
+	gp := "Downloads/Takeout/Google Photos/"
+	write(t, dir, gp+"Trip/._IMG_0001.jpg", []byte("a Mac's twin"))
+	write(t, dir, gp+".Trashes/501/X.jpg", []byte("a Mac's trash"))
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Items) != 2 {
+		t.Errorf("%d items, want the 2 photos only", len(f.Items))
+	}
+}
+
+func TestAFolderOfATakeoutThatCannotBeReadIsPassedOver(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir, _ := unpackedTakeout(t)
+	locked := filepath.Join(dir, "Downloads/Takeout/Google Photos/Locked")
+	write(t, locked, "A.jpg", []byte("unreadable"))
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	f, err := ReadFolder(dir)
+	if err != nil || len(f.Items) != 2 || f.Unreadable != 1 {
+		t.Errorf("%d items, %d unreadable, err %v: want 2 photos and the folder counted", len(f.Items), f.Unreadable, err)
+	}
+}
+
+func TestATakeoutPartOfAlbumsOnlyIsATakeout(t *testing.T) {
+	dir := t.TempDir()
+	taken := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
+	write(t, dir, "takeout-002/Takeout/Google Photos/Trip2/D.jpg", []byte("an album's photo"))
+	sidecar(t, dir, "takeout-002/Takeout/Google Photos/Trip2/D.jpg", taken)
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Items) != 1 || f.Items[0].Capture.Source != FromSidecar || !slices.Equal(f.Items[0].Albums, []string{"Trip2"}) {
+		t.Errorf("%+v, want D.jpg dated by its sidecar, in Trip2", f.Items)
+	}
+}
+
+func TestAYearFolderChosenAloneIsATakeout(t *testing.T) {
+	dir, taken := unpackedTakeout(t)
+	year := filepath.Join(dir, "Downloads/Takeout/Google Photos/Photos from 2019")
+	f, err := ReadFolder(year)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Items) != 1 || !f.Items[0].Capture.When.Equal(time.Unix(taken, 0)) {
+		t.Errorf("%+v, want the screenshot dated by its sidecar", f.Items)
+	}
+}
+
+func TestAFolderNamedLikeGooglesIsNotATakeout(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "Pictures/Photos from 2019/a.jpg", exifPhoto("2019:05:05 10:00:00", "a"))
+	write(t, dir, "Pictures/Photos from 2019/notes.json", []byte("{}"))
+	write(t, dir, "Pictures/Family/2015/x.jpg", exifPhoto("2015:01:01 10:00:00", "x"))
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Apps) != 0 {
+		t.Errorf("read as %v", f.Apps)
+	}
+}
+
+func TestTheEndSaysNoMonthForAYearFolder(t *testing.T) {
+	dir, _ := unpackedTakeout(t)
+	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
+	root := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var months []int
+	emit := func(e progress.Event) {
+		if e.Stage == progress.Filed && e.Name == "2019" {
+			months = append(months, e.N)
+		}
+	}
+	if _, err := Import(t.Context(), f, root, catalog, Options{Profile: "ron"}, ImportOptions{Fits: func(int64) error { return nil }}, emit); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(months)
+	if !slices.Equal(months, []int{0, 7, 7}) {
+		t.Errorf("months %v, want the year folder's photo in none and two in July", months)
+	}
 }

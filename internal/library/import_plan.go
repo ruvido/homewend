@@ -323,7 +323,8 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		} else {
 			group.Photos++
 		}
-		if hasDate {
+		// A year folder's date is no day to show a group's span by.
+		if hasDate && filed.Source != FromFolder {
 			if group.First.IsZero() || taken.Before(group.First) {
 				group.First = taken
 			}
@@ -364,12 +365,10 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		if !dated {
 			when = taken
 		}
-		if dated || hasDate {
+		if dated {
 			year, month = strconv.Itoa(when.Year()), int(when.Month())
-			// Google's year folder says the year and no month (folderOf).
-			if !dated && filed.Source == FromFolder {
-				month = 0
-			}
+		} else if hasDate {
+			year, month = strconv.Itoa(when.Year()), monthOf(filed.Source, when)
 		}
 		y := years[year]
 		if y == nil {

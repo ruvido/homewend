@@ -248,7 +248,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			if record.Kind == DateGuessed {
 				result.Guessed++
 			}
-			emit.Emit(filedEvent(item.Path, record.Taken))
+			emit.Emit(filedEvent(item.Path, record.Source, record.Taken))
 		}
 
 		if err := result.fileInAlbums(home, key, item.Albums, root, catalog, opt); err != nil {

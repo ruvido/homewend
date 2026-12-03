@@ -249,7 +249,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// Its month, for the window that counts what came in by month: as
 		// it was filed, the catalog's date. bringIn dates it as the look
 		// does (the date given, else the camera's), so the two agree.
-		emit.Emit(filedEvent(item.Path, filed.Taken))
+		emit.Emit(filedEvent(item.Path, filed.Source, filed.Taken))
 	}
 	if len(items) > 0 {
 		handled += sizes[len(items)-1]
@@ -327,12 +327,12 @@ func fileKnownInAlbums(k Key, albums []string, root string, catalog *Catalog, op
 }
 
 // filedEvent says that the file at path is in the library, by the year and
-// month it is filed under, taken; none when it has no date. What it is goes
-// in its note, for the window's counts of videos.
-func filedEvent(path string, taken time.Time) progress.Event {
+// month it is filed under, taken, from source; none when it has no date.
+// What it is goes in its note, for the window's counts of videos.
+func filedEvent(path string, source DateSource, taken time.Time) progress.Event {
 	e := progress.Event{Stage: progress.Filed, Note: kindOf(path)}
 	if !taken.IsZero() {
-		e.Name, e.N = strconv.Itoa(taken.Year()), int(taken.Month())
+		e.Name, e.N = strconv.Itoa(taken.Year()), monthOf(source, taken)
 	}
 	return e
 }

@@ -137,7 +137,7 @@ func ReadFolder(dir string) (Folder, error) {
 				}
 				return filepath.SkipDir
 			}
-			if isTakeout(path) {
+			if isTakeout(path, dir) {
 				if err := f.readTakeout(path); err != nil {
 					return err
 				}

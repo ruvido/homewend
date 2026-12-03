@@ -4,6 +4,7 @@
 package library
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,10 +19,67 @@ import (
 // organiser: the sidecar JSON, "Photos from 2019" being a year and not an
 // album, every other folder being an album.
 func ReadTakeout(root string) ([]Item, error) {
-	files, err := mediaFiles(root)
+	t, err := readTakeoutFiles(root)
 	if err != nil {
 		return nil, err
 	}
+	return t.items(), nil
+}
+
+// takeoutFiles are a Takeout's files: those of the photos, and Google's
+// own (sidecars, album records, its index).
+type takeoutFiles struct {
+	root       string
+	media, own []string
+	unreadable int
+}
+
+// readTakeoutFiles lists the files under root in a stable order, so that two
+// runs place the same photo in the same place and suffix collisions the same
+// way. What a system wrote for itself (a Mac's ._ twins, .Trashes) is not
+// listed. A file or folder that cannot be read is counted and passed over;
+// err is the first, for the download, which reads only what it unpacked.
+func readTakeoutFiles(root string) (t takeoutFiles, err error) {
+	t.root = root
+	walked := filepath.WalkDir(root, func(path string, entry fs.DirEntry, werr error) error {
+		if werr != nil {
+			if path == root {
+				return werr
+			}
+			t.unreadable++
+			if err == nil {
+				err = werr
+			}
+			return nil
+		}
+		if path != root && isSystem(entry.Name()) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if googles(entry.Name()) {
+			t.own = append(t.own, path)
+		} else {
+			t.media = append(t.media, path)
+		}
+		return nil
+	})
+	sort.Strings(t.media)
+	return t, cmp.Or(walked, err)
+}
+
+// googles is whether name is one of Google's own files, not a photo's.
+func googles(name string) bool {
+	return strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".html")
+}
+
+// items are the photos of t, each with what Google says of it.
+func (t takeoutFiles) items() []Item {
+	root, files := t.root, t.media
 	folders := map[string][]string{}
 	for _, file := range files {
 		dir := filepath.Dir(file)
@@ -47,7 +105,7 @@ func ReadTakeout(root string) ([]Item, error) {
 			Shared:  s.shared,
 		})
 	}
-	return items, nil
+	return items
 }
 
 // albumOf returns the album a file sits in, or none when it is in a year folder.
@@ -70,68 +128,51 @@ func albumOf(srcDir, file string) []string {
 	return []string{folder}
 }
 
-// mediaFiles lists every non-sidecar file under dir, in a stable order so that
-// two runs place the same photo in the same place and suffix collisions the
-// same way.
-func mediaFiles(dir string) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		name := entry.Name()
-		if strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".html") {
-			return nil
-		}
-		files = append(files, path)
-		return nil
-	})
-	sort.Strings(files)
-	return files, err
-}
-
 // GoogleTakeout is the app whose export readTakeout reads.
 const GoogleTakeout = "Google Takeout"
 
-// isTakeout is whether dir is the Google Photos folder of a Takeout: Google
-// files the photos of no album under "Photos from <year>" there, each with
-// its sidecar. A folder of that name with no sidecar is a person's own.
-func isTakeout(dir string) bool {
+// isTakeout is whether dir, of name, is the Google Photos folder of a
+// Takeout unpacked by hand: of that name, in Takeout's own folder or with
+// Google's "Photos from <year>" and its sidecars in it. Only a folder of
+// that name is opened. root, chosen by the person, may be a Google Photos
+// folder by another name, or one year folder of it, with its sidecars.
+func isTakeout(dir, root string) bool {
+	name := filepath.Base(dir)
+	switch {
+	case name == "Google Photos" && filepath.Base(filepath.Dir(dir)) == "Takeout":
+		return true
+	case name != "Google Photos" && dir != root:
+		return false
+	case yearFolder.MatchString(name):
+		return hasSidecar(dir)
+	}
 	entries, _ := os.ReadDir(dir)
 	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		if !e.IsDir() || !yearFolder.MatchString(e.Name()) {
-			return false
-		}
-		inside, _ := os.ReadDir(filepath.Join(dir, e.Name()))
-		return slices.ContainsFunc(inside, func(f fs.DirEntry) bool { return strings.HasSuffix(f.Name(), ".json") })
+		return e.IsDir() && yearFolder.MatchString(e.Name()) && hasSidecar(filepath.Join(dir, e.Name()))
 	})
 }
 
+// hasSidecar is whether dir holds one of Google's sidecars.
+func hasSidecar(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.HasSuffix(e.Name(), ".json") })
+}
+
 // readTakeout adds to f the photos of a Takeout's Google Photos folder,
-// unpacked by hand, as a download reads them (ReadTakeout): each with its
-// sidecar's date, its albums, its sidecar kept beside it. The sidecars and
-// Google's other files stay where they are, as a folder's others.
+// unpacked by hand, as a download reads them: each with its sidecar's date,
+// its albums, its sidecar kept beside it. Google's own files, and what is no
+// photo, stay where they are, as a folder's others.
 func (f *Folder) readTakeout(dir string) error {
-	items, err := ReadTakeout(dir)
-	if err != nil {
-		return err
-	}
+	t, _ := readTakeoutFiles(dir)
 	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: GoogleTakeout})
-	for _, item := range items {
+	f.Unreadable += t.unreadable
+	f.Others = append(f.Others, t.own...)
+	for _, item := range t.items() {
 		if IsMedia(item.Path) {
 			f.Items = append(f.Items, item)
 		} else {
 			f.Others = append(f.Others, item.Path)
 		}
 	}
-	// ReadTakeout passes over Google's own files: they are said all the same.
-	return filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && (strings.HasSuffix(path, ".json") || strings.HasSuffix(path, ".html")) {
-			f.Others = append(f.Others, path)
-		}
-		return nil
-	})
+	return nil
 }
