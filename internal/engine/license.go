@@ -150,8 +150,15 @@ func askPermit(phone Phone) Phone {
 // another hello won meanwhile is never replaced by none.
 func permitAgain(phone Phone) Phone {
 	got := askPermit(phone)
-	if got.Seat || got.Install != "" {
+	if got.waiting() {
 		return phone
+	}
+	// Refused as used, the trial may be this phone's own, granted by an
+	// answer that never arrived: refresh brings its permit.
+	if got.PermitError == "trial_used" {
+		if r, _ := refresh([]string{phone.ID}); r[phone.ID] != "" {
+			got.Permit = r[phone.ID]
+		}
 	}
 	UpdatePhones(func(p *Phones) error {
 		if i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID }); i >= 0 {
@@ -207,7 +214,7 @@ func mayAsk(phone string) bool {
 func RenewPermit(phone Phone) Phone {
 	p, err := license.ReadPermit(phone.Permit)
 	left := time.Until(time.Unix(p.Exp, 0))
-	waiting := phone.Seat || phone.Install != ""
+	waiting := phone.waiting()
 	if !waiting && (err != nil || left <= 0 || left > renewWithin) || !mayAsk(phone.ID) {
 		return phone
 	}
@@ -263,7 +270,7 @@ func keepPermits() {
 		return
 	}
 	for _, ph := range p.Phones {
-		if ph.Seat || ph.Install != "" {
+		if ph.waiting() {
 			permitAgain(ph)
 		}
 	}

@@ -38,7 +38,9 @@ type Server struct {
 	Used   map[string]bool             // install ids that had a trial
 	Calls  map[string]int              // by path
 	Bodies map[string][]map[string]any // what each call sent, by path
-	nonces map[string]time.Time
+	// Seating, when set, runs as a seat is given, before its answer.
+	Seating func()
+	nonces  map[string]time.Time
 }
 
 // New starts a fake server and points the license client at it until t ends.
@@ -117,6 +119,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			if !slices.Contains(s.Seated[lib], phone) {
 				s.Seated[lib] = append(s.Seated[lib], phone)
+			}
+			if s.Seating != nil {
+				s.Seating()
 			}
 			answer(w, 200, map[string]string{"permit": s.permit(lib, plan, phone, s.paidEnd())})
 		}

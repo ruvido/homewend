@@ -78,6 +78,9 @@ type Phones struct {
 	Release   []string  `json:"release,omitempty"`
 }
 
+// waiting says whether phone waits for a permit the server did not answer.
+func (p Phone) waiting() bool { return p.Seat || p.Install != "" }
+
 // ownerOf is profile's owner id, made if it has none yet; made, whether it was.
 func (p *Phones) ownerOf(profile string) (id string, made bool) {
 	if id := p.Owners[profile]; id != "" {
@@ -199,6 +202,14 @@ func StartPairing(profile string) (string, error) {
 	}
 	pairing.Lock()
 	defer pairing.Unlock()
+	// Cancelled while the server answered, or used by a phone: no code. A
+	// seat taken for a card cancelled is given back.
+	if pairing.phone != phone {
+		if p, _ := LoadPhones(); permit != "" && !slices.ContainsFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone }) {
+			releaseLater(phone)
+		}
+		return "", context.Canceled
+	}
 	pairing.code, pairing.profile, pairing.until = rand.Text(), profile, time.Now().Add(codeLife)
 	pairing.permit, pairing.trial = permit, trial
 	return pairing.code, nil

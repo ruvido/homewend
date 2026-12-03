@@ -294,7 +294,11 @@ func writeJSONAs(path string, v any, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	// A .tmp left by a crash keeps its mode through WriteFile: set again.
 	if err := os.WriteFile(path+".tmp", data, perm); err != nil {
+		return err
+	}
+	if err := os.Chmod(path+".tmp", perm); err != nil {
 		return err
 	}
 	return whenFree(func() error { return os.Rename(path+".tmp", path) })

@@ -291,12 +291,12 @@ func TestATrialAnsweredTwiceKeepsThePermit(t *testing.T) {
 	s.Close()
 	phone := pairPhone(t, "install-1")
 	licensetest.New(t)
-	won := permitAgain(phone)
-	if late := permitAgain(phone); late.Permit != won.Permit || won.Permit == "" {
-		t.Errorf("the late answer %q, want the permit won", late.Permit)
-	}
-	if p, _ := LoadPhones(); p.Phones[0].Permit != won.Permit {
+	permitOf(t, permitAgain(phone).Permit, phone)
+	permitAgain(phone)
+	if p, _ := LoadPhones(); p.Phones[0].Permit == "" {
 		t.Error("the permit won is wiped")
+	} else {
+		permitOf(t, p.Phones[0].Permit, phone)
 	}
 }
 
@@ -331,5 +331,44 @@ func TestTheSeedIsPrivate(t *testing.T) {
 	root, _ := ChosenLibrary()
 	if fi, err := os.Stat(filepath.Join(root, library.WorkDir, "license.json")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("%v %v, want 0600", fi.Mode(), err)
+	}
+}
+
+// A trial granted while its answer was lost comes with the next ask: told
+// used, the phone's permit is refreshed at once.
+func TestATrialAnswerLostArrivesAtTheNextAsk(t *testing.T) {
+	s := licensed(t)
+	s.Close()
+	phone := pairPhone(t, "install-1")
+	key, _ := libraryKey(false)
+	up := licensetest.New(t)
+	up.Trials[key.ID()], up.Phones[key.ID()], up.Used["install-1"] = time.Now().AddDate(0, 0, 10).Unix(), phone.ID, true
+	got := permitAgain(phone)
+	permitOf(t, got.Permit, phone)
+	if p, _ := LoadPhones(); p.Phones[0].Permit != got.Permit || p.Phones[0].waiting() {
+		t.Errorf("kept %+v", p.Phones[0])
+	}
+}
+
+// Add a phone cancelled while the server answered shows no code, and gives
+// back the seat it took.
+func TestAddAPhoneCancelledWhileAsking(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Plans[key.ID()] = "lifetime"
+	s.Seating = StopPairing
+	if code, err := StartPairing("ron"); code != "" || err == nil || Pairing() {
+		t.Fatalf("%q %v, want no code", code, err)
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		s.Lock()
+		seats := len(s.Seated[key.ID()])
+		s.Unlock()
+		if seats == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%d seats still taken", seats)
+		}
 	}
 }
