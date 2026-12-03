@@ -55,10 +55,14 @@ func (s DateSource) Guessed() string {
 	return ""
 }
 
-// monthOf is the month a date from s is filed in, t's own; none for
-// Google's year folder, which says the year only (folderOf).
+// yearOnly is whether a date from s says the year only: Google's year
+// folder, neither a day nor a month (folderOf).
+func (s DateSource) yearOnly() bool { return s == FromFolder }
+
+// monthOf is the month a date from s is filed in, t's own; none for a
+// date of the year only.
 func monthOf(s DateSource, t time.Time) int {
-	if s == FromFolder {
+	if s.yearOnly() {
 		return 0
 	}
 	return int(t.Month())

@@ -116,20 +116,7 @@ func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 // as a Takeout (readTakeout).
 func ReadFolder(dir string) (Folder, error) {
 	f := Folder{Root: dir}
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if path == dir {
-				return err
-			}
-			f.Unreadable++
-			return nil
-		}
-		if path != dir && isSystem(entry.Name()) {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	err := walk(dir, func(error) { f.Unreadable++ }, func(path string, entry fs.DirEntry) error {
 		if entry.IsDir() {
 			if (path == dir || strings.HasSuffix(entry.Name(), ".aplibrary")) && isAperture(path) {
 				if err := f.readAperture(path); err != nil {
@@ -164,4 +151,27 @@ func (f Folder) appOf(path string) (AppLibrary, bool) {
 		}
 	}
 	return AppLibrary{}, false
+}
+
+// walk visits what is under root but what a system wrote for itself (a
+// Mac's ._ twins, .Trashes). A file or folder that cannot be read is told
+// to unreadable and passed over: one damaged file must not hide the rest.
+// root itself unreadable is the error.
+func walk(root string, unreadable func(error), visit func(path string, entry fs.DirEntry) error) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if path == root {
+				return err
+			}
+			unreadable(err)
+			return nil
+		}
+		if path != root && isSystem(entry.Name()) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		return visit(path, entry)
+	})
 }

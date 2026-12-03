@@ -41,23 +41,10 @@ type takeoutFiles struct {
 // err is the first, for the download, which reads only what it unpacked.
 func readTakeoutFiles(root string) (t takeoutFiles, err error) {
 	t.root = root
-	walked := filepath.WalkDir(root, func(path string, entry fs.DirEntry, werr error) error {
-		if werr != nil {
-			if path == root {
-				return werr
-			}
-			t.unreadable++
-			if err == nil {
-				err = werr
-			}
-			return nil
-		}
-		if path != root && isSystem(entry.Name()) {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	walked := walk(root, func(werr error) {
+		t.unreadable++
+		err = cmp.Or(err, werr)
+	}, func(path string, entry fs.DirEntry) error {
 		if entry.IsDir() {
 			return nil
 		}
@@ -163,9 +150,12 @@ func hasSidecar(dir string) bool {
 // its albums, its sidecar kept beside it. Google's own files, and what is no
 // photo, stay where they are, as a folder's others.
 func (f *Folder) readTakeout(dir string) error {
-	t, _ := readTakeoutFiles(dir)
+	t, err := readTakeoutFiles(dir)
 	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: GoogleTakeout})
 	f.Unreadable += t.unreadable
+	if err != nil && t.unreadable == 0 {
+		f.Unreadable++ // the folder itself
+	}
 	f.Others = append(f.Others, t.own...)
 	for _, item := range t.items() {
 		if IsMedia(item.Path) {

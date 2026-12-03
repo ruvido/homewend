@@ -62,7 +62,7 @@ type ImportMonth struct {
 // ImportFile is a photo or a video of the folder, as its camera, or else its name, dated it.
 type ImportFile struct {
 	Path  string    `json:"path"`            // below the folder, with /
-	Taken time.Time `json:"taken,omitzero"`  // the camera's clock, or the name's; none, no date
+	Taken time.Time `json:"taken,omitzero"`  // its day as it would be filed by, the camera's or else; none when no day is known
 	Video bool      `json:"video,omitempty"` // else a photo
 	Group string    `json:"group"`           // its group's folder
 	// Small is an image of a few hundred pixels at most: an icon, a logo.
@@ -308,9 +308,11 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		}
 		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
 		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), filed.Source != NoDate
+		// A date of the year only is no day to show a photo or a group by.
+		hasDay := hasDate && !filed.Source.yearOnly()
 		group := byPath[item.Path]
 		file := ImportFile{Path: relativeTo(dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder}
-		if hasDate {
+		if hasDay {
 			file.Taken = taken
 		}
 		// The size of an image only where the person picks among them.
@@ -323,8 +325,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		} else {
 			group.Photos++
 		}
-		// A year folder's date is no day to show a group's span by.
-		if hasDate && filed.Source != FromFolder {
+		if hasDay {
 			if group.First.IsZero() || taken.Before(group.First) {
 				group.First = taken
 			}
@@ -365,10 +366,12 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		if !dated {
 			when = taken
 		}
+		source := filed.Source
 		if dated {
-			year, month = strconv.Itoa(when.Year()), int(when.Month())
-		} else if hasDate {
-			year, month = strconv.Itoa(when.Year()), monthOf(filed.Source, when)
+			source = FromGiven
+		}
+		if dated || hasDate {
+			year, month = strconv.Itoa(when.Year()), monthOf(source, when)
 		}
 		y := years[year]
 		if y == nil {

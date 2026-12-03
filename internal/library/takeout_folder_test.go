@@ -193,3 +193,37 @@ func TestTheEndSaysNoMonthForAYearFolder(t *testing.T) {
 		t.Errorf("months %v, want the year folder's photo in none and two in July", months)
 	}
 }
+
+func TestAYearFolderPhotoShowsNoDay(t *testing.T) {
+	dir, _ := unpackedTakeout(t)
+	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(t.Context(), dir, f, nil, PlanOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range plan.Files {
+		if filepath.Base(file.Path) == "IMG_0002.jpg" && !file.Taken.IsZero() {
+			t.Errorf("the year folder's photo shows the day %v", file.Taken)
+		}
+	}
+}
+
+func TestAGooglePhotosFolderThatCannotBeReadIsSaid(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir, _ := unpackedTakeout(t)
+	gp := filepath.Join(dir, "Downloads/Takeout/Google Photos")
+	if err := os.Chmod(gp, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(gp, 0o755)
+	f, err := ReadFolder(dir)
+	if err != nil || f.Unreadable == 0 {
+		t.Errorf("%d unreadable, err %v: want the folder counted", f.Unreadable, err)
+	}
+}
