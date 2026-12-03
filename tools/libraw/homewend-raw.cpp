@@ -32,6 +32,15 @@
 
 #include "libraw/libraw.h"
 
+#ifdef _WIN32
+// On Windows stdout is text unless told otherwise, and a path with letters
+// outside the code page only opens by its wide name.
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 static std::string quote(const char *s)
 {
   std::string out = "\"";
@@ -141,7 +150,14 @@ int main(int argc, char **argv)
   raw.imgdata.rawparams.max_raw_memory_mb = 1024;
 
   int err;
+#ifdef _WIN32
+  _setmode(_fileno(stdout), _O_BINARY);
+  int wargc;
+  wchar_t **wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+  if ((err = wargv && wargc == argc ? raw.open_file(wargv[argc - 1]) : raw.open_file(file)) != LIBRAW_SUCCESS)
+#else
   if ((err = raw.open_file(file)) != LIBRAW_SUCCESS)
+#endif
     return fail("open", err);
   if (preview)
     return writePreview(raw, mode.size() > 8 ? atoi(mode.c_str() + 9) : 0);

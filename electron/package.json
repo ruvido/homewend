@@ -47,7 +47,13 @@
 		},
 		"mac": {
 			"target": [
-				"dmg"
+				{
+					"target": "dmg",
+					"arch": [
+						"arm64",
+						"x64"
+					]
+				}
 			],
 			"category": "public.app-category.photography",
 			"icon": "build/icon.icns",
