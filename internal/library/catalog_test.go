@@ -772,3 +772,31 @@ func TestTheVideos(t *testing.T) {
 		t.Errorf("%d videos, %v", videos, err)
 	}
 }
+
+// A write that finds another process holding the catalog past its whole
+// wait waits again, and is done once it is let go (#28).
+func TestAWriteWaitsOutAnotherPastItsWait(t *testing.T) {
+	was := waiting
+	waiting = "_pragma=busy_timeout(50)"
+	t.Cleanup(func() { waiting = was })
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// Another process's write: its own connection, the lock held 300 ms.
+	other, err := sql.Open("sqlite", catalogDSN(path, "_txlock=immediate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	tx, err := other.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(300 * time.Millisecond); tx.Rollback() }()
+	if err := c.Put(Photo{Hash: "a", Path: "a", Name: "a"}); err != nil {
+		t.Fatalf("turned away: %v", err)
+	}
+}
