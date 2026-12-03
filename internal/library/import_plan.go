@@ -366,6 +366,10 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		}
 		if dated || hasDate {
 			year, month = strconv.Itoa(when.Year()), int(when.Month())
+			// Google's year folder says the year and no month (folderOf).
+			if !dated && filed.Source == FromFolder {
+				month = 0
+			}
 		}
 		y := years[year]
 		if y == nil {

@@ -95,7 +95,7 @@ func isAperture(dir string) bool {
 // caches it makes again are left. An Aperture 3 library's Masters, or a file
 // Aperture referenced from its own folder, come in as photos, with no record.
 func (f *Folder) readAperture(dir string) error {
-	f.Apps = append(f.Apps, dir)
+	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: Aperture})
 	albums := apertureAlbums(filepath.Join(dir, "ApertureData.xml"))
 	into := apertureKept(dir)
 	zones := map[string]*time.Location{}

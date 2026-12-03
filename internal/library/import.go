@@ -194,9 +194,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		}
 		// Brought back, it is filed as new. The arrivals were emptied, so it
 		// is no move left halfway either. What its source knows comes with
-		// it: a date the camera did not write, its albums.
-		arrival := Item{Capture: item.Capture, Albums: item.Albums, Again: held.Deleted, Arrival: true}
-		arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
+		// it: a date the camera did not write, its albums, its sidecar.
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Again: held.Deleted, Arrival: true}
+		// The app the photo came through, as its source said, else its name.
+		if arrival.Capture.Origin == "" {
+			arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
+		}
 		if dated {
 			arrival.Capture.When, arrival.Capture.Source = when, FromGiven
 		}

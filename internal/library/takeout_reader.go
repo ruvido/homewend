@@ -5,7 +5,9 @@ package library
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -89,4 +91,47 @@ func mediaFiles(dir string) ([]string, error) {
 	})
 	sort.Strings(files)
 	return files, err
+}
+
+// GoogleTakeout is the app whose export readTakeout reads.
+const GoogleTakeout = "Google Takeout"
+
+// isTakeout is whether dir is the Google Photos folder of a Takeout: Google
+// files the photos of no album under "Photos from <year>" there, each with
+// its sidecar. A folder of that name with no sidecar is a person's own.
+func isTakeout(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		if !e.IsDir() || !yearFolder.MatchString(e.Name()) {
+			return false
+		}
+		inside, _ := os.ReadDir(filepath.Join(dir, e.Name()))
+		return slices.ContainsFunc(inside, func(f fs.DirEntry) bool { return strings.HasSuffix(f.Name(), ".json") })
+	})
+}
+
+// readTakeout adds to f the photos of a Takeout's Google Photos folder,
+// unpacked by hand, as a download reads them (ReadTakeout): each with its
+// sidecar's date, its albums, its sidecar kept beside it. The sidecars and
+// Google's other files stay where they are, as a folder's others.
+func (f *Folder) readTakeout(dir string) error {
+	items, err := ReadTakeout(dir)
+	if err != nil {
+		return err
+	}
+	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: GoogleTakeout})
+	for _, item := range items {
+		if IsMedia(item.Path) {
+			f.Items = append(f.Items, item)
+		} else {
+			f.Others = append(f.Others, item.Path)
+		}
+	}
+	// ReadTakeout passes over Google's own files: they are said all the same.
+	return filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && (strings.HasSuffix(path, ".json") || strings.HasSuffix(path, ".html")) {
+			f.Others = append(f.Others, path)
+		}
+		return nil
+	})
 }

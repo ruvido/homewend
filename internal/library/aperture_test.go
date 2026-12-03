@@ -67,7 +67,7 @@ func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.Apps, []string{lib}) || len(f.Items) != 2 {
+	if !slices.Equal(f.Apps, []AppLibrary{{Root: lib, App: Aperture}}) || len(f.Items) != 2 {
 		t.Fatalf("apps %q, %d items, want Aperture's 2 photos", f.Apps, len(f.Items))
 	}
 	scan := f.Items[slices.IndexFunc(f.Items, func(i Item) bool { return strings.HasSuffix(i.Path, "SCAN0001.jpg") })]
@@ -101,7 +101,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.Apps, []string{lib}) || len(f.Items) != 3 {
+	if !slices.Equal(f.Apps, []AppLibrary{{Root: lib, App: Aperture}}) || len(f.Items) != 3 {
 		t.Fatalf("apps %q, %d items, want the library's 2 photos and the loose one", f.Apps, len(f.Items))
 	}
 	groups, err := classify(f, func(string) bool { return true }, nil, nil)

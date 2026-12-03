@@ -65,10 +65,16 @@ type Folder struct {
 	Unreadable int
 	// Apps are the photo apps' libraries in it, the folder itself perhaps,
 	// read as each keeps its photos: their items carry what the app knew.
-	Apps []string
+	Apps []AppLibrary
 	// Kept are the files those apps kept beside their photos, copied into
 	// the library's metadata folder with them.
 	Kept []KeptFile
+}
+
+// AppLibrary is a photo app's library in a folder: where, and whose
+// (Aperture, Google Takeout).
+type AppLibrary struct {
+	Root, App string
 }
 
 // KeptFile is a file an app kept beside its photos, its size, and where it
@@ -84,14 +90,14 @@ type KeptFile struct {
 func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 	comes := map[string]bool{}
 	for path := range in {
-		if lib := f.appOf(path); lib != "" {
-			comes[lib] = true
+		if lib, ok := f.appOf(path); ok {
+			comes[lib.Root] = true
 		}
 	}
 	var kept []KeptFile
 	var bytes int64
 	for _, k := range f.Kept {
-		if comes[f.appOf(k.Path)] {
+		if lib, _ := f.appOf(k.Path); comes[lib.Root] {
 			kept = append(kept, k)
 			bytes += k.Size
 		}
@@ -106,7 +112,8 @@ func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 // A folder's conventions are not Takeout's: there is no sidecar, and no
 // folder name is a year. The date is the camera's, or none. An Aperture
 // library, the folder or one in it, is read as Aperture keeps it
-// (readAperture).
+// (readAperture); the Google Photos folder of a Takeout unpacked by hand,
+// as a Takeout (readTakeout).
 func ReadFolder(dir string) (Folder, error) {
 	f := Folder{Root: dir}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -130,6 +137,12 @@ func ReadFolder(dir string) (Folder, error) {
 				}
 				return filepath.SkipDir
 			}
+			if isTakeout(path) {
+				if err := f.readTakeout(path); err != nil {
+					return err
+				}
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !IsMedia(path) {
@@ -142,12 +155,13 @@ func ReadFolder(dir string) (Folder, error) {
 	return f, err
 }
 
-// appOf is the app library of the folder that path is in, "" none.
-func (f Folder) appOf(path string) string {
+// appOf is the app library of the folder that path is in, none when it is
+// in none.
+func (f Folder) appOf(path string) (AppLibrary, bool) {
 	for _, lib := range f.Apps {
-		if strings.HasPrefix(path, lib+string(filepath.Separator)) {
-			return lib
+		if strings.HasPrefix(path, lib.Root+string(filepath.Separator)) {
+			return lib, true
 		}
 	}
-	return ""
+	return AppLibrary{}, false
 }

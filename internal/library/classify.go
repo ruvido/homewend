@@ -114,10 +114,11 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 		folder, kind, mark := groupOf(f.Root, item.Path, markOf)
 		// An app's library is photos the person kept: each project a group,
 		// all of them in, dated or not.
-		if lib := f.appOf(item.Path); lib != "" {
-			folder, kind, mark = apertureProject(relativeTo(f.Root, item.Path)), Photos, Aperture
+		if lib, ok := f.appOf(item.Path); ok {
+			folder, kind, mark = apertureProject(relativeTo(f.Root, item.Path)), Photos, lib.App
 			if folder == "." {
-				folder = relativeTo(f.Root, lib)
+				// Outside a project, or an app with none: its own folder.
+				folder = relativeTo(f.Root, filepath.Dir(item.Path))
 			}
 			ofApp[folder] = true
 		}
