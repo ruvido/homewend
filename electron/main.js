@@ -250,11 +250,13 @@ async function open() {
 		});
 		return r.canceled ? '' : r.filePaths[0];
 	});
-	// A takeout downloaded by hand comes as many zips, chosen together.
+	// A takeout downloaded by hand comes as many zips, chosen together, and
+	// the videos too large for one, bare: the video types are the library's
+	// (internal/library/folder_reader.go).
 	ipcMain.handle('choose-zips', async () => {
 		const r = await dialog.showOpenDialog(win, {
 			properties: ['openFile', 'multiSelections'],
-			filters: [{ name: 'Zip', extensions: ['zip'] }]
+			filters: [{ name: 'Google Takeout', extensions: ['zip', 'mp4', 'mov', 'm4v', '3gp', 'avi', 'mkv', 'webm', 'mts', 'm2ts'] }]
 		});
 		return r.canceled ? [] : r.filePaths;
 	});

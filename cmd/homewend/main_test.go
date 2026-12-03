@@ -385,6 +385,29 @@ func TestImportReadsATakeoutsZips(t *testing.T) {
 	if w := importArgs([]string{"/card"}); w.zips != nil {
 		t.Errorf("a folder read as zips: %q", w.zips)
 	}
+	// A video Takeout gave on its own goes with its zips, wherever it is said.
+	if w := importArgs([]string{"IMG_0010.mov", "a-001.zip"}); len(w.zips) != 2 {
+		t.Errorf("zips %q", w.zips)
+	}
+}
+
+// What only a folder's copy understands, and a file that is no part, are
+// refused before anything is read.
+func TestATakeoutsImportRefusesWhatIsNotForIt(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		said string
+	}{
+		{[]string{"a-001.zip", "--dry-run"}, "--dry-run cannot tell"},
+		{[]string{"a-001.zip", "--link"}, "are for a card or a folder"},
+		{[]string{"a-001.zip", "--date", "A.JPG=2020-01-01"}, "are for a card or a folder"},
+		{[]string{"a-001.zip", "report.pdf"}, "report.pdf is not a takeout's part"},
+	} {
+		out, code := homewendIn(t, t.TempDir(), append([]string{"import"}, c.args...)...)
+		if code != exitError || !strings.Contains(out, c.said) {
+			t.Errorf("%q: exit %d, output\n%s", c.args, code, out)
+		}
+	}
 }
 
 // --bring-back with no names after it brings all back: at the end, before

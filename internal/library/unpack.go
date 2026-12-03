@@ -5,6 +5,7 @@ package library
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -26,10 +27,11 @@ import (
 // as unpacked.
 //
 // Running it again over the same part is harmless: files are rewritten whole,
-// and a link that already exists is left alone.
-func UnpackPart(path, dstDir string) (int, error) {
+// and a link that already exists is left alone. ctx stops it between two
+// files of a zip: a stop does not wait for the whole part.
+func UnpackPart(ctx context.Context, path, dstDir string) (int, error) {
 	if strings.HasSuffix(path, ".zip") {
-		return unpackOne(path, dstDir)
+		return unpackOne(ctx, path, dstDir)
 	}
 	target := filepath.Join(dstDir, "Takeout", "Google Photos", filepath.Base(path))
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -53,6 +55,32 @@ func linked(path, target string) bool {
 	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
+// MediaBytes is how much the photos and videos of a part take once
+// unpacked, read off the zip's directory without unpacking it; a part that
+// is no zip is a video, whole. Google's other products, in a takeout made
+// by hand, take no room in the library and are not counted.
+func MediaBytes(path string) (int64, error) {
+	if !strings.HasSuffix(path, ".zip") {
+		info, err := os.Stat(path)
+		if err != nil {
+			return 0, err
+		}
+		return info.Size(), nil
+	}
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		return 0, damaged(fmt.Errorf("opening %s: %w", path, err))
+	}
+	defer reader.Close()
+	var n int64
+	for _, entry := range reader.File {
+		if IsMedia(entry.Name) {
+			n += int64(entry.UncompressedSize64)
+		}
+	}
+	return n, nil
+}
+
 // ErrDamaged means a part's bytes are not what Google zipped: a file in it
 // fails its CRC-32, or the archive cannot be read as one. Downloading the part
 // again is the cure.
@@ -67,7 +95,7 @@ func damaged(err error) error {
 	return err
 }
 
-func unpackOne(archivePath, dstDir string) (files int, err error) {
+func unpackOne(ctx context.Context, archivePath, dstDir string) (files int, err error) {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return 0, damaged(fmt.Errorf("opening %s: %w", archivePath, err))
@@ -75,6 +103,9 @@ func unpackOne(archivePath, dstDir string) (files int, err error) {
 	defer reader.Close()
 
 	for _, entry := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return files, err
+		}
 		if entry.FileInfo().IsDir() {
 			continue
 		}

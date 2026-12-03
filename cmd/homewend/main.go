@@ -853,8 +853,8 @@ func importArgs(args []string) importWords {
 	if len(words) > 0 {
 		w.dir, w.more = words[0], len(words) > 1
 	}
-	// A takeout downloaded by hand is its zips, one or many.
-	if strings.EqualFold(filepath.Ext(w.dir), ".zip") {
+	// A takeout downloaded by hand is its zips, and the videos it gave bare.
+	if slices.ContainsFunc(words, func(p string) bool { return strings.EqualFold(filepath.Ext(p), ".zip") }) {
 		w.zips = words
 	}
 	return w
@@ -946,7 +946,8 @@ type importWords struct {
 	card      bool // a card was found, no folder named
 	json      bool
 	more      bool // more than one folder
-	// zips are a takeout downloaded by hand, given instead of a folder
+	// zips are a takeout downloaded by hand, given instead of a folder:
+	// its zips, and its videos too large for one
 	zips []string
 }
 
@@ -1099,6 +1100,15 @@ func importTakeout(w importWords, args []string) int {
 	// Nothing is known of what zips hold until they are unpacked.
 	if w.dryRun {
 		return w.failed(text["import zips dry run"])
+	}
+	// What a folder's copy is told has no meaning for a takeout's photos.
+	if w.link || len(w.include) > 0 || len(w.dates) > 0 || len(w.bringBack) > 0 {
+		return w.failed(text["import zips flags"])
+	}
+	for _, p := range w.zips {
+		if !strings.EqualFold(filepath.Ext(p), ".zip") && !library.IsVideo(p) {
+			return w.failed(fmt.Sprintf(text["import zips not a part"], p))
+		}
 	}
 	ctx, stop := interrupted()
 	defer stop()

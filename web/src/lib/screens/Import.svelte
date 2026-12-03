@@ -306,9 +306,11 @@
 		`${c.photos ? c.photos.toLocaleString('en') : '—'}${c.videos ? ` · ${c.videos.toLocaleString('en')}` : ''}`;
 	const fits = $derived(!plan || !free || plan.bytes <= free);
 	// The copy's speed and time left, as a download's are measured.
-	const run = $derived(im?.running && im.kind === 'import' ? pace('import', im.moved, im.bytes) : null);
+	const run = $derived(im?.running && im.kind !== 'plan' ? pace('import', im.moved, im.bytes) : null);
 	const fileShare = $derived(im && im.total > 0 ? im.done / im.total : 0);
-	const share = $derived(im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
+	// A takeout's parts are of every size: its bar is their bytes, not their count.
+	const takeout = $derived(im?.kind === 'takeout');
+	const share = $derived(takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
 </script>
 
 <!-- J2, J3: the years filed so far, newest first, photos and videos apart
@@ -512,10 +514,10 @@
 		<div class="end">
 			<div class="main">
 				<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</span>
-				<h1 class="hero">{isCard ? text.importCopying : text.importCopyingFolder}</h1>
+				<h1 class="hero">{takeout ? text.importUnpacking : isCard ? text.importCopying : text.importCopyingFolder}</h1>
 				<div class="track"><b style:width="{share * 100}%"></b></div>
 				<div class="numbers">
-					<div><b>{im.n.toLocaleString('en')}</b><span>{text.ofN(im.of.toLocaleString('en'))}</span></div>
+					<div><b>{im.n.toLocaleString('en')}</b><span>{(takeout ? text.ofDownloaded : text.ofN)(im.of.toLocaleString('en'))}</span></div>
 					{#if im.bytes > 0}<div><b>{bytes(im.moved)}</b><span>{text.ofN(bytes(im.bytes))}</span></div>{/if}
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
 				</div>

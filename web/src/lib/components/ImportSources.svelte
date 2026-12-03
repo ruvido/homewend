@@ -41,8 +41,9 @@
 				></span
 			><span><b>{text.sourceGoogle}</b><small>{text.sourceGoogleDetail}</small></span></button
 		>
-		<!-- Zips downloaded by hand: Google's "G" with a download mark, in
-		     Google's colours in both themes, as the "G" is. -->
+		<!-- Zips downloaded by hand: Google's "G", in its colours as GoogleButton
+		     draws it, with a download badge in Google's blue; its arrow is white
+		     on that blue in both themes, as the brand's colours do not change. -->
 		<button onclick={() => to('/import?takeout')}
 			><span class="tile google"
 				><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"

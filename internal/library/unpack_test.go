@@ -6,6 +6,7 @@ package library
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"hash/crc32"
 	"os"
@@ -30,7 +31,7 @@ func TestABareVideoReplacesWhatAnInterruptedCopyLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n, err := UnpackPart(part, out); err != nil || n != 1 {
+	if n, err := UnpackPart(context.Background(), part, out); err != nil || n != 1 {
 		t.Fatalf("got %d, %v", n, err)
 	}
 	if got, _ := os.ReadFile(target); string(got) != "the whole video" {
@@ -55,7 +56,7 @@ func TestADamagedPartSaysSo(t *testing.T) {
 	if err := os.WriteFile(part, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := UnpackPart(part, filepath.Join(dir, "good")); err != nil || n != 1 {
+	if n, err := UnpackPart(context.Background(), part, filepath.Join(dir, "good")); err != nil || n != 1 {
 		t.Fatalf("intact part: %d files, %v", n, err)
 	}
 
@@ -64,13 +65,13 @@ func TestADamagedPartSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := UnpackPart(part, filepath.Join(dir, "out")); !errors.Is(err, ErrDamaged) {
+	if _, err := UnpackPart(context.Background(), part, filepath.Join(dir, "out")); !errors.Is(err, ErrDamaged) {
 		t.Errorf("got %v, want ErrDamaged", err)
 	}
 	if err := os.WriteFile(part, []byte("not a zip at all"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UnpackPart(part, filepath.Join(dir, "out")); !errors.Is(err, ErrDamaged) {
+	if _, err := UnpackPart(context.Background(), part, filepath.Join(dir, "out")); !errors.Is(err, ErrDamaged) {
 		t.Errorf("not a zip: got %v, want ErrDamaged", err)
 	}
 }
@@ -107,11 +108,69 @@ func TestAZipUnpacksAtItsOwnPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if n, err := UnpackPart(part, out); err != nil || n != 1 {
+	if n, err := UnpackPart(context.Background(), part, out); err != nil || n != 1 {
 		t.Fatalf("UnpackPart: %d, %v", n, err)
 	}
 	want := filepath.Join(out, "Takeout", "Google Photos", "Album", "IMG_0001.jpg")
 	if _, err := os.Stat(want); err != nil {
 		t.Fatalf("%s not written: %v", want, err)
+	}
+}
+
+// A stop is heard between two files of a zip, not after the last.
+func TestAStoppedUnpackWritesNothingMore(t *testing.T) {
+	dir := t.TempDir()
+	part := filepath.Join(dir, "takeout-001.zip")
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, name := range []string{"Takeout/Google Photos/A.jpg", "Takeout/Google Photos/B.jpg"} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte(name))
+	}
+	w.Close()
+	if err := os.WriteFile(part, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if n, err := UnpackPart(ctx, part, filepath.Join(dir, "out")); !errors.Is(err, context.Canceled) || n != 0 {
+		t.Errorf("stopped: %d files, %v", n, err)
+	}
+}
+
+// The room a part needs is its photos' and videos', unpacked: a takeout
+// made by hand holds other products' files too, which stay out.
+func TestAPartsMediaBytesLeaveOtherFilesOut(t *testing.T) {
+	dir := t.TempDir()
+	part := filepath.Join(dir, "takeout-001.zip")
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, data := range map[string]string{
+		"Takeout/Google Photos/A.jpg":      "photo",
+		"Takeout/Google Photos/A.jpg.json": "{}",
+		"Takeout/Drive/report.pdf":         "a long document",
+	} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte(data))
+	}
+	w.Close()
+	if err := os.WriteFile(part, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := MediaBytes(part); err != nil || n != int64(len("photo")) {
+		t.Errorf("zip: %d, %v", n, err)
+	}
+	video := filepath.Join(dir, "IMG_0010.mov")
+	if err := os.WriteFile(video, []byte("a video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := MediaBytes(video); err != nil || n != int64(len("a video")) {
+		t.Errorf("bare video: %d, %v", n, err)
 	}
 }

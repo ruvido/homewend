@@ -126,7 +126,7 @@ Usage:
   homewend import [DIR] [--profile NAME] [--link] [--include FOLDER]
                   [--bring-back [NAMES]] [--json]
   homewend import --dry-run [DIR] [--json]
-  homewend import TAKEOUT.zip... [--profile NAME] [--json]
+  homewend import TAKEOUT.zip... [VIDEO...] [--profile NAME] [--json]
 
 Without DIR, the card that is in: a disk with a camera's DCIM folder on it,
 or one chosen among several.
@@ -145,11 +145,14 @@ screenshots, photos sent or saved). A card's DCIM folder always comes in.
 With --dry-run nothing is copied: it tells, by year, what would come in.
 
 Given the .zip files of a Google Takeout downloaded by hand, all of them
-at once, it unpacks them one at a time and files each photo by the date in
-its sidecar. The zips are not changed or deleted. Stopped, it carries on
-where it was; the same zips again bring nothing new. When one of them holds
-the takeout's list of files, the library is checked against it. --dry-run
-is refused for zips: what they hold is known only once unpacked.
+at once, with the videos it gave on their own (too large for a zip), it
+unpacks them one at a time and files each photo by the date in its
+sidecar. Only Google Photos' files come in: Drive's, Gmail's and the other
+products' stay out. The zips are not changed or deleted. Stopped, it
+carries on where it was; the same zips again bring nothing new. When one of
+them holds the takeout's list of files, the library is checked against
+it. --dry-run, --link, --include, --date and --bring-back are refused for
+zips: what they hold is known only once unpacked.
 
 Flags:
   --dry-run       only tell what would happen
@@ -321,6 +324,8 @@ Examples:
 	"import not found photo": "to bring back a deleted photo: **homewend import --bring-back %s**",
 	"import not a folder":    "%s is a file, not a folder",
 	"import zips dry run":    "--dry-run cannot tell what zips hold without unpacking them",
+	"import zips flags":      "--link, --include, --date and --bring-back are for a card or a folder, not a takeout's zips",
+	"import zips not a part": "%s is not a takeout's part: give its .zip files, and the videos it gave on their own",
 	"library gone":           "the library folder %s is not there: is its disk connected?",
 	"library gone hint":      "connect the library's disk, then run: **%s**",
 	"reading":                "Reading the photos",

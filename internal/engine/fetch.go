@@ -145,7 +145,7 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 		path := filepath.Join(parts, part.Filename)
 		if !st.Unpacked[part.Filename] {
 			get := func() error { return download.Part(ctx, g, f.Target, part, i+2, of, parts, emit) }
-			unpack := func() error { return fl.unpack(path, i+2, of, emit) }
+			unpack := func() error { return fl.unpack(ctx, path, i+2, of, emit) }
 			if err := get(); err != nil {
 				return Result{}, err
 			}
@@ -154,7 +154,13 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 			}); err != nil {
 				return Result{}, err
 			}
-			if err := fl.unpacked(ctx, part.Filename, emit); err != nil {
+			if err := fl.record(part.Filename); err != nil {
+				return Result{}, err
+			}
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return Result{}, err
+			}
+			if err := fl.place(ctx, false, emit); err != nil {
 				return Result{}, err
 			}
 		} else {
@@ -176,11 +182,14 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 type filing struct {
 	root, profile, work string
 	unpackedDir         string
-	st                  *state
-	opt                 library.Options
-	years               *years
-	catalog             *library.Catalog
-	organized           library.Organized
+	// others: the takeout was made by hand, and may hold Google's other
+	// products besides Photos: only Photos' own files are placed.
+	others    bool
+	st        *state
+	opt       library.Options
+	years     *years
+	catalog   *library.Catalog
+	organized library.Organized
 }
 
 // openFiling counts the years against the manifest, opens the catalog, makes
@@ -211,20 +220,17 @@ func openFiling(ctx context.Context, root, profile, work string, st *state, mani
 }
 
 // unpack opens part path, number n of of, into the work dir.
-func (fl *filing) unpack(path string, n, of int, emit progress.Func) error {
+func (fl *filing) unpack(ctx context.Context, path string, n, of int, emit progress.Func) error {
 	emit.Emit(progress.Event{Stage: progress.Unpack, N: n, Of: of, Name: filepath.Base(path)})
-	_, err := library.UnpackPart(path, fl.unpackedDir)
+	_, err := library.UnpackPart(ctx, path, fl.unpackedDir)
 	return err
 }
 
-// unpacked records part name as unpacked, so no run opens it again, and
-// places what came with it.
-func (fl *filing) unpacked(ctx context.Context, name string, emit progress.Func) error {
+// record keeps part name as unpacked, so no run opens it again; what came
+// with it is placed next.
+func (fl *filing) record(name string) error {
 	fl.st.Unpacked[name] = true
-	if err := fl.st.save(fl.work); err != nil {
-		return err
-	}
-	return fl.place(ctx, false, emit)
+	return fl.st.save(fl.work)
 }
 
 // finish places all that is left, every part here, and counts the library
@@ -257,6 +263,22 @@ func (fl *filing) place(ctx context.Context, all bool, emit progress.Func) error
 	if err != nil {
 		return err
 	}
+	if fl.others {
+		photos := items[:0:0]
+		for _, item := range items {
+			switch {
+			case item.FromPhotos():
+				photos = append(photos, item)
+			case all:
+				// A file of another product never gets a sidecar: once
+				// every part is here, it is gone from the work dir.
+				if err := os.Remove(item.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			}
+		}
+		items = photos
+	}
 	// Arrived is arrived, filed or not: the year a photo belongs to is the
 	// manifest's, and does not wait for anything.
 	fl.years.arrived(items, emit)
@@ -284,6 +306,14 @@ func (fl *filing) place(ctx context.Context, all bool, emit progress.Func) error
 		fl.organized.Add(placed)
 		if err != nil {
 			return err
+		}
+		// Each is in the library now. What it held already, or took as a
+		// second name of its own file, would stay in the work dir, and be
+		// read and hashed again after every part that follows.
+		for _, item := range items {
+			if err := os.Remove(item.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	shown, err := library.ShowUnassigned(filepath.Join(fl.root, fl.profile), waiting)
@@ -493,6 +523,9 @@ type state struct {
 	// The export's size and parts: Google stops saying them once it expires.
 	Bytes int64 `json:"bytes,omitempty"`
 	Parts int   `json:"parts,omitempty"`
+	// Filed is, of a takeout downloaded by hand, how many of its files the
+	// runs that opened its parts found in the library or placed there.
+	Filed int `json:"filed,omitempty"`
 }
 
 // checked is how many of the files the manifest lists were found on disk.

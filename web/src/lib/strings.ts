@@ -409,6 +409,8 @@ export const text = {
 	importCopying: 'Copying. Keep the card in.',
 	importCopyingFolder: 'Copying.',
 	ofN: (n: string) => `of ${n}`,
+	importUnpacking: 'Unpacking.',
+	ofDownloaded: (n: string) => `of ${n} downloaded files`,
 	importStop: 'Stop',
 	importTakenOut: (name: string) => `${name} was taken out.`,
 	importTakenOutLead: 'Put it back in: the copy carries on by itself. What was copied before is in your library.',

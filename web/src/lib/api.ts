@@ -480,7 +480,7 @@ export interface ImportAsk {
 	link?: boolean;
 	/** Photos deleted from the library to bring in again, by name, or "all". */
 	bring_back?: string[];
-	/** A takeout downloaded by hand: its zips; dir is then their folder. */
+	/** A takeout downloaded by hand: its zips, and its videos given bare; dir is then their folder. */
 	zips?: string[];
 }
 

@@ -63,8 +63,8 @@ type ImportState struct {
 	Kind string `json:"kind,omitempty"`
 	// The file being read or copied, N of Of; Done of Total its bytes.
 	// Stage says which: "read" (a copy reads first the dates that decide
-	// its folders) or "copy"; a takeout's, "unpack" (a zip, N of Of) or
-	// "place" (a photo of those it brought).
+	// its folders) or "copy"; a takeout's, "unpack" (a part, N of Of, its
+	// bytes in Moved).
 	Stage string `json:"stage,omitempty"`
 	N     int    `json:"n"`
 	Of    int    `json:"of"`
@@ -279,7 +279,7 @@ func (s *ImportState) record(e progress.Event) {
 		if e.Note == "video" {
 			s.FiledVideos = countIn(s.FiledVideos, e.Name)
 		}
-	case progress.Read, progress.Copy, progress.Unpack, progress.Place:
+	case progress.Read, progress.Copy, progress.Unpack:
 		// A new file starts at nothing; its bytes follow.
 		if e.N != s.N {
 			s.Done, s.Total = 0, 0
