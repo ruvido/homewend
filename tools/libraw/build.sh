@@ -34,7 +34,8 @@ command -v make >/dev/null || make=mingw32-make
 
 # Each system its own way. macOS: both Apple silicon and Intel in one file,
 # its C++ runtime the system's; no OpenMP with Apple's compiler. Windows:
-# MinGW, everything inside the .exe, the Windows API for wide paths.
+# MinGW, everything inside the .exe, the Windows API for wide paths and,
+# for LibRaw's byte order, Winsock.
 # Elsewhere: OpenMP spreads the demosaic over the cores, when the compiler
 # has its static library (Void: libgomp-devel).
 omp=
@@ -53,7 +54,7 @@ MINGW* | MSYS*)
 	# Linked in, not imported from a DLL; its open_file takes wide names.
 	arch="-DLIBRAW_NODLL -DLIBRAW_WIN32_UNICODEPATHS"
 	exe=homewend-raw.exe
-	libs=-lshell32
+	libs="-lshell32 -lws2_32"
 	;;
 *)
 	gomp="$(g++ -print-file-name=libgomp.a)"
