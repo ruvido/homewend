@@ -125,6 +125,19 @@ type Item struct {
 	// Arrival: a copy made for this pass. Lost, its source is offered again;
 	// any other item is the only one.
 	Arrival bool
+	// later, when not nil, reads what its source knows of it when the file
+	// is read, not when the folder is listed: a Takeout's sidecar and EXIF,
+	// thousands of reads (dated).
+	later func(Item) Item
+}
+
+// dated is item with what its source knows read, when it was left to be.
+func (item Item) dated() Item {
+	if item.later != nil {
+		item = item.later(item)
+		item.later = nil
+	}
+	return item
 }
 
 // Organize moves items into a date layout under the profile's folder, and
@@ -330,14 +343,14 @@ func folderOf(root string, capture Capture, opt Options) string {
 	// Options.Location and Capture.Local.
 	local := capture.Local(opt.location())
 
-	switch capture.Source {
-	case FromSidecar, FromEXIF, FromVideo, FromGiven, FromName, FromNameDay, FromApp:
-		return filepath.Join(base, local.Format("2006"), local.Format("01"))
-	case FromFolder:
+	switch {
+	case capture.Source.yearOnly():
 		// The year is Google's and the month is not known. Saying so in the
 		// path is more honest than picking January and looking precise. No
 		// timezone conversion here: a folder name has no clock to convert.
 		return filepath.Join(base, capture.When.Format("2006"), "unknown-month")
+	case capture.Source != NoDate && capture.Source != "":
+		return filepath.Join(base, local.Format("2006"), local.Format("01"))
 	default:
 		return filepath.Join(base, "undated")
 	}

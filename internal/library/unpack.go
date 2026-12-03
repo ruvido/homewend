@@ -120,7 +120,7 @@ func PhotosFolder(paths []string) (string, error) {
 	paired := map[string]int{}
 	for _, m := range media {
 		parts := strings.SplitN(m, "/", 3)
-		if len(parts) == 3 && slices.ContainsFunc(sidecarNames(m), func(n string) bool { return sidecars[n] }) {
+		if len(parts) == 3 && slices.ContainsFunc(wholeNames(path.Base(m)), func(n string) bool { return sidecars[path.Dir(m)+"/"+n] }) {
 			paired[parts[0]+"/"+parts[1]+"/"]++
 		}
 	}
@@ -131,12 +131,6 @@ func PhotosFolder(paths []string) (string, error) {
 		}
 	}
 	return best, nil
-}
-
-// sidecarNames are the names Google gives a photo's sidecar, whole: the
-// ones it cuts short are paired by sidecarsOf.
-func sidecarNames(media string) []string {
-	return []string{media + ".supplemental-metadata.json", media + ".json"}
 }
 
 // ErrDamaged means a part's bytes are not what Google zipped: a file in it

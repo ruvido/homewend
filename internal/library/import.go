@@ -129,6 +129,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err := ctx.Err(); err != nil {
 			return done, err
 		}
+		item = item.dated()
 		// A file of a few GB is minutes on a card, read once to know it and
 		// once to copy it: its bytes are told, at most a few times a second.
 		// A photo done within the first quarter of a second tells none: a

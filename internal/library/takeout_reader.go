@@ -23,7 +23,7 @@ func ReadTakeout(root string) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.items(), nil
+	return t.items(false), nil
 }
 
 // takeoutFiles are a Takeout's files: those of the photos, and Google's
@@ -64,8 +64,10 @@ func googles(name string) bool {
 	return strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".html")
 }
 
-// items are the photos of t, each with what Google says of it.
-func (t takeoutFiles) items() []Item {
+// items are the photos of t, each with what Google says of it: its sidecar,
+// its albums, and its date. later leaves the date to be read with the file
+// (Item.dated), where reading it is told and can be stopped.
+func (t takeoutFiles) items(later bool) []Item {
 	root, files := t.root, t.media
 	folders := map[string][]string{}
 	for _, file := range files {
@@ -80,17 +82,20 @@ func (t takeoutFiles) items() []Item {
 	for _, file := range files {
 		dir := filepath.Dir(file)
 		s := sidecars[dir][filepath.Base(file)]
-		capture := DateOf(file, filepath.Base(dir), s.path)
-		if c, ok := ofLivePhoto(capture, file, s.of); ok {
-			capture, s.shared = c, false
+		item := Item{Path: file, Albums: albumOf(root, file), Sidecar: s.path, Shared: s.shared, Capture: Capture{Source: NoDate}}
+		date := func(item Item) Item {
+			item.Capture = DateOf(file, filepath.Base(dir), s.path)
+			if c, ok := ofLivePhoto(item.Capture, file, s.of); ok {
+				item.Capture, item.Shared = c, false
+			}
+			return item
 		}
-		items = append(items, Item{
-			Path:    file,
-			Capture: capture,
-			Albums:  albumOf(root, file),
-			Sidecar: s.path,
-			Shared:  s.shared,
-		})
+		if later {
+			item.later = date
+		} else {
+			item = date(item)
+		}
+		items = append(items, item)
 	}
 	return items
 }
@@ -122,21 +127,37 @@ const GoogleTakeout = "Google Takeout"
 // by hand, as PhotosFolder knows it in the zips: its name is in the
 // account's language, so it is known by what it holds, photos with their
 // sidecars beside them. Looked for in a folder of Takeout's own, or in the
-// folder the person chose (root): Photos' folder, or one of its folders.
-// Only the folder and its own folders are opened: Photos keeps its photos
-// one level down, by album and year.
+// folder the person chose (root): one of Photos' folders, its photos beside
+// their sidecars, or Photos' folder itself, as Google lays it out: folders
+// of photos and no deeper, most of them with their sidecars. Only the
+// folder and its own folders are opened.
 func isTakeout(dir, root string) bool {
-	inTakeout := filepath.Base(filepath.Dir(dir)) == "Takeout"
-	if !inTakeout && (dir != root || filepath.Base(dir) == "Takeout" || exists(filepath.Join(dir, "Takeout"))) {
+	switch {
+	case filepath.Base(filepath.Dir(dir)) == "Takeout":
+		if paired(dir) {
+			return true
+		}
+	case dir != root || filepath.Base(dir) == "Takeout" || exists(filepath.Join(dir, "Takeout")):
 		return false
-	}
-	if paired(dir) {
+	case paired(dir):
 		return true
 	}
 	entries, _ := os.ReadDir(dir)
-	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		return e.IsDir() && !isSystem(e.Name()) && paired(filepath.Join(dir, e.Name()))
-	})
+	var folders, with int
+	for _, e := range entries {
+		if !e.IsDir() || isSystem(e.Name()) {
+			continue
+		}
+		inside, _ := os.ReadDir(filepath.Join(dir, e.Name()))
+		if slices.ContainsFunc(inside, func(f fs.DirEntry) bool { return f.IsDir() && !isSystem(f.Name()) }) {
+			return false // Google's folders hold no folders
+		}
+		folders++
+		if paired(filepath.Join(dir, e.Name())) {
+			with++
+		}
+	}
+	return with > 0 && with*2 >= folders
 }
 
 // paired is whether a photo or a video in dir has its sidecar beside it.
@@ -147,7 +168,7 @@ func paired(dir string) bool {
 		names[e.Name()] = true
 	}
 	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		return IsMedia(e.Name()) && slices.ContainsFunc(sidecarNames(e.Name()), func(n string) bool { return names[n] })
+		return IsMedia(e.Name()) && slices.ContainsFunc(wholeNames(e.Name()), func(n string) bool { return names[n] })
 	})
 }
 
@@ -163,7 +184,7 @@ func (f *Folder) readTakeout(dir string) error {
 		f.Unreadable++ // the folder itself
 	}
 	f.Others = append(f.Others, t.own...)
-	for _, item := range t.items() {
+	for _, item := range t.items(true) {
 		if IsMedia(item.Path) {
 			f.Items = append(f.Items, item)
 		} else {

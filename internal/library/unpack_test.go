@@ -205,3 +205,26 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return data
 }
+
+func TestPhotosFolderFindsSidecarsCutShort(t *testing.T) {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, entry := range []string{
+		"Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg",
+		"Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg.supplemental-metad.json",
+	} {
+		f, err := w.Create(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte("x"))
+	}
+	w.Close()
+	path := filepath.Join(t.TempDir(), "takeout-001.zip")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if folder, err := PhotosFolder([]string{path}); err != nil || folder != "Takeout/Google Photos/" {
+		t.Errorf("folder %q, %v: want Photos' folder found by a Pixel's cut sidecar", folder, err)
+	}
+}

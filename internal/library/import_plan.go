@@ -271,12 +271,15 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		hashes = Hashes{}
 	}
 	read := map[string]fileFacts{}
+	// What the source knows is read here too, file by file (Item.dated).
+	f.Items = slices.Clone(f.Items)
 	for i, item := range f.Items {
 		// A card is minutes to read: a stop is heard between two files.
 		if err := ctx.Err(); err != nil {
 			return plan, err
 		}
 		emit.Emit(progress.Event{Stage: progress.Read, N: i + 1, Of: len(f.Items)})
+		f.Items[i] = item.dated()
 		// Not read, it is counted below, if it comes in: the copy reads
 		// only what does.
 		if facts, err := hashes.facts(item.Path); err == nil {

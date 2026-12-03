@@ -40,6 +40,11 @@ func TestATakeoutUnpackedByHandIsReadAsATakeout(t *testing.T) {
 		t.Fatalf("apps %v, %d items, want the Takeout's 2 photos", f.Apps, len(f.Items))
 	}
 	for _, item := range f.Items {
+		// Listed, not read: the date comes with the file's reading.
+		if item.Capture.Source != NoDate {
+			t.Errorf("%s dated while the folder was listed", filepath.Base(item.Path))
+		}
+		item = item.dated()
 		if item.Sidecar == "" || item.Capture.Source != FromSidecar || !item.Capture.When.Equal(time.Unix(taken, 0)) {
 			t.Errorf("%s: sidecar %q, dated %v by %s", filepath.Base(item.Path), item.Sidecar, item.Capture.When, item.Capture.Source)
 		}
@@ -135,7 +140,7 @@ func TestATakeoutPartOfAlbumsOnlyIsATakeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Items) != 1 || f.Items[0].Capture.Source != FromSidecar || !slices.Equal(f.Items[0].Albums, []string{"Trip2"}) {
+	if len(f.Items) != 1 || f.Items[0].dated().Capture.Source != FromSidecar || !slices.Equal(f.Items[0].Albums, []string{"Trip2"}) {
 		t.Errorf("%+v, want D.jpg dated by its sidecar, in Trip2", f.Items)
 	}
 }
@@ -147,7 +152,7 @@ func TestAYearFolderChosenAloneIsATakeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Items) != 1 || !f.Items[0].Capture.When.Equal(time.Unix(taken, 0)) {
+	if len(f.Items) != 1 || !f.Items[0].dated().Capture.When.Equal(time.Unix(taken, 0)) {
 		t.Errorf("%+v, want the screenshot dated by its sidecar", f.Items)
 	}
 }
@@ -239,8 +244,38 @@ func TestATakeoutInAnotherLanguageIsATakeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(f.Apps) != 1 || len(f.Items) != 1 || f.Items[0].Capture.Source != FromSidecar {
+		if len(f.Apps) != 1 || len(f.Items) != 1 || f.Items[0].dated().Capture.Source != FromSidecar {
 			t.Errorf("%s: apps %v, items %+v, want the photo dated by its sidecar", chosen, f.Apps, f.Items)
 		}
+	}
+}
+
+func TestPixelSidecarsCutShortAreFound(t *testing.T) {
+	dir := t.TempDir()
+	// Google cuts a sidecar's name to 51 characters.
+	write(t, dir, "Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg", []byte("a Pixel's photo"))
+	writeJSON(t, dir, "Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg.supplemental-metad.json", 1672570000)
+	f, err := ReadFolder(filepath.Join(dir, "Takeout/Google Photos"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Apps) != 1 || len(f.Items) != 1 || f.Items[0].dated().Capture.Source != FromSidecar {
+		t.Errorf("apps %v, items %+v, want the Pixel's photo dated by its cut sidecar", f.Apps, f.Items)
+	}
+}
+
+func TestAFolderWithOnePairedAlbumIsNotATakeout(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "Wedding/IMG_1.jpg", []byte("a photo"))
+	write(t, dir, "Wedding/IMG_1.jpg.json", []byte("{}"))
+	write(t, dir, "myapp/package.json", []byte("{}"))
+	write(t, dir, "myapp/assets/icon.png", []byte("an icon"))
+	write(t, dir, "Holiday 2019/day1/DSC_1.jpg", exifPhoto("2019:08:01 10:00:00", "d"))
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Apps) != 0 {
+		t.Errorf("read as %v", f.Apps)
 	}
 }
