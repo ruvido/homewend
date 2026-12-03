@@ -6,6 +6,7 @@ package library
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -115,8 +116,10 @@ func TestATakeoutUnpackedOnAMacBringsNoSystemFiles(t *testing.T) {
 }
 
 func TestAFolderOfATakeoutThatCannotBeReadIsPassedOver(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads everything")
+	// A mode of 0 hides nothing from root, nor on Windows, which keeps no
+	// such bits.
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("a file cannot be made unreadable here")
 	}
 	dir, _ := unpackedTakeout(t)
 	locked := filepath.Join(dir, "Downloads/Takeout/Google Photos/Locked")
@@ -218,8 +221,10 @@ func TestAYearFolderPhotoShowsNoDay(t *testing.T) {
 }
 
 func TestAGooglePhotosFolderThatCannotBeReadIsSaid(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads everything")
+	// A mode of 0 hides nothing from root, nor on Windows, which keeps no
+	// such bits.
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("a file cannot be made unreadable here")
 	}
 	dir, _ := unpackedTakeout(t)
 	gp := filepath.Join(dir, "Downloads/Takeout/Google Photos")

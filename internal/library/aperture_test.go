@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -82,7 +83,7 @@ func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 		t.Errorf("albums %q", scan.Albums)
 	}
 	for _, kept := range []string{"Previews/SCAN0001.jpg", "Thumbnails/SCAN0001.jpg", ".db-112", "Version-1.apversion"} {
-		if !slices.ContainsFunc(f.Kept, func(k KeptFile) bool { return strings.HasSuffix(k.Path, kept) }) {
+		if !slices.ContainsFunc(f.Kept, func(k KeptFile) bool { return strings.HasSuffix(filepath.ToSlash(k.Path), kept) }) {
 			t.Errorf("%s is not kept", kept)
 		}
 	}
@@ -229,8 +230,10 @@ func TestTwoLibrariesOfOneNameKeepApart(t *testing.T) {
 }
 
 func TestAKeptFileThatCannotBeReadIsPassedOver(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads everything")
+	// A mode of 0 hides nothing from root, nor on Windows, which keeps no
+	// such bits.
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("a file cannot be made unreadable here")
 	}
 	lib := apertureLibrary(t)
 	locked := filepath.Join(lib, ".db-112")
