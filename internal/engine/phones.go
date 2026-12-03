@@ -76,6 +76,9 @@ type Phones struct {
 	// phones removed whose seat the server has not taken back yet.
 	Refreshed time.Time `json:"refreshed,omitzero"`
 	Release   []string  `json:"release,omitempty"`
+	// Minted are the phone ids a QR holds a seat for, not paired yet: given
+	// back as Homewend starts, had it quit with the card open.
+	Minted []string `json:"minted,omitempty"`
 }
 
 // waiting says whether phone waits for a permit the server did not answer.
@@ -210,6 +213,16 @@ func StartPairing(profile string) (string, error) {
 		}
 		return "", context.Canceled
 	}
+	if !trial {
+		if _, err := UpdatePhones(func(p *Phones) error {
+			if !slices.Contains(p.Minted, phone) {
+				p.Minted = append(p.Minted, phone)
+			}
+			return nil
+		}); err != nil {
+			return "", err
+		}
+	}
 	pairing.code, pairing.profile, pairing.until = rand.Text(), profile, time.Now().Add(codeLife)
 	pairing.permit, pairing.trial = permit, trial
 	return pairing.code, nil
@@ -256,6 +269,7 @@ func Pair(code, name, install string) (Phone, string, error) {
 	}
 	_, err := UpdatePhones(func(p *Phones) error {
 		p.Phones = append(p.Phones, phone)
+		p.Minted = slices.DeleteFunc(p.Minted, func(m string) bool { return m == id })
 		phone.OwnerID, _ = p.ownerOf(profile)
 		return nil
 	})

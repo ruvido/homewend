@@ -253,6 +253,11 @@ func refresh(phones []string) (map[string]string, error) {
 // while the server was not reached, for as long as ctx lasts. By the hour,
 // so a computer asleep past a day renews as it wakes.
 func KeepPermits(ctx context.Context) {
+	// The seats of QRs shown when Homewend last quit go back.
+	UpdatePhones(func(p *Phones) error {
+		p.Release, p.Minted = append(p.Release, p.Minted...), nil
+		return nil
+	})
 	for {
 		keepPermits()
 		select {
@@ -291,7 +296,11 @@ func keepPermits() {
 // releaseLater gives phone's seat back, in the background: the server
 // away, in a later round.
 func releaseLater(phone string) {
-	UpdatePhones(func(p *Phones) error { p.Release = append(p.Release, phone); return nil })
+	UpdatePhones(func(p *Phones) error {
+		p.Release = append(p.Release, phone)
+		p.Minted = slices.DeleteFunc(p.Minted, func(m string) bool { return m == phone })
+		return nil
+	})
 	go releaseSeats()
 }
 

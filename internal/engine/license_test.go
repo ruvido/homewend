@@ -4,10 +4,12 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -370,5 +372,27 @@ func TestAddAPhoneCancelledWhileAsking(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("%d seats still taken", seats)
 		}
+	}
+}
+
+// A seat taken for a QR goes back when Homewend starts again, had it quit
+// with the card open; a phone paired keeps its own.
+func TestAQRSeatGoesBackAfterAQuit(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Plans[key.ID()] = "family"
+	kept := pairPhone(t, "")
+	if _, err := StartPairing("ron"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadPhones(); len(p.Minted) != 1 || len(s.Seated[key.ID()]) != 2 {
+		t.Fatalf("minted %v, seats %v", p.Minted, s.Seated)
+	}
+	pairing.code, pairing.phone = "", "" // quit
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	KeepPermits(ctx)
+	if p, _ := LoadPhones(); len(p.Minted) != 0 || len(p.Release) != 0 || !slices.Equal(s.Seated[key.ID()], []string{kept.ID}) {
+		t.Errorf("minted %v, to release %v, seats %v; want only %s", p.Minted, p.Release, s.Seated, kept.ID)
 	}
 }
