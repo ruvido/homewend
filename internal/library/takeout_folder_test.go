@@ -279,3 +279,34 @@ func TestAFolderWithOnePairedAlbumIsNotATakeout(t *testing.T) {
 		t.Errorf("read as %v", f.Apps)
 	}
 }
+
+func TestTheLookAndTheCopyDateATakeoutAlike(t *testing.T) {
+	dir, _ := unpackedTakeout(t)
+	f, err := ReadFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(t.Context(), dir, f, nil, PlanOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	looked := map[string]time.Time{}
+	for _, file := range plan.Files {
+		looked[filepath.Base(file.Path)] = file.Taken
+	}
+	root := t.TempDir()
+	importCard(t, dir, root, false)
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	for _, item := range f.Items {
+		hash, _ := hashOf(item.Path)
+		p, err := catalog.Photo(Key{hash, "ron"})
+		name := filepath.Base(item.Path)
+		if err != nil || looked[name].IsZero() || !p.Taken.Equal(looked[name]) {
+			t.Errorf("%s: the look says %v, the copy filed %v (%v)", name, looked[name], p.Taken, err)
+		}
+	}
+}
