@@ -439,6 +439,8 @@ export interface ImportPlan extends Counts {
 	photos: number;
 	videos: number;
 	bytes: number;
+	/** Of those already in, the ones known by name and size only: the copy reads them. */
+	estimated?: number;
 	files: ImportFile[];
 	groups: ImportGroup[];
 	/** Newest first; "" is the photos with no date. */

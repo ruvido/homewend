@@ -420,24 +420,36 @@ func exifDate(path string) (time.Time, bool) {
 	}
 	defer file.Close()
 
-	// The APP1 segment lives near the front; a megabyte is far more than enough
-	// and keeps this cheap on a library of tens of thousands of files.
+	// The APP1 segment lives near the front, and is 64 KB at most: the
+	// first 128 KB hold it, a JPEG of a camera being little more than a
+	// megabyte. Only a file it is not found in is read on, up to a
+	// megabyte, far more than enough.
 	head := make([]byte, 1<<20)
-	n, err := io.ReadFull(file, head)
+	n, err := io.ReadFull(file, head[:128<<10])
 	if err != nil && n == 0 {
 		return time.Time{}, false
 	}
-	head = head[:n]
-
-	offset, order, ok := exifHeader(head)
-	if !ok {
+	if raw, ok := dateIn(head[:n]); ok {
+		return cameraClock(raw)
+	}
+	if n < 128<<10 {
 		return time.Time{}, false
 	}
-	raw, ok := findDateTimeOriginal(head, offset, order)
+	more, _ := io.ReadFull(file, head[n:])
+	raw, ok := dateIn(head[:n+more])
 	if !ok {
 		return time.Time{}, false
 	}
 	return cameraClock(raw)
+}
+
+// dateIn is the DateTimeOriginal of the EXIF in head, a file's start.
+func dateIn(head []byte) (string, bool) {
+	offset, order, ok := exifHeader(head)
+	if !ok {
+		return "", false
+	}
+	return findDateTimeOriginal(head, offset, order)
 }
 
 // cameraClock reads EXIF's "2019:07:14 18:22:05". It has no zone: the

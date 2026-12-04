@@ -411,13 +411,15 @@
 	{:else if view === 'plan' && plan && im && dating}
 		<ImportDates files={coming} {redates} onuse={give} onback={() => (dating = false)} />
 	{:else if view === 'plan' && plan && im}
+		<!-- Some known by name and size only: an estimate, the copy reads them. -->
+		{@const estimated = (plan.estimated ?? 0) > 0 && plan.photos + plan.videos > 0}
 		<!-- I3: what comes in, folder by folder and by year, beside what happens. -->
 		<div class="plan">
 			<section class="main">
 				<span class="pill">{name}</span>
-				<h1>{text.toCopy(plan.photos, plan.videos)}</h1>
+				<h1>{estimated ? text.toCopyEstimated(plan.photos, plan.videos) : text.toCopy(plan.photos, plan.videos)}</h1>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
-				{#if plan.outcome !== 'new'}<p class="lead">{text.planLead[plan.outcome](plan)}</p>{:else if plan.in_library > 0}<p class="lead">{text.toCopyLead}</p>{/if}
+				{#if plan.outcome !== 'new'}<p class="lead">{text.planLead[plan.outcome](plan)}</p>{:else if plan.in_library > 0}<p class="lead">{estimated ? text.toCopyEstimatedLead : text.toCopyLead}</p>{/if}
 				{#if plan.deleted + plan.brought_back > 0}
 					{@const deletedAll = plan.deleted + plan.brought_back}
 					<!-- The card still holds what was deleted from the library: it stays out

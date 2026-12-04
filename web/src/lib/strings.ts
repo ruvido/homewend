@@ -320,6 +320,9 @@ export const text = {
 			? 'Nothing new to copy.'
 			: `${count(photos, 'photo')}${videos ? ` and ${count(videos, 'video')}` : ''} to copy.`,
 	toCopyLead: 'Already in your library, found by content, they are not copied twice.',
+	toCopyEstimated: (photos: number, videos: number) =>
+		`We estimate ${count(photos, 'photo')}${videos ? ` and ${count(videos, 'video')}` : ''} will come in.`,
+	toCopyEstimatedLead: 'Those already in your library were found by name and size. The copy checks each one by its content.',
 	importToCopy: 'to copy',
 	importInLibrary: 'already in your library',
 	importLeftOut: 'other files, left out',

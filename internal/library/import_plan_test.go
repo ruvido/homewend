@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -264,5 +265,69 @@ func TestWhatStaysOutIsNamedTenAtMost(t *testing.T) {
 	plan, err := PlanImport(context.Background(), dir, folder, nil, PlanOptions{}, nil)
 	if err != nil || len(plan.Others) != MaxOthers || plan.OthersMore != 2 || plan.OtherFiles != 12 {
 		t.Errorf("%d named, %d more, %d files, %v; want %d, 2 and all 12", len(plan.Others), plan.OthersMore, plan.OtherFiles, err, MaxOthers)
+	}
+}
+
+// A look reads whole only the files that could be a photo of the library:
+// of a size one has. One of the library's name and size is taken for it
+// unread, two files of the folder of a size for twins by their ends; both
+// are said estimated.
+func TestALookReadsOnlyWhatCouldBeAnother(t *testing.T) {
+	card := t.TempDir()
+	write(t, card, "DCIM/alone.jpg", exifPhoto("2026:08:15 18:23:12", "a photo no other is"))
+	write(t, card, "DCIM/in.jpg", exifPhoto("2026:08:16 10:00:00", "in the library"))
+	write(t, card, "DCIM/same-size.jpg", exifPhoto("2026:08:17 10:00:00", "of a library size"))
+	write(t, card, "DCIM/twin-1.jpg", exifPhoto("2026:08:18 10:00:00", "twice"))
+	write(t, card, "DCIM/twin-2.jpg", exifPhoto("2026:08:18 10:00:00", "twice"))
+	lib := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(lib, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	size := func(name string) int64 {
+		info, err := os.Stat(filepath.Join(card, "DCIM", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	for _, p := range []Photo{
+		{Hash: "in-hash", Path: "2026/08/in.jpg", Name: "in.jpg", Bytes: size("in.jpg")},
+		{Hash: "other-hash", Path: "2026/08/other.jpg", Name: "other.jpg", Bytes: size("same-size.jpg")},
+	} {
+		write(t, lib, p.Path, []byte("the library's file"))
+		if err := catalog.Put(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder, err := ReadFolder(context.Background(), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes := Hashes{}
+	plan, err := PlanImport(context.Background(), card, folder, catalog, PlanOptions{Root: lib, Hashes: hashes}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]reading{"alone.jpg": readNone, "in.jpg": readNone, "same-size.jpg": readWhole, "twin-1.jpg": readEnds, "twin-2.jpg": readEnds} {
+		k := hashes[filepath.Join(card, "DCIM", name)]
+		read := readNone
+		switch {
+		case strings.HasPrefix(k.hash, "ends:"):
+			read = readEnds
+		case k.hash != "" && !k.guessed:
+			read = readWhole
+		}
+		if read != want {
+			t.Errorf("%s read %d, want %d", name, read, want)
+		}
+	}
+	if plan.InLibrary != 1 || plan.Estimated != 2 || plan.Twins != 1 || plan.Photos != 3 {
+		t.Errorf("in %d, estimated %d, twins %d, to copy %d; want 1, 2, 1, 3", plan.InLibrary, plan.Estimated, plan.Twins, plan.Photos)
+	}
+	// A thumbnail of a file not read whole reads it then.
+	if hash, ok := hashes.Hash(filepath.Join(card, "DCIM", "alone.jpg")); !ok || hash == "" {
+		t.Errorf("no content for a file the look did not read: %q %v", hash, ok)
 	}
 }

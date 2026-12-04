@@ -5,6 +5,10 @@ package library
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +26,9 @@ type ImportPlan struct {
 	Photos int   `json:"photos"` // to copy
 	Videos int   `json:"videos"` // to copy
 	Bytes  int64 `json:"bytes"`  // they would add to the library
+	// Estimated: of those in already, the ones known by their name and size
+	// only, not read; the copy reads them, and the counts may move.
+	Estimated int `json:"estimated,omitempty"`
 
 	// What is in already, twice, moved, deleted, unreadable; how it ends.
 	Counts
@@ -146,14 +153,30 @@ type readHash struct {
 // fileFacts are what a look reads of a file: its content, and the date its
 // camera wrote, when it wrote one.
 type fileFacts struct {
-	hash   string
-	taken  time.Time  // the file's own date: the camera's, else the name's
-	source DateSource // where taken came from, "" none
-	dated  bool       // the camera wrote a date: a sign of photographs (classify)
+	// hash is "" for a file no other can be: no photo of the library and
+	// no other file of the folder has its size.
+	hash string
+	// guessed: hash is the library's photo of the same name and size, not
+	// read; the copy reads it and knows.
+	guessed bool
+	taken   time.Time  // the file's own date: the camera's, else the name's
+	source  DateSource // where taken came from, "" none
+	dated   bool       // the camera wrote a date: a sign of photographs (classify)
 }
 
-// facts are path's, read only when not known.
-func (h Hashes) facts(path string) (fileFacts, error) {
+// reading is how much of a file a look reads to know it.
+type reading int
+
+const (
+	readNone  reading = iota // no other file can be it
+	readWhole                // a photo of the library may be it: its content
+	readEnds                 // another file of the folder may be it: its ends
+)
+
+// facts are path's, read only when not known. same says, of a file of
+// that name and size, the library's photo it is taken for, or how much of
+// it to read; nil reads every file whole.
+func (h Hashes) facts(path string, same func(name string, size int64) (string, reading)) (fileFacts, error) {
 	if facts, ok := h.known(path); ok {
 		return facts, nil
 	}
@@ -161,11 +184,26 @@ func (h Hashes) facts(path string) (fileFacts, error) {
 	if err != nil {
 		return fileFacts{}, err
 	}
-	hash, err := hashOf(path)
+	var facts fileFacts
+	how := readWhole
+	if same != nil {
+		facts.hash, how = same(filepath.Base(path), info.Size())
+	}
+	switch {
+	case facts.hash != "":
+		facts.guessed = true
+		err = openable(path)
+	case how == readWhole:
+		facts.hash, err = hashOf(path)
+	case how == readEnds:
+		facts.hash, err = endsOf(path, info.Size())
+		facts.guessed = true
+	default:
+		err = openable(path)
+	}
 	if err != nil {
 		return fileFacts{}, err
 	}
-	facts := fileFacts{hash: hash}
 	if when, source, ok := fileDate(path, filepath.Base(path)); ok {
 		facts.taken, facts.source, facts.dated = when, source, source.Guessed() == ""
 	}
@@ -214,10 +252,108 @@ func (h Hashes) known(path string) (fileFacts, bool) {
 
 // Hash is the content of path as a look read it, if it did and the file
 // has not changed since: another card in the same place, with the same
-// names, is other photos.
+// names, is other photos. A file the look did not need to read is read
+// now, once.
 func (h Hashes) Hash(path string) (string, bool) {
 	facts, ok := h.known(path)
-	return facts.hash, ok
+	if !ok || facts.hash != "" && !facts.guessed {
+		return facts.hash, ok
+	}
+	hash, err := hashOf(path)
+	if err != nil {
+		return "", false
+	}
+	k := h[path]
+	k.hash, k.guessed = hash, false
+	h[path] = k
+	return hash, true
+}
+
+// openable is whether path opens: a file a look does not read whole is
+// opened all the same, so that one that cannot be is said before the copy.
+func openable(path string) error {
+	file, err := os.Open(path)
+	if err == nil {
+		file.Close()
+	}
+	return err
+}
+
+// endsOf stands for the content of path, size bytes long, by its first and
+// last 64 KB: two files of a folder alike there and in size are taken for
+// twins by a look, which the copy then reads whole.
+func endsOf(path string, size int64) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	const end = 64 << 10
+	sum := sha256.New()
+	fmt.Fprint(sum, size)
+	if _, err := io.CopyN(sum, file, min(size, end)); err != nil {
+		return "", err
+	}
+	if size > 2*end {
+		if _, err := io.Copy(sum, io.NewSectionReader(file, size-end, end)); err != nil {
+			return "", err
+		}
+	}
+	return "ends:" + hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// sameFiles is what a look reads of a file of f, by its name and size,
+// without reading it whole: the content of the library's photo of the same
+// name and size, taken for its own; nothing, and no read, for a file no
+// photo of the library and no other file of f has the size of, as a file
+// of another content. One of a size a photo of the library has is read
+// whole; one sharing its size with another of f only, by its ends, to know
+// a twin. The copy reads every file it brings and knows.
+func sameFiles(f Folder, catalog *Catalog) (func(name string, size int64) (string, reading), error) {
+	type named struct {
+		name string
+		size int64
+	}
+	sizes := map[int64]int{}
+	for _, item := range f.Items {
+		if info, err := os.Stat(item.Path); err == nil {
+			sizes[info.Size()]++
+		}
+	}
+	library := map[int64]bool{}
+	byName := map[named]string{}
+	// A photo the catalog knows no size of could be any file: all are read.
+	unsized := false
+	if catalog != nil {
+		rows, err := catalog.db.Query(`SELECT name, bytes, hash FROM library_photos`)
+		if err != nil {
+			return nil, fmt.Errorf("reading the catalog: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var n named
+			var hash string
+			if err := rows.Scan(&n.name, &n.size, &hash); err != nil {
+				return nil, err
+			}
+			library[n.size], byName[n] = true, hash
+			unsized = unsized || n.size <= 0
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("reading the catalog: %w", err)
+		}
+	}
+	return func(name string, size int64) (string, reading) {
+		switch hash, ok := byName[named{name, size}]; {
+		case unsized || library[size] && !ok:
+			return "", readWhole
+		case ok:
+			return hash, readNone
+		case sizes[size] > 1:
+			return "", readEnds
+		}
+		return "", readNone
+	}, nil
 }
 
 // MaxOthers is how many names of what stays out a look gives.
@@ -270,6 +406,10 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 	if hashes == nil {
 		hashes = Hashes{}
 	}
+	same, err := sameFiles(f, catalog)
+	if err != nil {
+		return plan, err
+	}
 	read := map[string]fileFacts{}
 	// What the source knows is read here too, file by file (Item.dated).
 	f.Items = slices.Clone(f.Items)
@@ -282,7 +422,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		f.Items[i] = item.dated()
 		// Not read, it is counted below, if it comes in: the copy reads
 		// only what does.
-		if facts, err := hashes.facts(item.Path); err == nil {
+		if facts, err := hashes.facts(item.Path, same); err == nil {
 			read[item.Path] = facts
 		}
 	}
@@ -337,7 +477,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			}
 		}
 		var held Held
-		if catalog != nil {
+		if catalog != nil && hash != "" {
 			if held, err = Holds(catalog, opt.Root, Key{hash, opt.Profile}); err != nil {
 				return plan, err
 			}
@@ -349,7 +489,15 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			continue
 		}
 		when, dated := dates[item.Path]
+		// A file no other can be is its own twin only.
+		if hash == "" {
+			hash = item.Path
+		}
 		v := plan.judge(seen, hash, f.Root, item.Path, held, back(item.Path))
+		// Left out by a content not read: the copy may yet bring it.
+		if facts.guessed && v != comesIn {
+			plan.Estimated++
+		}
 		if v == staysOut {
 			continue
 		}
