@@ -234,7 +234,7 @@ func TestASecondLookReadsNothingAgain(t *testing.T) {
 	// look finds it there without reading the file.
 	path := filepath.Join(card, "DCIM", "100_FUJI", "DSCF0001.JPG")
 	known := hashes[path]
-	known.hash = "said by the first look"
+	known.hash, known.guessed = "said by the first look", false
 	hashes[path] = known
 	lib := t.TempDir()
 	write(t, lib, "2026/08/DSCF0001.JPG", []byte("the library's file"))
@@ -326,8 +326,39 @@ func TestALookReadsOnlyWhatCouldBeAnother(t *testing.T) {
 	if plan.InLibrary != 1 || plan.Estimated != 2 || plan.Twins != 1 || plan.Photos != 3 {
 		t.Errorf("in %d, estimated %d, twins %d, to copy %d; want 1, 2, 1, 3", plan.InLibrary, plan.Estimated, plan.Twins, plan.Photos)
 	}
-	// A thumbnail of a file not read whole reads it then.
-	if hash, ok := hashes.Hash(filepath.Join(card, "DCIM", "alone.jpg")); !ok || hash == "" {
-		t.Errorf("no content for a file the look did not read: %q %v", hash, ok)
+	// A file not read whole is no content to show a thumbnail by.
+	if hash, ok := hashes.Hash(filepath.Join(card, "DCIM", "in.jpg")); !ok || hash != "" {
+		t.Errorf("a guess given as content: %q %v", hash, ok)
+	}
+}
+
+// What a look guessed is not kept for the next: after the copy, a look
+// again, as for dates given, finds the photos in the library.
+func TestALookAfterTheCopyFindsThePhotosIn(t *testing.T) {
+	card := cameraCard(t)
+	root := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	folder, err := ReadFolder(context.Background(), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes := Hashes{}
+	opt := PlanOptions{Profile: "ron", Root: root, Hashes: hashes}
+	if _, err := PlanImport(context.Background(), card, folder, catalog, opt, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(context.Background(), folder, root, catalog, Options{Profile: "ron"}, ImportOptions{Hashes: hashes, Fits: func(int64) error { return nil }}, nil); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(context.Background(), card, folder, catalog, opt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.InLibrary != 3 || plan.Photos+plan.Videos != 0 {
+		t.Errorf("after the copy: %d in, %d to copy; want 3 and none", plan.InLibrary, plan.Photos+plan.Videos)
 	}
 }

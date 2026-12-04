@@ -26,8 +26,9 @@ type ImportPlan struct {
 	Photos int   `json:"photos"` // to copy
 	Videos int   `json:"videos"` // to copy
 	Bytes  int64 `json:"bytes"`  // they would add to the library
-	// Estimated: of those in already, the ones known by their name and size
-	// only, not read; the copy reads them, and the counts may move.
+	// Estimated: those left out (in already, twice, deleted) on a content
+	// not read but guessed, by name and size or by the file's ends; the
+	// copy reads them, and the counts may move.
 	Estimated int `json:"estimated,omitempty"`
 
 	// What is in already, twice, moved, deleted, unreadable; how it ends.
@@ -156,8 +157,9 @@ type fileFacts struct {
 	// hash is "" for a file no other can be: no photo of the library and
 	// no other file of the folder has its size.
 	hash string
-	// guessed: hash is the library's photo of the same name and size, not
-	// read; the copy reads it and knows.
+	// guessed: hash is not the content read but taken for it: the library's
+	// photo of the same name and size, or the file's ends; the copy reads
+	// it and knows.
 	guessed bool
 	taken   time.Time  // the file's own date: the camera's, else the name's
 	source  DateSource // where taken came from, "" none
@@ -177,8 +179,11 @@ const (
 // that name and size, the library's photo it is taken for, or how much of
 // it to read; nil reads every file whole.
 func (h Hashes) facts(path string, same func(name string, size int64) (string, reading)) (fileFacts, error) {
-	if facts, ok := h.known(path); ok {
-		return facts, nil
+	// What a look guessed depends on the library, which a copy changes:
+	// only a content read is kept, and the dates.
+	cached, ok := h.known(path)
+	if ok && cached.hash != "" && !cached.guessed {
+		return cached, nil
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -204,7 +209,9 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 	if err != nil {
 		return fileFacts{}, err
 	}
-	if when, source, ok := fileDate(path, filepath.Base(path)); ok {
+	if ok {
+		facts.taken, facts.source, facts.dated = cached.taken, cached.source, cached.dated
+	} else if when, source, ok := fileDate(path, filepath.Base(path)); ok {
 		facts.taken, facts.source, facts.dated = when, source, source.Guessed() == ""
 	}
 	if h != nil {
@@ -250,24 +257,21 @@ func (h Hashes) known(path string) (fileFacts, bool) {
 	return k.fileFacts, true
 }
 
-// Hash is the content of path as a look read it, if it did and the file
-// has not changed since: another card in the same place, with the same
-// names, is other photos. A file the look did not need to read is read
-// now, once.
+// Hash is the content of path as a look read it, if it looked at it and
+// the file has not changed since: another card in the same place, with
+// the same names, is other photos. "" is a file it did not read whole:
+// ContentOf reads it.
 func (h Hashes) Hash(path string) (string, bool) {
 	facts, ok := h.known(path)
-	if !ok || facts.hash != "" && !facts.guessed {
-		return facts.hash, ok
+	if facts.guessed {
+		return "", ok
 	}
-	hash, err := hashOf(path)
-	if err != nil {
-		return "", false
-	}
-	k := h[path]
-	k.hash, k.guessed = hash, false
-	h[path] = k
-	return hash, true
+	return facts.hash, ok
 }
+
+// ContentOf is the content of the file at path, as the library knows
+// photos by.
+func ContentOf(path string) (string, error) { return hashOf(path) }
 
 // openable is whether path opens: a file a look does not read whole is
 // opened all the same, so that one that cannot be is said before the copy.
@@ -294,8 +298,8 @@ func endsOf(path string, size int64) (string, error) {
 	if _, err := io.CopyN(sum, file, min(size, end)); err != nil {
 		return "", err
 	}
-	if size > 2*end {
-		if _, err := io.Copy(sum, io.NewSectionReader(file, size-end, end)); err != nil {
+	if size > end {
+		if _, err := io.Copy(sum, io.NewSectionReader(file, max(end, size-end), end)); err != nil {
 			return "", err
 		}
 	}
@@ -336,7 +340,13 @@ func sameFiles(f Folder, catalog *Catalog) (func(name string, size int64) (strin
 			if err := rows.Scan(&n.name, &n.size, &hash); err != nil {
 				return nil, err
 			}
-			library[n.size], byName[n] = true, hash
+			library[n.size] = true
+			// Two photos of one name and size: which it is, only its
+			// content says.
+			if had, ok := byName[n]; ok && had != hash {
+				hash = ""
+			}
+			byName[n] = hash
 			unsized = unsized || n.size <= 0
 		}
 		if err := rows.Err(); err != nil {
@@ -345,7 +355,7 @@ func sameFiles(f Folder, catalog *Catalog) (func(name string, size int64) (strin
 	}
 	return func(name string, size int64) (string, reading) {
 		switch hash, ok := byName[named{name, size}]; {
-		case unsized || library[size] && !ok:
+		case unsized || library[size] && hash == "":
 			return "", readWhole
 		case ok:
 			return hash, readNone

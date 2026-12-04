@@ -343,6 +343,13 @@ func (im *Importing) Thumbnail(ctx context.Context, path string) (string, error)
 	if !ok {
 		return "", fs.ErrNotExist
 	}
+	// A file the look did not read whole is read now, the lock let go.
+	if hash == "" {
+		var err error
+		if hash, err = library.ContentOf(src); err != nil {
+			return "", err
+		}
+	}
 	file, _, err := cached(ctx, thumbsDir, hash, drawing{}, func() (string, string, error) { return src, "", nil })
 	return file, err
 }
