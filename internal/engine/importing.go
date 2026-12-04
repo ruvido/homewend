@@ -32,6 +32,9 @@ type Importing struct {
 	// is found by its content.
 	hashes   library.Hashes
 	hashesOf string
+	// read are the files a look did not read whole, read for their
+	// thumbnail: once each, until the next run.
+	read map[string]string
 	// from is the catalog's LastID when the copy began: what came after,
 	// from this folder, is what the copy brought (Arrived).
 	from int64
@@ -204,6 +207,7 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 		im.hashes, im.hashesOf = library.Hashes{}, real
 	}
 	hashes := im.hashes
+	im.read = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	// The plan of the same folder is kept for the copy that follows it, and
 	// what came in before a card went out for the screen that waits for it.
@@ -339,6 +343,9 @@ func (im *Importing) Thumbnail(ctx context.Context, path string) (string, error)
 	}
 	src := filepath.Join(im.hashesOf, filepath.FromSlash(path))
 	hash, ok := im.hashes.Hash(src)
+	if hash == "" {
+		hash = im.read[src]
+	}
 	im.mu.Unlock()
 	if !ok {
 		return "", fs.ErrNotExist
@@ -349,6 +356,12 @@ func (im *Importing) Thumbnail(ctx context.Context, path string) (string, error)
 		if hash, err = library.ContentOf(src); err != nil {
 			return "", err
 		}
+		im.mu.Lock()
+		if im.read == nil {
+			im.read = map[string]string{}
+		}
+		im.read[src] = hash
+		im.mu.Unlock()
 	}
 	file, _, err := cached(ctx, thumbsDir, hash, drawing{}, func() (string, string, error) { return src, "", nil })
 	return file, err

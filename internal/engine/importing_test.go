@@ -224,6 +224,10 @@ func TestTheWindowShowsACardsPhotosSmall(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("no thumbnail made: %v", err)
 	}
+	// The look did not read it whole: read for its thumbnail, once.
+	if len(im.read) != 1 {
+		t.Errorf("read for the thumbnail: %v, want the photo once", im.read)
+	}
 	// Through a link to the folder, as a home on Fedora Silverblue or a
 	// Mac's /tmp is, the same photo is found.
 	via := filepath.Join(t.TempDir(), "via")

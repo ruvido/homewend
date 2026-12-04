@@ -419,8 +419,13 @@
 				<span class="pill">{name}</span>
 				<h1>{estimated && plan.photos + plan.videos > 0 ? text.toCopyEstimated(plan.photos, plan.videos) : text.toCopy(plan.photos, plan.videos)}</h1>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
-				{#if plan.outcome !== 'new'}<p class="lead">{text.planLead[plan.outcome](plan)}</p>{:else if plan.in_library > 0 && !estimated}<p class="lead">{text.toCopyLead}</p>{/if}
-				{#if estimated}<p class="lead">{text.toCopyEstimatedLead}</p>{/if}
+				<!-- One lead: how it ends, then, when it is an estimate, that the copy checks. -->
+				{#if plan.outcome !== 'new' || estimated || plan.in_library > 0}
+					<p class="lead">
+						{plan.outcome !== 'new' ? text.planLead[plan.outcome](plan) : estimated ? '' : text.toCopyLead}
+						{estimated ? text.toCopyEstimatedLead : ''}
+					</p>
+				{/if}
 				{#if plan.deleted + plan.brought_back > 0}
 					{@const deletedAll = plan.deleted + plan.brought_back}
 					<!-- The card still holds what was deleted from the library: it stays out
