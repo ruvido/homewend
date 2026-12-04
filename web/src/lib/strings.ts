@@ -314,7 +314,7 @@ export const text = {
 	filesRead: 'files read',
 	nOf: (n: number, of: number) => `${n.toLocaleString('en')} of ${of.toLocaleString('en')}`,
 	carryOn: 'Carry on',
-	importReadingLead: 'Every file is read once, to know which are already in your library. Nothing is copied yet.',
+	importReadingLead: 'Each file is compared with your library, to know which are already in it. Nothing is copied yet.',
 	toCopy: (photos: number, videos: number) =>
 		photos + videos === 0
 			? 'Nothing new to copy.'
