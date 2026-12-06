@@ -27,6 +27,7 @@ const (
 	Damaged       = "damaged"        // a part failed its check on unpacking and is downloaded again; Total is its size
 	Unpack        = "unpack"         // a part is being opened
 	Place         = "place"          // a photo is being placed in the library
+	Catalog       = "catalog"        // an app's library is read, its photos N of Of, before a look compares them
 	Read          = "read"           // a file of a folder to import is being read; N of Of
 	Copy          = "copy"           // a file of a folder is being brought into the library; N of Of, Name the file, Done of Total its bytes
 	Moved         = "moved"          // of a folder imported, the bytes gone through so far, Done of Total: for its pace and the time left

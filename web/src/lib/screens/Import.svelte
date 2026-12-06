@@ -312,7 +312,12 @@
 	const fileShare = $derived(im && im.total > 0 ? im.done / im.total : 0);
 	// A takeout's parts are of every size: its bar is their bytes, not their count.
 	const takeout = $derived(im?.kind === 'takeout');
-	const share = $derived(takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
+	const counted = $derived(im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
+	// A look at an app's library reads its records, then compares its files: one bar, each half.
+	const catalog = $derived(im?.stage === 'catalog');
+	const share = $derived(
+		takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : im?.catalogued ? (catalog ? im.n / im.of : 1 + counted) / 2 : counted
+	);
 </script>
 
 <!-- J2, J3: the years filed so far, newest first, photos and videos apart
@@ -396,9 +401,9 @@
 		<!-- I2: every file read once, to know it; nothing copied yet. -->
 		<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importReading(name)}</span>
 		<h1>{text.importReadingTitle}</h1>
-		<p class="lead">{text.importReadingLead}</p>
+		<p class="lead">{catalog ? text.importCatalogLead : text.importReadingLead}</p>
 		<div class="track"><b style:width="{share * 100}%"></b></div>
-		{#if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.filesRead}</span></div></div>{/if}
+		{#if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{catalog ? text.recordsRead : text.filesRead}</span></div></div>{/if}
 		<div class="actions"><SecondaryButton onclick={() => stopImport().then((s) => ((im = s), (choosing = true)))}>{text.importStop}</SecondaryButton></div>
 	{:else if view === 'plan' && plan && im && picking !== null && plan.groups.some((g) => g.folder === picking)}
 		<ImportPick

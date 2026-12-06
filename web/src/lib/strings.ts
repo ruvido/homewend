@@ -312,6 +312,8 @@ export const text = {
 	importReading: (name: string) => `Reading ${name}`,
 	importReadingTitle: 'Looking at what comes in.',
 	filesRead: 'files read',
+	recordsRead: 'records of the library read',
+	importCatalogLead: 'First the library’s own records: where each photo is, its date and its albums. Nothing is copied yet.',
 	nOf: (n: number, of: number) => `${n.toLocaleString('en')} of ${of.toLocaleString('en')}`,
 	carryOn: 'Carry on',
 	importReadingLead: 'Each file is compared with your library, to know which are already in it. Nothing is copied yet.',

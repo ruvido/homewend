@@ -427,7 +427,7 @@ func TestAChangedFileIsNotShared(t *testing.T) {
 	}
 	defer c.Close()
 	write(t, root, "ron/2018/01/DSCF0002.JPG", []byte("changed"))
-	folder, err := ReadFolder(context.Background(), card)
+	folder, err := ReadFolder(context.Background(), card, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

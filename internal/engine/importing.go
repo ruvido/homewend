@@ -74,6 +74,9 @@ type ImportState struct {
 	Name  string `json:"name,omitempty"`
 	Done  int64  `json:"done"`
 	Total int64  `json:"total"`
+	// Catalogued are the photos an app's library listed, when a look read
+	// its records first ("catalog"): they are the first half of its bar.
+	Catalogued int `json:"catalogued,omitempty"`
 	// Filed are the files in the library and checked, by year and month;
 	// year "" month 0, the undated. A copy carried on after its card came
 	// out goes on counting.
@@ -283,6 +286,9 @@ func (s *ImportState) record(e progress.Event) {
 		if e.Note == "video" {
 			s.FiledVideos = countIn(s.FiledVideos, e.Name)
 		}
+	case progress.Catalog:
+		s.Catalogued = e.Of
+		s.Stage, s.N, s.Of = e.Stage, e.N, e.Of
 	case progress.Read, progress.Copy, progress.Unpack:
 		// A new file starts at nothing; its bytes follow.
 		if e.N != s.N {

@@ -336,7 +336,7 @@ func TestAPhotoNotPlacedIsNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card)
+	folder, err := ReadFolder(context.Background(), card, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // The files a library takes in, and their MIME types. Anything else in a
@@ -70,6 +72,8 @@ type Folder struct {
 	// Kept are the files those apps kept beside their photos, copied into
 	// the library's metadata folder with them.
 	Kept []KeptFile
+	// emit is told how far an app's library is read (progress.Catalog).
+	emit progress.Func
 }
 
 // AppLibrary is a photo app's library in a folder: where, and whose
@@ -115,8 +119,8 @@ func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 // library, the folder or one in it, is read as Aperture keeps it
 // (readAperture); the Google Photos folder of a Takeout unpacked by hand,
 // as a Takeout (readTakeout).
-func ReadFolder(ctx context.Context, dir string) (Folder, error) {
-	f := Folder{Root: dir}
+func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, error) {
+	f := Folder{Root: dir, emit: emit}
 	err := walk(dir, func(error) { f.Unreadable++ }, func(path string, entry fs.DirEntry) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -143,6 +147,7 @@ func ReadFolder(ctx context.Context, dir string) (Folder, error) {
 		f.Items = append(f.Items, Item{Path: path, Capture: Capture{Source: NoDate}})
 		return nil
 	})
+	f.emit = nil
 	return f, err
 }
 

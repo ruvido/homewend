@@ -498,9 +498,11 @@ export interface ImportState extends Partial<ImportAsk> {
 	top?: string;
 	kind?: 'plan' | 'import' | 'takeout';
 	/** The file being read or copied, n of of; done of total its bytes. */
-	stage?: 'read' | 'copy' | 'unpack' | 'place';
+	stage?: 'catalog' | 'read' | 'copy' | 'unpack' | 'place';
 	n: number;
 	of: number;
+	/** The photos an app's library listed, its records read first: the first half of a look's bar. */
+	catalogued?: number;
 	name?: string;
 	done: number;
 	total: number;

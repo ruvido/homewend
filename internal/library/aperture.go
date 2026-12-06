@@ -18,6 +18,8 @@ import (
 	_ "time/tzdata"
 
 	"howett.net/plist"
+
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // Aperture is the app whose libraries readAperture reads.
@@ -102,6 +104,21 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 	albums := apertureAlbums(filepath.Join(dir, "ApertureData.xml"))
 	into := apertureKept(dir)
 	zones := map[string]*time.Location{}
+	// Its records are minutes to read from a cold disk: counted first by
+	// their names alone, they are said N of Of as they are read.
+	of := 0
+	if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err == nil && !entry.IsDir() && IsMedia(path) && !apertureOwn(relativeTo(dir, path)) {
+			of++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	n := 0
 	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -138,6 +155,8 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 			}
 		}
 		f.Items = append(f.Items, item)
+		n++
+		f.emit.Emit(progress.Event{Stage: progress.Catalog, N: n, Of: max(n, of)})
 		return nil
 	})
 }

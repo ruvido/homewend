@@ -65,7 +65,7 @@ func apertureLibrary(t *testing.T) string {
 
 func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 	lib := apertureLibrary(t)
-	f, err := ReadFolder(context.Background(), lib)
+	f, err := ReadFolder(context.Background(), lib, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 	lib := apertureLibrary(t)
 	pictures := filepath.Dir(lib)
 	write(t, pictures, "loose.jpg", exifPhoto("2010:05:01 10:00:00", "a photo beside the library"))
-	f, err := ReadFolder(context.Background(), pictures)
+	f, err := ReadFolder(context.Background(), pictures, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 func TestAPlainFolderIsNoApertureLibrary(t *testing.T) {
 	card := cameraCard(t)
 	write(t, card, "ApertureData.xml", plistOf(""))
-	if f, _ := ReadFolder(context.Background(), card); len(f.Apps) != 0 {
+	if f, _ := ReadFolder(context.Background(), card, nil); len(f.Apps) != 0 {
 		t.Errorf("a card with an ApertureData.xml and no project is read as %q", f.Apps)
 	}
 }
@@ -183,7 +183,7 @@ func TestPhotosAlreadyInTakeTheirAlbums(t *testing.T) {
 
 func TestADryRunDatesAsTheCopyDoes(t *testing.T) {
 	lib := apertureLibrary(t)
-	f, err := ReadFolder(context.Background(), lib)
+	f, err := ReadFolder(context.Background(), lib, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestApertureMastersAreOneGroup(t *testing.T) {
 	lib := apertureLibrary(t)
 	write(t, lib, "Masters/2010/01/01/a.jpg", exifPhoto("2010:01:01 10:00:00", "a"))
 	write(t, lib, "Masters/2010/01/02/b.jpg", exifPhoto("2010:01:02 10:00:00", "b"))
-	f, err := ReadFolder(context.Background(), lib)
+	f, err := ReadFolder(context.Background(), lib, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
 func TestReadingALibraryStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ReadFolder(ctx, apertureLibrary(t)); !errors.Is(err, context.Canceled) {
+	if _, err := ReadFolder(ctx, apertureLibrary(t), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("read on after a stop: %v", err)
 	}
 }
