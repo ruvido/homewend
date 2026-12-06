@@ -511,7 +511,7 @@
 				<div class="actions">
 					<PrimaryButton
 						disabled={(!fits && !link) || (plan.outcome !== 'new' && plan.outcome !== 'redated' && !estimated)}
-						onclick={() => start(() => startImport({ ...asking(), link: link && !!im!.canLink }))}>{link ? text.linkIn : text.copyAndVerify}</PrimaryButton
+						onclick={() => start(() => startImport({ ...asking(), link: link && !!im!.canLink }))}>{text.bringIn}</PrimaryButton
 					>
 					<SecondaryButton onclick={() => (choosing = true)}>{text.back}</SecondaryButton>
 				</div>

@@ -20,8 +20,8 @@
 		justify-content: center;
 		gap: 8px;
 		border-radius: 12px;
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--action);
+		color: var(--on-action);
 		box-shadow: inset 0 0 0 1px #00000026;
 		font-size: var(--text-body);
 		font-weight: 600;
