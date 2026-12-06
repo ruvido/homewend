@@ -312,7 +312,7 @@ export const text = {
 	importReading: (name: string) => `Reading ${name}`,
 	importReadingTitle: 'Looking at what comes in.',
 	filesRead: 'files read',
-	recordsRead: 'records of the library read',
+	lookDone: 'done',
 	importCatalogLead: 'First the library’s own records: where each photo is, its date and its albums. Nothing is copied yet.',
 	nOf: (n: number, of: number) => `${n.toLocaleString('en')} of ${of.toLocaleString('en')}`,
 	carryOn: 'Carry on',

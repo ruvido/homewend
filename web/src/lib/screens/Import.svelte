@@ -403,7 +403,9 @@
 		<h1>{text.importReadingTitle}</h1>
 		<p class="lead">{catalog ? text.importCatalogLead : text.importReadingLead}</p>
 		<div class="track"><b style:width="{share * 100}%"></b></div>
-		{#if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{catalog ? text.recordsRead : text.filesRead}</span></div></div>{/if}
+		<!-- An app's library is read twice over, records then files: one number, as the bar, not a count started again. -->
+		{#if im.catalogued}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b><span>{text.lookDone}</span></div></div>
+		{:else if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.filesRead}</span></div></div>{/if}
 		<div class="actions"><SecondaryButton onclick={() => stopImport().then((s) => ((im = s), (choosing = true)))}>{text.importStop}</SecondaryButton></div>
 	{:else if view === 'plan' && plan && im && picking !== null && plan.groups.some((g) => g.folder === picking)}
 		<ImportPick
