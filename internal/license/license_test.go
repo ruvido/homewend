@@ -5,6 +5,7 @@ package license_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -95,6 +96,23 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	if p, perr := license.ReadPermit(permit); err != nil || perr != nil || p.Phone != "p1" || p.Library != key.ID() || p.Exp == 0 {
 		t.Errorf("trial: %+v %v %v", p, err, perr)
 	}
+	if got := payloadOf(t, permit); got["license"] != "trial" || got["plan"] != "trial" {
+		t.Errorf("a trial permit's license: %v", got)
+	}
+	st, err := license.License(ctx, key)
+	if err != nil || st.Plan != "trial" || st.State != "active" || st.Expires == nil || len(st.Phones) != 1 ||
+		st.Phones[0].Phone != "p1" || st.Phones[0].Expires != *st.Expires {
+		t.Errorf("a trial's license: %+v %v", st, err)
+	}
+	s.Lock()
+	s.Trials[key.ID()] = time.Now().Add(-time.Hour).Unix()
+	s.Unlock()
+	if st, err := license.License(ctx, key); err != nil || st.Plan != "trial" || st.State != "expired" || st.Paid() || len(st.Phones) != 1 {
+		t.Errorf("a trial over: %+v %v", st, err)
+	}
+	s.Lock()
+	s.Trials[key.ID()] = *st.Expires
+	s.Unlock()
 	if _, err := license.Trial(ctx, key, "p2", "install-2"); !license.Refused(err, "trial_used") {
 		t.Errorf("a second trial: %v", err)
 	}
@@ -119,8 +137,8 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	if got, err := license.Plans(ctx); err != nil || len(got) != 4 || got[0] != (license.Price{Plan: "monthly", Price: "4.99", Currency: "EUR"}) {
 		t.Errorf("plans: %+v %v", got, err)
 	}
-	if _, err := license.Seat(ctx, key, "p2"); err != nil {
-		t.Errorf("a seat: %v", err)
+	if permit, err := license.Seat(ctx, key, "p2"); err != nil || payloadOf(t, permit)["license"] != "lic-"+key.ID() {
+		t.Errorf("a seat: %v %v", payloadOf(t, permit), err)
 	}
 	if _, err := license.Seat(ctx, key, "p3"); !license.Refused(err, "no_seat") {
 		t.Errorf("a second seat on one: %v", err)
@@ -214,4 +232,21 @@ func TestAPlanEnded(t *testing.T) {
 	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || len(got) != 0 {
 		t.Errorf("refresh after the end: %v %v", got, err)
 	}
+}
+
+// payloadOf is permit's whole payload, fields the desktop does not read
+// included.
+func payloadOf(t *testing.T, permit string) map[string]any {
+	t.Helper()
+	var p map[string]any
+	parts := strings.Split(permit, ".")
+	if len(parts) != 3 {
+		return p
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal(raw, &p)
+	return p
 }

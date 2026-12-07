@@ -222,9 +222,14 @@ func (s *Server) paidEnd(lib string) int64 {
 	return time.Now().AddDate(1, 0, 0).Unix()
 }
 
-// permit is signed by the server's key, as the server makes them.
+// permit is signed by the server's key, as the server makes them: its
+// license is the license's record id, or "trial".
 func (s *Server) permit(lib, plan, phone string, exp int64) string {
-	payload, _ := json.Marshal(map[string]any{"v": 1, "kid": "test", "license": plan, "plan": plan,
+	id := "trial"
+	if plan != "trial" {
+		id = "lic-" + lib
+	}
+	payload, _ := json.Marshal(map[string]any{"v": 1, "kid": "test", "license": id, "plan": plan,
 		"phone": phone, "library": lib, "iat": time.Now().Unix(), "exp": exp})
 	signed := "hw1." + base64.RawURLEncoding.EncodeToString(payload)
 	sum := sha256.Sum256([]byte(signed))
