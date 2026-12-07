@@ -54,6 +54,9 @@ type Phone struct {
 	// paired: its seat, or the trial for its own install id.
 	Seat    bool   `json:"seat,omitempty"`
 	Install string `json:"install,omitempty"`
+	// Device is the install id it paired with, kept for good, unlike
+	// Install: paired again after a reinstall, it is the same phone.
+	Device string `json:"device,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`
@@ -257,7 +260,7 @@ func Pair(code, name, install string) (Phone, string, error) {
 		return Phone{}, "", ErrBadCode
 	}
 	token := rand.Text()
-	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Permit: permit}
+	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Permit: permit, Device: install}
 	switch {
 	// A phone that sends no install id can have no trial (docs/license.md).
 	case trial && install != "":
@@ -288,7 +291,7 @@ func (p *Phones) freeName(profile, name, install string) string {
 	name = strings.TrimSpace(name)
 	free := name
 	for n := 2; slices.ContainsFunc(p.Phones, func(ph Phone) bool {
-		same := install != "" && ph.Install == install
+		same := install != "" && ph.Device == install
 		return ph.Profile == profile && !same && strings.EqualFold(strings.TrimSpace(ph.Name), free)
 	}); n++ {
 		free = fmt.Sprintf("%s (%d)", name, n)

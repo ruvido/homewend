@@ -81,7 +81,8 @@ func TestTwoPhonesOfOnePersonHaveTwoNames(t *testing.T) {
 }
 
 // A phone paired again after a reinstall keeps its install id, and so its
-// name: its photos stay in one source.
+// name: its photos stay in one source. The permit it got cleared what it
+// waited for, never the install id it paired with.
 func TestAPhonePairedAgainKeepsItsName(t *testing.T) {
 	config(t)
 	for _, install := range []string{"pixel-1", "pixel-1", "pixel-2"} {
@@ -93,12 +94,23 @@ func TestAPhonePairedAgainKeepsItsName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	UpdatePhones(func(p *Phones) error {
+		p.Phones[0].Install = ""
+		return nil
+	})
+	code, err := StartPairing("ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _, err := Pair(code, "Pixel 8", "pixel-1"); err != nil || again.Name != "Pixel 8" {
+		t.Errorf("paired again with a permit: %q %v, want Pixel 8", again.Name, err)
+	}
 	p, _ := LoadPhones()
 	var names []string
 	for _, ph := range p.Phones {
 		names = append(names, ph.Name)
 	}
-	if want := []string{"Pixel 8", "Pixel 8", "Pixel 8 (2)"}; !slices.Equal(names, want) {
+	if want := []string{"Pixel 8", "Pixel 8", "Pixel 8 (2)", "Pixel 8"}; !slices.Equal(names, want) {
 		t.Errorf("names %q, want %q", names, want)
 	}
 }
