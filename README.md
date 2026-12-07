@@ -44,7 +44,7 @@ Free and open source. No account, no server of ours: your photos go from Google 
 ## 🚀 Coming soon
 
 - **Mac and Windows.**
-- **A phone app** that backs up your phone to this library at home and frees up space on the phone, with your whole library still on it. [One email when it's ready](https://homewend.app/?src=github#join).
+- **A phone app** that backs up your phone to this library at home and frees up space on the phone, with your whole library still on it.
 
 ## ⬇️ Install
 
