@@ -47,7 +47,7 @@ var keys struct {
 }
 
 // librarySeed is the chosen library's seed, kept in it, and the file it is
-// kept in; with none yet, made when create is set (a trial or a purchase),
+// kept in; with none yet, made when create is set (the first QR, a trial or a purchase),
 // else nil.
 func librarySeed(create bool) (*license.Seed, string, error) {
 	root, err := LibraryHere()
