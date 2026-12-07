@@ -401,7 +401,7 @@ export const text = {
 	leftOut: 'Left out.',
 	othersMore: (n: number) => `and ${n.toLocaleString('en')} more`,
 	leftOutLead: 'Not photos or videos: they stay where they are.',
-	importHow: 'How',
+	importHow: 'Import method',
 	importHowCopy: 'Copy',
 	importHowCopyDesc: (size: string) => `Homewend makes its own copy. Uses ${size} more.`,
 	importHowLink: 'Link',
