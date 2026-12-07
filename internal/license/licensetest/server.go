@@ -59,7 +59,7 @@ func New(t testing.TB) *Server {
 		Phones: map[string]string{}, Used: map[string]bool{}, Ends: map[string]int64{}, Calls: map[string]int{},
 		Bodies: map[string][]map[string]any{}, nonces: map[string]time.Time{}, Prices: []license.Price{
 			{Plan: "monthly", Price: "4.99", Currency: "EUR"}, {Plan: "yearly", Price: "49.99", Currency: "EUR"},
-			{Plan: "lifetime", Price: "99.99", Currency: "EUR", Launch: true}, {Plan: "family", Price: "199.99", Currency: "EUR"}}}
+			{Plan: "lifetime", Price: "99.99", Currency: "EUR"}, {Plan: "family", Price: "199.99", Currency: "EUR"}}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	was := license.BaseURL
 	license.BaseURL = s.URL

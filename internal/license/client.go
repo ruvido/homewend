@@ -70,7 +70,6 @@ type Price struct {
 	Plan     string `json:"plan"`
 	Price    string `json:"price"`
 	Currency string `json:"currency"`
-	Launch   bool   `json:"launch"`
 }
 
 // Plans are the prices of the plans sold; unsigned, as they are no

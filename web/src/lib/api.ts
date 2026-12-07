@@ -283,7 +283,7 @@ export type License = {
 	manage: string | null;
 };
 /** A plan's price as the server sells it now: price is a decimal string. */
-export type Price = { plan: Plan; price: string; currency: string; launch: boolean };
+export type Price = { plan: Plan; price: string; currency: string };
 /** 503: the license server did not answer. */
 export const getLicense = () => call<License>('GET', '/api/license');
 /** 503: the license server did not answer. */

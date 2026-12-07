@@ -39,11 +39,11 @@ test('the plan row offers Manage… only when the seller has a page for the plan
 
 test('prices are written in their currency, and the yearly saving from them', () => {
 	const prices = [
-		{ plan: 'monthly', price: '4.99', currency: 'EUR', launch: false },
-		{ plan: 'yearly', price: '49.99', currency: 'EUR', launch: false }
+		{ plan: 'monthly', price: '4.99', currency: 'EUR' },
+		{ plan: 'yearly', price: '49.99', currency: 'EUR' }
 	];
 	assert.equal(module.priceOf(prices[0]), '€4.99');
-	assert.equal(module.priceOf({ plan: 'lifetime', price: '99', currency: 'USD', launch: true }), '$99.00');
+	assert.equal(module.priceOf({ plan: 'lifetime', price: '99', currency: 'USD' }), '$99.00');
 	assert.equal(module.yearlySaves(prices), 16);
 	// No answer, no prices: nothing saved is claimed.
 	assert.equal(module.yearlySaves([]), null);

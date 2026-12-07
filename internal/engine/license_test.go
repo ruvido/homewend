@@ -513,3 +513,20 @@ func TestPlansAskedOnceAnHour(t *testing.T) {
 		t.Errorf("no answer: %+v %v", got, err)
 	}
 }
+
+// A price the page could not write is left out, as if not answered.
+func TestPlansWithABadPriceLeftOut(t *testing.T) {
+	s := licensed(t)
+	prices.Lock()
+	prices.at = time.Time{}
+	prices.Unlock()
+	s.Lock()
+	s.Prices = []license.Price{{Plan: "monthly", Price: "4.99", Currency: "EURO"}, {Plan: "yearly", Price: "0", Currency: "EUR"},
+		{Plan: "lifetime", Price: "lots", Currency: "EUR"}, {Plan: "family", Price: "NaN", Currency: "EUR"},
+		{Plan: "family", Price: "Inf", Currency: "EUR"}, {Plan: "monthly", Price: "4.99", Currency: ""},
+		{Plan: "lifetime", Price: "99.99", Currency: "EUR"}}
+	s.Unlock()
+	if got, err := Plans(); err != nil || len(got) != 1 || got[0].Plan != "lifetime" {
+		t.Errorf("plans: %+v %v", got, err)
+	}
+}

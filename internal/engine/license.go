@@ -10,8 +10,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -385,9 +388,17 @@ func Plans() ([]license.Price, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The answer is unsigned: a price the page cannot write is no price.
+	list = slices.DeleteFunc(list, func(p license.Price) bool {
+		n, err := strconv.ParseFloat(p.Price, 64)
+		return err != nil || math.IsInf(n, 0) || !(n > 0) || !currency.MatchString(p.Currency)
+	})
 	prices.at, prices.list = time.Now(), list
 	return list, nil
 }
+
+// currency is an ISO 4217 code, as Intl.NumberFormat takes it.
+var currency = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // Checkout is the seller's page that buys plan for the chosen library, its
 // key made if it has none yet.
