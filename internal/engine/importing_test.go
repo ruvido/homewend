@@ -327,3 +327,16 @@ func TestArrivedAreTheCopysOwn(t *testing.T) {
 		t.Errorf("arrived %+v, %v; want B.JPG alone", list, err)
 	}
 }
+
+func TestAnAppsRecordsAreHalfOfALookOnly(t *testing.T) {
+	look := ImportState{Kind: "plan"}
+	look.record(progress.Event{Stage: progress.Catalog, N: 3, Of: 10})
+	if look.Catalogued != 10 || look.Stage != progress.Catalog || look.N != 3 {
+		t.Errorf("a look's records: %+v", look)
+	}
+	copying := ImportState{Kind: "import"}
+	copying.record(progress.Event{Stage: progress.Catalog, N: 3, Of: 10})
+	if copying.Catalogued != 0 || copying.Stage != "" {
+		t.Errorf("a copy's records counted: %+v", copying)
+	}
+}

@@ -287,6 +287,11 @@ func (s *ImportState) record(e progress.Event) {
 			s.FiledVideos = countIn(s.FiledVideos, e.Name)
 		}
 	case progress.Catalog:
+		// A copy reads the records again, warm after its look: its bar
+		// is its files alone.
+		if s.Kind != "plan" {
+			return
+		}
 		s.Catalogued = e.Of
 		s.Stage, s.N, s.Of = e.Stage, e.N, e.Of
 	case progress.Read, progress.Copy, progress.Unpack:

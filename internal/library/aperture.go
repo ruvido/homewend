@@ -111,7 +111,7 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err == nil && !entry.IsDir() && IsMedia(path) && !apertureOwn(relativeTo(dir, path)) {
+		if err == nil && !entry.IsDir() && apertureMedia(path, relativeTo(dir, path)) {
 			of++
 		}
 		return nil
@@ -135,7 +135,7 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 		}
 		rel := relativeTo(dir, path)
 		photo := filepath.Dir(path)
-		if !IsMedia(path) || apertureOwn(rel) {
+		if !apertureMedia(path, rel) {
 			if slices.Contains(apertureCaches, strings.ToLower(filepath.Ext(path))) {
 				f.Others = append(f.Others, path)
 			} else {
@@ -159,6 +159,12 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 		f.emit.Emit(progress.Event{Stage: progress.Catalog, N: n, Of: max(n, of)})
 		return nil
 	})
+}
+
+// apertureMedia is whether path, rel below an Aperture library, is one of
+// its photos: what the count before its read and the read both take.
+func apertureMedia(path, rel string) bool {
+	return IsMedia(path) && !apertureOwn(rel)
 }
 
 // apertureOwn is whether rel, below an Aperture library, is a file of
