@@ -283,7 +283,7 @@ async function open() {
 	// Only web pages: a link of another scheme would start whatever program
 	// the system has for it.
 	win.webContents.setWindowOpenHandler(({ url: target }) => {
-		if (new URL(target).protocol === 'https:') shell.openExternal(target);
+		if (URL.canParse(target) && new URL(target).protocol === 'https:') shell.openExternal(target);
 		return { action: 'deny' };
 	});
 	// A photo or a file dropped on the window would open in its place, and
