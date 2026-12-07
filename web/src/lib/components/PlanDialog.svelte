@@ -10,7 +10,7 @@
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
 	import { checkout, getKit, getLicense, type Plan } from '#lib/api.js';
-	import { kitLink, paid } from '#lib/license.js';
+	import { kitLink } from '#lib/license.js';
 	import { plan } from '#lib/license.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
@@ -37,18 +37,26 @@
 		}
 	}
 
-	// LC1c: the plan chosen shows once the seller has told the server; asked every
-	// two seconds while the dialog waits.
+	// LC1c: the plan chosen shows once the seller has told the server; asked
+	// two seconds after each answer while the dialog waits.
 	$effect(() => {
 		if (step !== 'wait') return;
-		const t = setInterval(async () => {
-			const l = await getLicense().catch(() => null);
-			if (l && l.plan === chosen && paid(l)) {
-				plan.license = l;
-				step = 'kit';
-			}
-		}, 2000);
-		return () => clearInterval(t);
+		let t: ReturnType<typeof setTimeout>;
+		let gone = false;
+		const ask = () =>
+			(t = setTimeout(async () => {
+				const l = await getLicense().catch(() => null);
+				if (gone) return;
+				if (l?.plan === chosen && (l.state === 'active' || l.state === 'grace')) {
+					plan.license = l;
+					step = 'kit';
+				} else ask();
+			}, 2000));
+		ask();
+		return () => {
+			gone = true;
+			clearTimeout(t);
+		};
 	});
 
 	$effect(() => {

@@ -46,24 +46,17 @@ type Server struct {
 
 // New starts a fake server and points the license client at it until t ends.
 func New(t testing.TB) *Server {
-	s := Start()
-	was := license.BaseURL
-	license.BaseURL = s.URL
-	t.Cleanup(func() { s.Close(); license.BaseURL = was })
-	return s
-}
-
-// Start starts a fake server, to be closed by the caller: the window tried
-// against it by hand.
-func Start() *Server {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	s := &Server{Key: key, Plans: map[string]string{}, Seated: map[string][]string{}, Trials: map[string]int64{},
 		Phones: map[string]string{}, Used: map[string]bool{}, Ends: map[string]int64{}, Calls: map[string]int{},
 		Bodies: map[string][]map[string]any{}, nonces: map[string]time.Time{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	was := license.BaseURL
+	license.BaseURL = s.URL
+	t.Cleanup(func() { s.Close(); license.BaseURL = was })
 	return s
 }
 

@@ -280,8 +280,10 @@ async function open() {
 	});
 	// Links leave the window for the system browser: Google's pages are never
 	// shown inside the app.
+	// Only web pages: a link of another scheme would start whatever program
+	// the system has for it.
 	win.webContents.setWindowOpenHandler(({ url: target }) => {
-		shell.openExternal(target);
+		if (new URL(target).protocol === 'https:') shell.openExternal(target);
 		return { action: 'deny' };
 	});
 	// A photo or a file dropped on the window would open in its place, and

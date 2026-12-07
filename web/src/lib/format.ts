@@ -35,7 +35,7 @@ const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate(
 /** How many days d's day is before now's. */
 const daysBefore = (d: Date, now: Date) => Math.round((midnight(now) - midnight(d)) / 86_400_000);
 /** Its day, with the year when not now's: 3 Nov, 3 Nov 2024. */
-const dayIn = (d: Date, now: Date) => (d.getFullYear() === now.getFullYear() ? day(d) : `${day(d)} ${d.getFullYear()}`);
+export const dayIn = (d: Date, now: Date) => (d.getFullYear() === now.getFullYear() ? day(d) : `${day(d)} ${d.getFullYear()}`);
 
 /** How long ago, as a person says it: now, 15 min ago, 6 h ago, yesterday,
  *  3 days ago, 1 week ago; older, its day, with the year when not this one. */

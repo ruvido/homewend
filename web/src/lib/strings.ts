@@ -707,7 +707,7 @@ export const text = {
 	restorePlanDesc: 'Already bought?',
 	restoreOpen: 'Restore…',
 	choosePlan: 'Choose a plan',
-	// The launch prices (marketing/STRATEGY.md §2), as the seller charges them.
+	// The prices, as the seller charges them.
 	plans: [
 		{ plan: 'monthly', label: 'Monthly', detail: 'Renews every month', price: '€4.99', per: '/ month' },
 		{ plan: 'yearly', label: 'Yearly', detail: 'Renews every year · save 16%', price: '€49.99', per: '/ year' },

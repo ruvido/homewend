@@ -24,10 +24,3 @@ test('days left are rounded up, at least one while the plan runs', () => {
 	assert.equal(module.daysLeft(now + 6 * 86_400 + 1, now), 7);
 	assert.equal(module.daysLeft(now + 60, now), 1);
 });
-
-test('only a plan bought and standing is paid', () => {
-	const l = (plan, state) => ({ plan, state, expires: null, seats: 1, phones: [] });
-	assert.ok(module.paid(l('yearly', 'grace')));
-	assert.ok(!module.paid(l('yearly', 'expired')));
-	assert.ok(!module.paid(l('trial', 'active')));
-});

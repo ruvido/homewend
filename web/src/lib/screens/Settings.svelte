@@ -19,7 +19,7 @@
 	import RestoreDialog from '#lib/components/RestoreDialog.svelte';
 	import { daysLeft } from '#lib/license.js';
 	import { plan, lookLicense } from '#lib/license.svelte.js';
-	import { day } from '#lib/format.js';
+	import { dayIn } from '#lib/format.js';
 	import { swap } from '#lib/motion.js';
 
 	const choices: { value: Theme; label: string; icon: IconName }[] = [
@@ -36,10 +36,7 @@
 	// Buy or the kit alone (LC1b, LC2), and Restore (LC3).
 	let open = $state<'' | 'buy' | 'kit' | 'restore'>('');
 	const l = $derived(plan.license);
-	const on = (unix: number) => {
-		const d = new Date(unix * 1000);
-		return `${day(d)} ${d.getFullYear()}`;
-	};
+	const on = (unix: number) => dayIn(new Date(unix * 1000), new Date());
 	const line = $derived.by(() => {
 		if (!l || l.plan === 'none') return '';
 		const phones = text.planPhones(l.phones?.length ?? 0, l.seats);

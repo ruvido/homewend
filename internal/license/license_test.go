@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ruvido/homewend/internal/license"
 	"github.com/ruvido/homewend/internal/license/licensetest"
@@ -183,5 +184,25 @@ func TestTheServerChecksNonceAndSignature(t *testing.T) {
 	}
 	if got := refused(); got != "bad_nonce" {
 		t.Errorf("a nonce used again: %q", got)
+	}
+}
+
+// A subscription past its end stands no more: no seat, no permit renewed,
+// and the license says when it ended.
+func TestAPlanEnded(t *testing.T) {
+	s := licensetest.New(t)
+	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
+	ctx := context.Background()
+	ended := time.Now().AddDate(0, 0, -9).Unix()
+	s.Plans[key.ID()], s.Ends[key.ID()], s.Seated[key.ID()] = "yearly", ended, []string{"p1"}
+
+	if st, err := license.License(ctx, key); err != nil || st.State != "expired" || st.Paid() || st.Expires == nil || *st.Expires != ended {
+		t.Errorf("license: %+v %v", st, err)
+	}
+	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
+		t.Errorf("a seat after the end: %v", err)
+	}
+	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || len(got) != 0 {
+		t.Errorf("refresh after the end: %v %v", got, err)
 	}
 }
