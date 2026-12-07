@@ -373,3 +373,49 @@ func TestAForgottenMemberIsNotCounted(t *testing.T) {
 		t.Errorf("phone %v", got)
 	}
 }
+
+// Two libraries with a folder of one name, from two accounts, are two albums,
+// each with its own photos; a photo both have, taken out of an album of one
+// account in both, is out once.
+func TestTwoLibrariesOneFolderName(t *testing.T) {
+	c, _ := marking(t, 0)
+	addPhotos(t, c, "ann", 2)
+	addPhotos(t, c, "bo", 3)
+	for _, in := range []struct {
+		folder, account, profile string
+		photo                    int
+	}{{"Holidays", "google/ann", "ann", 0}, {"Holidays", "google/bo", "bo", 1}, {"Holidays", "google/bo", "bo", 2},
+		{"Trip", "google/x", "ann", 0}, {"Trip", "google/x", "ann", 1}, {"Trip", "google/x", "bo", 0}} {
+		if err := c.addAlbum(in.folder, Key{hashed(in.photo), in.profile}, in.account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trip := importedAlbumID("google/x", "Trip")
+	for _, profile := range []string{"ann", "bo"} {
+		s, _ := c.Shelf(profile)
+		if _, err := c.Marks(profile, MarkQuestion{Shelf: s.ID, Install: "A", Marks: []MarkAction{joins(1, 0, trip, false, 0)}}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := c.AlbumsByOwner(nil)
+	want := []AlbumCount{importedAlbum("google/ann", "Holidays", 1), importedAlbum("google/bo", "Holidays", 2), importedAlbum("google/x", "Trip", 1)}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("window %+v %v, want %+v", got, err, want)
+	}
+}
+
+// A catalog made at version 13 before the index of the photos no list has
+// still lists its albums.
+func TestAlbumsWithoutTheAwayIndex(t *testing.T) {
+	c, _ := marking(t, 2)
+	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, 0)}, joins(2, 0, sea, true, 0), joins(3, 1, sea, true, 0))
+	if _, err := c.Mark(Trashed, []Key{{hashed(1), "ron"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.db.Exec(`DROP INDEX photos_away`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.AlbumsByOwner(nil); err != nil || !slices.Equal(got, []AlbumCount{{sea, "", "Sea", "", 1}}) {
+		t.Errorf("window %+v %v", got, err)
+	}
+}

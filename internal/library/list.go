@@ -91,7 +91,7 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 		return l, nil, err
 	}
 	l.Shelf = s.ID
-	shelf, err := c.albumsIn(c.db, ofProfile(profile), nil, "")
+	shelf, filed, err := c.listAlbums(profile, "")
 	if err != nil {
 		return l, nil, fmt.Errorf("reading the catalog: %w", err)
 	}
@@ -100,7 +100,11 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 	month, sum := -1, (*monthSum)(nil)
 	err = c.eachListed(profile, "", nil, func(p listed) {
 		if p.Copy == "" { // as its month has it
-			p.albums = shelf.of(Key{p.Hash, profile})
+			// An import's album is there while one of its photos is listed.
+			for _, id := range filed[p.id] {
+				shelf.there[id] = true
+			}
+			p.albums = shelf.of(Key{p.Hash, profile}, filed[p.id])
 		}
 		in := 0
 		if p.dated {
@@ -217,7 +221,7 @@ func (c *Catalog) Month(profile, month string) (tag string, photos []byte, err e
 		}
 		where, args = "taken >= ? AND taken < ?", []any{profile, from.Unix(), from.AddDate(0, 1, 0).Unix()}
 	}
-	shelf, err := c.albumsIn(c.db, ofProfile(profile), nil, " AND "+where, args[1:]...)
+	shelf, filed, err := c.listAlbums(profile, " AND "+where, args[1:]...)
 	if err != nil {
 		return "", nil, fmt.Errorf("reading the catalog: %w", err)
 	}
@@ -226,7 +230,7 @@ func (c *Catalog) Month(profile, month string) (tag string, photos []byte, err e
 	err = c.eachListed(profile, " AND "+where, args[1:], func(p listed) {
 		p.Albums = []string{}
 		if p.Copy == "" { // a copy is in no album
-			p.albums = shelf.of(Key{p.Hash, profile})
+			p.albums = shelf.of(Key{p.Hash, profile}, filed[p.id])
 			p.Albums = append(p.Albums, p.albums...)
 		}
 		p.Turn, p.Archived = p.turnArchived/2, p.turnArchived%2 == 1

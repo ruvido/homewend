@@ -199,6 +199,48 @@ func (c *Catalog) albumsIn(q querier, s scope, only []string, where string, args
 	return a, c.readSaid(q, s, &a, only, where, args...)
 }
 
+// listAlbums reads the albums of profile's library as its list has them:
+// those an import filed each photo where says in, by the photo's id, as the
+// list reads its photos, and what was said, by hash. A photo of another
+// library is no list's. where is of library_photos, its arguments after.
+func (c *Catalog) listAlbums(profile, where string, args ...any) (a shelfAlbums, byID map[int64][]string, err error) {
+	a = shelfAlbums{map[string]string{}, map[string]string{}, map[string]bool{}, map[Key][]string{}, map[Key][]member{}, map[Key]bool{}, map[string]string{}, map[string]bool{}}
+	s := ofProfile(profile)
+	idsOf, _, err := a.importedBy(c.db, s)
+	if err != nil {
+		return a, nil, err
+	}
+	query, qArgs := `SELECT album, group_concat(photo) FROM album_members`, []any(nil)
+	if where != "" {
+		query += ` WHERE photo IN (SELECT id FROM library_photos WHERE profile = ?` + where + `)`
+		qArgs = append([]any{profile}, args...)
+	}
+	rows, err := c.db.Query(query+` GROUP BY album`, qArgs...)
+	if err != nil {
+		return a, nil, err
+	}
+	defer rows.Close()
+	byID = map[int64][]string{}
+	for rows.Next() {
+		var folder, photos string
+		if err := rows.Scan(&folder, &photos); err != nil {
+			return a, nil, err
+		}
+		ids := idsOf(profile, folder)
+		for one := range strings.SplitSeq(photos, ",") {
+			photo, err := strconv.ParseInt(one, 10, 64)
+			if err != nil {
+				return a, nil, err
+			}
+			byID[photo] = append(byID[photo], ids...)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return a, nil, err
+	}
+	return a, byID, c.readSaid(c.db, s, &a, nil, where, args...)
+}
+
 // runs reads photos as group_concat wrote them: a run each between \x00, of
 // a byte of its own, the hash, \x01 and the profile. A row for each photo
 // takes as long as the photos.
@@ -324,14 +366,9 @@ func (c *Catalog) listSaid(a shelfAlbums, s scope) error {
 	if len(a.said) == 0 {
 		return nil
 	}
-	of, args := s("p.profile")
-	query := `SELECT p.hash || char(1) || p.profile AS run FROM library_photos p INDEXED BY photos_away WHERE ` + of + ` AND ` + away
-	if c.lives {
-		query += ` UNION ALL SELECT p.hash || char(1) || p.profile FROM library_photos p INDEXED BY photos_paired WHERE ` + of + ` AND p.live = ''`
-		args = slices.Concat(args, args)
-	}
+	query, args := c.unlisted(s)
 	var all string
-	err := c.db.QueryRow(`SELECT COALESCE(group_concat('-' || run, char(0)), '') FROM (`+query+`)`, args...).Scan(&all)
+	err := c.db.QueryRow(`SELECT COALESCE(group_concat('-' || hash || char(1) || profile, char(0)), '') FROM (`+query+`)`, args...).Scan(&all)
 	unlisted := map[Key]bool{}
 	runs(all, func(k Key, _ byte, _ string) { unlisted[k] = true })
 	for k := range a.said {
@@ -340,6 +377,18 @@ func (c *Catalog) listSaid(a shelfAlbums, s scope) error {
 		}
 	}
 	return err
+}
+
+// unlisted is the SQL of the photos of the libraries of s no list has, by
+// hash and profile, and its arguments: few, read by their indexes.
+func (c *Catalog) unlisted(s scope) (string, []any) {
+	of, args := s("p.profile")
+	query := `SELECT p.hash, p.profile FROM library_photos p WHERE ` + of + ` AND ` + away
+	if c.lives {
+		query += ` UNION ALL SELECT p.hash, p.profile FROM library_photos p WHERE ` + of + ` AND p.live = ''`
+		args = slices.Concat(args, args)
+	}
+	return query, args
 }
 
 // saidMembers is the SQL of the rows of extra_marks t that put a photo in an
@@ -362,12 +411,15 @@ func (a shelfAlbums) names() map[string]string {
 
 // of are the albums the photo k is in, by their ids in order: those an import
 // filed it in, then as said since (as markIn's value has them, in one row).
-func (a shelfAlbums) of(k Key) []string {
-	said := a.said[k]
-	if len(said) == 0 && len(a.gone) == 0 && len(a.imported[k]) < 2 {
-		return a.imported[k] // most: nothing to change, nothing to order
+func (a shelfAlbums) of(k Key, filed []string) []string {
+	var said []member
+	if len(a.said) > 0 {
+		said = a.said[k]
 	}
-	ids := slices.Clone(a.imported[k])
+	if len(said) == 0 && len(a.gone) == 0 && len(filed) < 2 {
+		return filed // most: nothing to change, nothing to order
+	}
+	ids := slices.Clone(filed)
 	for _, m := range said {
 		if was := slices.Index(ids, m.album); m.in && was < 0 {
 			ids = append(ids, m.album)
@@ -389,9 +441,9 @@ type AlbumCount struct {
 }
 
 // AlbumsByOwner lists the albums of the libraries not hidden, by name, then
-// account. The imports' are counted in SQL, a photo two libraries have once;
-// what was said moves the counts, of the photos said alone: read with every
-// member, the albums took three times as long (25,000 said, 25,000 filed).
+// account, a photo two libraries have once. The imports' are counted in SQL,
+// then moved by what was said of them; the others are counted in SQL: read
+// photo by photo, 25,000 said took twice as long as the rest.
 func (c *Catalog) AlbumsByOwner(hidden []string) ([]AlbumCount, error) {
 	shown := notHidden(hidden)
 	a := shelfAlbums{map[string]string{}, map[string]string{}, map[string]bool{}, map[Key][]string{}, map[Key][]member{}, map[Key]bool{}, map[string]string{}, map[string]bool{}}
@@ -400,62 +452,111 @@ func (c *Catalog) AlbumsByOwner(hidden []string) ([]AlbumCount, error) {
 		return nil, err
 	}
 	of, args := shown("p.profile")
-	rows, err := c.db.Query(`SELECT m.album, group_concat(DISTINCT p.profile), COUNT(DISTINCT p.hash)
-		FROM album_members m JOIN library_photos p ON p.id = m.photo WHERE `+of+` AND `+c.listed("p")+` GROUP BY m.album`, args...)
+	// Each folder under every account that brought it to a library.
+	rows, err := c.db.Query(`SELECT COALESCE(o.account, ''), m.album, COUNT(DISTINCT p.hash)
+		FROM album_members m JOIN library_photos p ON p.id = m.photo
+		LEFT JOIN album_owners o ON o.album = m.album AND o.profile = p.profile
+		WHERE `+of+` AND `+c.listed("p")+` GROUP BY 1, 2`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	count := map[string]int{}
 	for rows.Next() {
-		var folder, profiles string
+		var account, folder string
 		var n int
-		if err := rows.Scan(&folder, &profiles, &n); err != nil {
+		if err := rows.Scan(&account, &folder, &n); err != nil {
 			return nil, err
 		}
-		for profile := range strings.SplitSeq(profiles, ",") {
-			for _, id := range idsOf(profile, folder) {
-				count[id], a.there[id] = n, true
-			}
-		}
+		id := importedAlbumID(account, folder)
+		count[id], a.there[id], a.folders[id], a.accounts[id] = n, true, folder, account
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := c.readSaid(c.db, shown, &a, nil, ""); err != nil {
+	// The albums no import made are counted in SQL, of the photos said in them:
+	// one is of one library, a photo in it once.
+	imported := append([]string{}, slices.Collect(maps.Keys(a.folders))...) // none is none read
+	states := make([]string, len(imported))
+	for i, id := range imported {
+		states[i] = memberState + id
+	}
+	notImported, _ := json.Marshal(states)
+	ofM, mArgs := shown("m.profile")
+	unlisted, uArgs := c.unlisted(shown)
+	if kept, err := hasTable(c.db, "extra_marks"); err != nil {
+		return nil, err
+	} else if kept {
+		rows, err := c.db.Query(`SELECT substr(m.state, `+strconv.Itoa(len(memberState)+1)+`), COUNT(*) FROM extra_marks m
+			WHERE `+ofM+` AND m.copy = '' AND `+saidMembers("m")+` AND m.value = 'true'
+			AND m.state NOT IN (SELECT value FROM json_each(?)) AND (m.hash, m.profile) NOT IN (`+unlisted+`) GROUP BY m.state`,
+			slices.Concat(mArgs, []any{string(notImported)}, uArgs)...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var n int
+			if err := rows.Scan(&id, &n); err != nil {
+				return nil, err
+			}
+			count[id] = n
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	// What was said of the imports' albums moves their counts.
+	if err := c.readSaid(c.db, shown, &a, imported, ""); err != nil {
 		return nil, err
 	}
-	// The members filed in the imports' albums said of: what was said moves.
-	var folders []string
+	folders := map[string]bool{}
 	for _, said := range a.said {
 		for _, m := range said {
-			if folder, imported := a.folders[m.album]; imported && !slices.Contains(folders, folder) {
-				folders = append(folders, folder)
-			}
+			folders[a.folders[m.album]] = true
 		}
 	}
 	if len(folders) > 0 {
-		if err := c.readImported(c.db, shown, &a, idsOf, folders, ""); err != nil {
+		if err := c.readImported(c.db, shown, &a, idsOf, slices.Collect(maps.Keys(folders)), ""); err != nil {
 			return nil, err
 		}
 	}
 	if err := c.listSaid(a, shown); err != nil {
 		return nil, err
 	}
-	for k := range a.said {
+	// A photo two libraries have is in an album once: before, as filed in
+	// either, and now, as either has it.
+	type idHash [2]string
+	before, now := map[idHash]bool{}, map[idHash]bool{}
+	for k, filed := range a.imported {
 		if !a.listed[k] {
 			continue
 		}
-		filed, now := a.imported[k], a.of(k)
-		for _, id := range now {
-			if !slices.Contains(filed, id) {
-				count[id]++
+		for _, id := range filed {
+			before[idHash{id, k.Hash}] = true
+		}
+		if _, said := a.said[k]; !said {
+			for _, id := range filed {
+				now[idHash{id, k.Hash}] = true
 			}
 		}
-		for _, id := range filed {
-			if !slices.Contains(now, id) {
-				count[id]--
+	}
+	for k := range a.said {
+		if a.listed[k] {
+			for _, id := range a.of(k, a.imported[k]) {
+				now[idHash{id, k.Hash}] = true
 			}
+		}
+	}
+	for one := range now {
+		if !before[one] {
+			count[one[0]]++
+		}
+	}
+	for one := range before {
+		if !now[one] {
+			count[one[0]]--
 		}
 	}
 	out := []AlbumCount{}
@@ -474,12 +575,12 @@ func (c *Catalog) InAlbum(id string, hidden []string) ([]Key, error) {
 	a, err := c.albumsIn(c.db, notHidden(hidden), []string{id}, "")
 	keys := []Key{}
 	for k := range a.imported {
-		if slices.Contains(a.of(k), id) {
+		if slices.Contains(a.of(k, a.imported[k]), id) {
 			keys = append(keys, k)
 		}
 	}
 	for k := range a.said {
-		if _, filed := a.imported[k]; !filed && slices.Contains(a.of(k), id) {
+		if _, filed := a.imported[k]; !filed && slices.Contains(a.of(k, nil), id) {
 			keys = append(keys, k)
 		}
 	}
@@ -494,7 +595,7 @@ func (c *Catalog) AlbumsOf(k Key) ([]string, error) {
 		a.there[id] = true
 	}
 	all, names := a.names(), []string{}
-	for _, id := range a.of(k) {
+	for _, id := range a.of(k, a.imported[k]) {
 		if name, there := all[id]; there {
 			names = append(names, name)
 		}
