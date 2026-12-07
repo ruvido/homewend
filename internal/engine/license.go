@@ -116,11 +116,13 @@ func licenseCall(create bool, call func(context.Context, *license.Key) error) er
 }
 
 // seatFor is phone's seat before its QR is shown: its permit with a license,
-// or whether it is to ask for a trial as it pairs, with none.
+// or whether it is to ask for a trial as it pairs, with none. The key is
+// made here, not at the trial: a library with none yet may have the beta,
+// which asks no trial.
 func seatFor(phone string) (permit string, trial bool, err error) {
 	var s license.Status
 	key := false
-	err = licenseCall(false, func(ctx context.Context, k *license.Key) (err error) {
+	err = licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
 		key = true
 		if s, err = license.License(ctx, k); err == nil && s.Paid() {
 			permit, err = license.Seat(ctx, k, phone)
@@ -130,7 +132,7 @@ func seatFor(phone string) (permit string, trial bool, err error) {
 	switch {
 	case license.Refused(err, "no_seat"):
 		return "", false, ErrNoSeat
-	// No key yet is no license: none was bought or tried with this library.
+	// No key, the library away: the trial is asked as the phone pairs.
 	case !key, license.Refused(err, "no_license"), err == nil && !s.Paid():
 		return "", true, nil
 	// Not answered, the QR is shown all the same and the seat asked for
@@ -460,7 +462,8 @@ func Restore(words []string) error {
 	switch {
 	case err != nil:
 		return err
-	case own.Paid():
+	// The beta is no plan bought: nothing is lost with its key.
+	case own.Paid() && own.Plan != "beta":
 		return ErrPlanHere
 	}
 	keys.Lock()

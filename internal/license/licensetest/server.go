@@ -46,6 +46,9 @@ type Server struct {
 	// Manage is the seller's page a monthly or yearly license shows; none:
 	// null.
 	Manage string
+	// Beta is the server setting plugin_license.beta: on, a library with no
+	// paid license has the beta.
+	Beta   bool
 	nonces map[string]time.Time
 }
 
@@ -99,7 +102,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.Bodies[r.URL.Path] = append(s.Bodies[r.URL.Path], in)
 	phone, _ := in["phone"].(string)
 	plan := s.Plans[lib]
-	if plan == "" {
+	switch {
+	case s.Beta && (plan == "" || plan == "trial"):
+		plan = "beta"
+	case plan == "":
 		plan = "none"
 	}
 	switch r.Method + " " + r.URL.Path {
@@ -124,7 +130,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		answer(w, 200, map[string]string{"permit": s.permit(lib, "trial", phone, s.Trials[lib])})
 	case "POST /v1/seat":
 		switch {
-		case plan == "none" || plan == "trial" || s.paidEnd(lib) < time.Now().Unix():
+		case !paid(plan) || s.permitEnd(lib, plan) < time.Now().Unix():
 			answer(w, 402, map[string]string{"error": "no_license"})
 		case !slices.Contains(s.Seated[lib], phone) && len(s.Seated[lib]) >= seats(plan):
 			answer(w, 409, map[string]string{"error": "no_seat"})
@@ -135,7 +141,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			if s.Seating != nil {
 				s.Seating()
 			}
-			answer(w, 200, map[string]string{"permit": s.permit(lib, plan, phone, s.paidEnd(lib))})
+			answer(w, 200, map[string]string{"permit": s.permit(lib, plan, phone, s.permitEnd(lib, plan))})
 		}
 	case "POST /v1/refresh":
 		permits := map[string]string{}
@@ -143,8 +149,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		for _, p := range phones {
 			p, _ := p.(string)
 			switch {
-			case slices.Contains(s.Seated[lib], p) && s.paidEnd(lib) > time.Now().Unix():
-				permits[p] = s.permit(lib, plan, p, s.paidEnd(lib))
+			case paid(plan) && slices.Contains(s.Seated[lib], p) && s.permitEnd(lib, plan) > time.Now().Unix():
+				permits[p] = s.permit(lib, plan, p, s.permitEnd(lib, plan))
 			case s.Phones[lib] == p && s.Trials[lib] > time.Now().Unix():
 				permits[p] = s.permit(lib, "trial", p, s.Trials[lib])
 			}
@@ -186,11 +192,12 @@ func (s *Server) signer(r *http.Request, body []byte) (string, string) {
 }
 
 // status is lib's license: a subscription or a trial ends, one paid once
-// does not; the trial's phone is among its phones.
+// or the beta does not; a subscription past its end is in grace while its
+// permits last. The trial's phone is among its phones.
 func (s *Server) status(lib, plan string) map[string]any {
 	phones := []map[string]any{}
 	for _, p := range s.Seated[lib] {
-		phones = append(phones, map[string]any{"phone": p, "expires": s.paidEnd(lib)})
+		phones = append(phones, map[string]any{"phone": p, "expires": s.permitEnd(lib, plan)})
 	}
 	var ends, manage any
 	switch plan {
@@ -207,9 +214,12 @@ func (s *Server) status(lib, plan string) map[string]any {
 			manage = s.Manage
 		}
 	}
-	state := "active"
-	if end, ok := ends.(int64); ok && end < time.Now().Unix() {
+	state, now := "active", time.Now().Unix()
+	if end, ok := ends.(int64); ok && end < now {
 		state = "expired"
+		if plan != "trial" && s.permitEnd(lib, plan) > now {
+			state = "grace"
+		}
 	}
 	return map[string]any{"plan": plan, "state": state, "expires": ends, "seats": seats(plan), "phones": phones, "manage": manage}
 }
@@ -221,6 +231,21 @@ func (s *Server) paidEnd(lib string) int64 {
 	}
 	return time.Now().AddDate(1, 0, 0).Unix()
 }
+
+// permitEnd is when a permit of lib's plan given now ends: a subscription's
+// lasts the paid period and 7 days of grace, the beta's 14 days.
+func (s *Server) permitEnd(lib, plan string) int64 {
+	switch plan {
+	case "monthly", "yearly":
+		return s.paidEnd(lib) + 7*24*60*60
+	case "beta":
+		return time.Now().AddDate(0, 0, 14).Unix()
+	}
+	return s.paidEnd(lib)
+}
+
+// paid is a plan that gives seats.
+func paid(plan string) bool { return plan != "none" && plan != "trial" }
 
 // permit is signed by the server's key, as the server makes them: its
 // license is the license's record id, or "trial".
@@ -244,7 +269,7 @@ func (s *Server) Permit(lib, phone string, exp int64) string {
 
 func seats(plan string) int {
 	switch plan {
-	case "family":
+	case "family", "beta":
 		return 4
 	case "none":
 		return 0

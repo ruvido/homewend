@@ -76,13 +76,13 @@ func permitOf(t *testing.T, permit string, phone Phone) license.Permit {
 	return p
 }
 
-// A library with no license shows the QR without asking the server, and the
-// phone pairing gets a trial: the seed made then, the permit kept.
+// A library with no license asks it before the QR, its seed made then, and
+// the phone pairing gets a trial, the permit kept.
 func TestATrialAsAPhonePairs(t *testing.T) {
 	s := licensed(t)
 	phone := pairPhone(t, "install-1")
-	if s.Count("/v1/license") != 0 || s.Count("/v1/seat") != 0 {
-		t.Errorf("asked the server before any key: %v", s.Calls)
+	if s.Count("/v1/license") != 1 || s.Count("/v1/seat") != 0 || s.Count("/v1/trial") != 1 {
+		t.Errorf("calls: %v", s.Calls)
 	}
 	permitOf(t, phone.Permit, phone)
 	root, _ := ChosenLibrary()
@@ -98,6 +98,33 @@ func TestATrialAsAPhonePairs(t *testing.T) {
 	}
 }
 
+// With the beta open a new library's phone takes a beta seat and never asks
+// a trial; closed, its permit is renewed no more, and the beta is no plan
+// a Recovery Kit would lose.
+func TestTheBetaAsksNoTrial(t *testing.T) {
+	s := licensed(t)
+	s.Beta = true
+	phone := pairPhone(t, "install-1")
+	if p := permitOf(t, phone.Permit, phone); time.Until(time.Unix(p.Exp, 0)) > 14*24*time.Hour || s.Count("/v1/trial") != 0 {
+		t.Errorf("permit %+v, %d trials asked", p, s.Count("/v1/trial"))
+	}
+	if st, err := License(); err != nil || st.Plan != "beta" || st.Seats != 4 {
+		t.Errorf("license: %+v %v", st, err)
+	}
+	s.Lock()
+	s.Beta = false
+	s.Unlock()
+	if got, err := refresh([]string{phone.ID}); err != nil || len(got) != 0 {
+		t.Errorf("renewed after the beta: %v %v", got, err)
+	}
+	s.Lock()
+	s.Beta = true
+	s.Unlock()
+	if err := Restore(license.SeedWords(license.Seed{1})); err != nil {
+		t.Errorf("a kit over the beta: %v", err)
+	}
+}
+
 // A trial used pairs the phone all the same, with no permit and the reason.
 func TestATrialUsedStillPairs(t *testing.T) {
 	s := licensed(t)
@@ -109,8 +136,8 @@ func TestATrialUsedStillPairs(t *testing.T) {
 	if p, _ := LoadPhones(); len(p.Phones) != 2 {
 		t.Errorf("%d phones paired, want 2", len(p.Phones))
 	}
-	if s.Count("/v1/license") != 1 {
-		t.Errorf("the license asked %d times before the second QR, want 1", s.Count("/v1/license"))
+	if s.Count("/v1/license") != 2 {
+		t.Errorf("the license asked %d times for two QRs, want 2", s.Count("/v1/license"))
 	}
 }
 

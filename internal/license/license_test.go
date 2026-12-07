@@ -234,6 +234,75 @@ func TestAPlanEnded(t *testing.T) {
 	}
 }
 
+// A subscription just past its end is in grace for 7 days: seats and
+// renewals go on, each permit ending with the grace.
+func TestAPlanInGrace(t *testing.T) {
+	s := licensetest.New(t)
+	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
+	ctx := context.Background()
+	ended := time.Now().AddDate(0, 0, -2).Unix()
+	graceEnd := ended + 7*24*60*60
+	s.Plans[key.ID()], s.Ends[key.ID()], s.Seated[key.ID()] = "monthly", ended, []string{"p1"}
+
+	if st, err := license.License(ctx, key); err != nil || st.State != "grace" || !st.Paid() || *st.Expires != ended ||
+		len(st.Phones) != 1 || st.Phones[0].Expires != graceEnd {
+		t.Errorf("license: %+v %v", st, err)
+	}
+	if permit, err := license.Seat(ctx, key, "p1"); err != nil || payloadOf(t, permit)["exp"] != float64(graceEnd) {
+		t.Errorf("a seat in grace: %v %v", payloadOf(t, permit), err)
+	}
+	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || payloadOf(t, got["p1"])["exp"] != float64(graceEnd) {
+		t.Errorf("refresh in grace: %v %v", got, err)
+	}
+}
+
+// While the beta is open a library with no license has it, 4 seats with
+// permits of 14 days; closed, the library has none and nothing is renewed.
+func TestTheBeta(t *testing.T) {
+	s := licensetest.New(t)
+	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
+	ctx := context.Background()
+	s.Beta = true
+
+	if st, err := license.License(ctx, key); err != nil || st.Plan != "beta" || st.State != "active" || st.Expires != nil ||
+		st.Seats != 4 || !st.Paid() {
+		t.Errorf("license: %+v %v", st, err)
+	}
+	for _, p := range []string{"p1", "p2", "p3", "p4"} {
+		permit, err := license.Seat(ctx, key, p)
+		got := payloadOf(t, permit)
+		if exp, _ := got["exp"].(float64); err != nil || got["plan"] != "beta" || time.Until(time.Unix(int64(exp), 0)) < 13*24*time.Hour ||
+			time.Until(time.Unix(int64(exp), 0)) > 14*24*time.Hour {
+			t.Errorf("a beta seat: %v %v", got, err)
+		}
+	}
+	if _, err := license.Seat(ctx, key, "p5"); !license.Refused(err, "no_seat") {
+		t.Errorf("a fifth seat: %v", err)
+	}
+	if err := license.Release(ctx, key, "p4"); err != nil {
+		t.Errorf("release: %v", err)
+	}
+	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || payloadOf(t, got["p1"])["plan"] != "beta" {
+		t.Errorf("refresh: %v %v", got, err)
+	}
+
+	s.Lock()
+	s.Beta = false
+	s.Unlock()
+	if st, err := license.License(ctx, key); err != nil || st.Plan != "none" || st.Paid() {
+		t.Errorf("closed: %+v %v", st, err)
+	}
+	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || len(got) != 0 {
+		t.Errorf("refresh, closed: %v %v", got, err)
+	}
+	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
+		t.Errorf("a seat, closed: %v", err)
+	}
+	if _, err := license.Trial(ctx, key, "p1", "install-1"); err != nil {
+		t.Errorf("a trial after the beta: %v", err)
+	}
+}
+
 // payloadOf is permit's whole payload, fields the desktop does not read
 // included.
 func payloadOf(t *testing.T, permit string) map[string]any {
