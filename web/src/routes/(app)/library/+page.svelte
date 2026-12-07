@@ -53,11 +53,13 @@
 		const at = (p?: GridPhoto) => (p?.taken ?? today).slice(0, 10);
 		return { start: at(list.findLast((p) => p.taken)), end: at(list.find((p) => p.taken)) };
 	}
+	// Named as the sidebar names it: a rename on a phone shows here too.
+	const albumId = $derived(place.kind === 'album' ? place.id : '');
 	const title = $derived(
 		place.kind === 'year'
 			? place.label
 			: place.kind === 'album'
-				? place.name
+				? (app.overview?.albums.find((al) => al.id === albumId)?.name ?? '')
 				: place.kind === 'missing'
 					? loaded ? text.missingTitle(list.length) : text.notOnDisk
 					: place.kind === 'archive'

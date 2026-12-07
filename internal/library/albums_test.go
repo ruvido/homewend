@@ -332,7 +332,7 @@ func TestAlbumsOfACatalogBefore(t *testing.T) {
 		}
 	}
 	c.Close()
-	olderAt(t, path, versionsSince, `DROP TABLE albums; DROP INDEX extra_marks_members`)
+	olderAt(t, path, versionsSince, `DROP TABLE albums; DROP INDEX extra_marks_members; DROP INDEX photos_away`)
 	c, err := OpenCatalog(path)
 	if err != nil {
 		t.Fatal(err)
@@ -353,5 +353,23 @@ func TestAlbumsOfACatalogBefore(t *testing.T) {
 	albumsSay(t, c, "A", []AlbumRecord{record(1, trip, called("Holiday"), false, 0)})
 	if got, _ := listedAlbums(t, c); got[trip] != "Holiday 1 0000" {
 		t.Errorf("renamed %v", got)
+	}
+}
+
+// A photo said to be in an album and since forgotten counts nowhere.
+func TestAForgottenMemberIsNotCounted(t *testing.T) {
+	c, _ := marking(t, 3)
+	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, 0)}, joins(2, 0, sea, true, 0), joins(3, 1, sea, true, 0), joins(4, 2, sea, true, 0))
+	if err := c.TakeOut([]Key{{hashed(1), "ron"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Mark(Trashed, []Key{{hashed(2), "ron"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.AlbumsByOwner(nil); err != nil || !slices.Equal(got, []AlbumCount{{sea, "", "Sea", "", 1}}) {
+		t.Errorf("window %+v %v", got, err)
+	}
+	if got, _ := listedAlbums(t, c); got[sea] != "Sea 1 0000" {
+		t.Errorf("phone %v", got)
 	}
 }

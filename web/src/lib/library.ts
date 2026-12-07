@@ -60,13 +60,23 @@ export const isView = (kind: string): kind is View => (VIEWS as readonly string[
 export type Place =
 	| { kind: 'all' }
 	| { kind: 'year'; label: string }
-	| { kind: 'album'; id: string; name: string }
+	| { kind: 'album'; id: string }
 	| { kind: View }
 	| { kind: 'phones' }
 	| { kind: 'takeouts' }
 	| { kind: 'settings' }
 	/** A screen of its own, no row of the sidebar: choose, the download. */
 	| { kind: 'none' };
+
+/** The albums by account, in the accounts' order; those the library ties to
+ *  no account, a phone's among them, first and with no header. */
+export function albumGroups(albums: Album[], accounts: Account[]): { account: Account | null; albums: Album[] }[] {
+	const loose = albums.filter((al) => !al.account);
+	return [
+		...(loose.length > 0 ? [{ account: null, albums: loose }] : []),
+		...accounts.map((a) => ({ account: a, albums: albums.filter((al) => al.account === a.id) })).filter((g) => g.albums.length > 0)
+	];
+}
 
 export function samePlace(a: Place, b: Place): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);
