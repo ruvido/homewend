@@ -532,6 +532,7 @@
 			<div class="main">
 				<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</span>
 				<h1 class="hero">{takeout ? text.importUnpacking : isCard ? text.importCopying : text.importCopyingFolder}</h1>
+				{#if !takeout}<p class="lead">{im.link ? text.importLinkingLead : text.importCopyingLead}</p>{/if}
 				<div class="track"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">

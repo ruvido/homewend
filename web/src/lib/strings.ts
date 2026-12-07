@@ -313,6 +313,8 @@ export const text = {
 	importReadingTitle: 'Looking at what comes in.',
 	filesRead: 'files read',
 	lookDone: 'done',
+	importCopyingLead: 'Your photos are being copied here, and each copy checked. Nothing to do but wait.',
+	importLinkingLead: 'Your photos are being brought in here, with no copy made. Nothing to do but wait.',
 	importCatalogLead: 'First the library’s own records: where each photo is, its date and its albums. Nothing is copied yet.',
 	nOf: (n: number, of: number) => `${n.toLocaleString('en')} of ${of.toLocaleString('en')}`,
 	carryOn: 'Carry on',
