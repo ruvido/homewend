@@ -23,11 +23,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ruvido/homewend/releases/latest"><strong>Download for Linux</strong></a>
-  ·
-  Mac and Windows coming soon
-  ·
-  <a href="https://homewend.app/?src=github">homewend.app</a>
+  <a href="https://github.com/ruvido/homewend/releases/latest"><img src="https://img.shields.io/badge/Download_for_Linux-AppImage-2f6feb?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux" height="40" /></a>
+</p>
+
+<p align="center">
+  Mac and Windows coming soon · <a href="https://homewend.app/?src=github">homewend.app</a>
 </p>
 
 Free and open source. No account, no server of ours: your photos go from Google to your disk, and stay there.
