@@ -116,6 +116,10 @@ type shelfAlbums struct {
 	gone     map[string]bool
 }
 
+func newShelfAlbums() shelfAlbums {
+	return shelfAlbums{map[string]string{}, map[string]string{}, map[string]bool{}, map[Key][]string{}, map[Key][]member{}, map[Key]bool{}, map[string]string{}, map[string]bool{}}
+}
+
 // member is a photo said to be in an album, or out of it.
 type member struct {
 	album string
@@ -167,7 +171,7 @@ func (a *shelfAlbums) importedBy(q querier, s scope) (idsOf func(profile, folder
 // there are some, with the photos where says of library_photos p, its
 // arguments after the scope's.
 func (c *Catalog) albumsIn(q querier, s scope, only []string, where string, args ...any) (a shelfAlbums, err error) {
-	a = shelfAlbums{map[string]string{}, map[string]string{}, map[string]bool{}, map[Key][]string{}, map[Key][]member{}, map[Key]bool{}, map[string]string{}, map[string]bool{}}
+	a = newShelfAlbums()
 	idsOf, accounts, err := a.importedBy(q, s)
 	if err != nil {
 		return a, err
@@ -204,7 +208,7 @@ func (c *Catalog) albumsIn(q querier, s scope, only []string, where string, args
 // list reads its photos, and what was said, by hash. A photo of another
 // library is no list's. where is of library_photos, its arguments after.
 func (c *Catalog) listAlbums(profile, where string, args ...any) (a shelfAlbums, byID map[int64][]string, err error) {
-	a = shelfAlbums{map[string]string{}, map[string]string{}, map[string]bool{}, map[Key][]string{}, map[Key][]member{}, map[Key]bool{}, map[string]string{}, map[string]bool{}}
+	a = newShelfAlbums()
 	s := ofProfile(profile)
 	idsOf, _, err := a.importedBy(c.db, s)
 	if err != nil {
@@ -446,7 +450,7 @@ type AlbumCount struct {
 // photo by photo, 25,000 said took twice as long as the rest.
 func (c *Catalog) AlbumsByOwner(hidden []string) ([]AlbumCount, error) {
 	shown := notHidden(hidden)
-	a := shelfAlbums{map[string]string{}, map[string]string{}, map[string]bool{}, map[Key][]string{}, map[Key][]member{}, map[Key]bool{}, map[string]string{}, map[string]bool{}}
+	a := newShelfAlbums()
 	idsOf, _, err := a.importedBy(c.db, shown)
 	if err != nil {
 		return nil, err
