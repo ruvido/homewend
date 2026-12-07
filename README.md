@@ -8,104 +8,88 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="Platform: macOS | Linux" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Mac%20and%20Windows%20soon-lightgrey.svg" alt="Platform: Linux; Mac and Windows soon" />
   <a href="https://scorecard.dev/viewer/?uri=github.com/ruvido/homewend"><img src="https://api.scorecard.dev/projects/github.com/ruvido/homewend/badge" alt="OpenSSF Scorecard" /></a>
   <a href="https://github.com/ruvido/homewend/actions/workflows/codeql.yml"><img src="https://github.com/ruvido/homewend/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" /></a>
 </p>
 
 <p align="center">
-  <strong>Google Photos, on your own disk.</strong>
+  <strong>Your photos, at home.</strong>
 </p>
 
 <p align="center">
-  Proudly in the terminal. <a href="https://homewend.app/?src=github#join">Desktop app soon.</a>
+  A desktop app that brings your whole Google Photos library to your own disk,<br />
+  puts it in order with your cards and old folders, and checks that it all arrived.
 </p>
 
 <p align="center">
-  <a href="https://homewend.app/guides/?src=github"><strong>Guides »</strong></a>
+  <a href="https://github.com/ruvido/homewend/releases/latest"><strong>Download for Linux</strong></a>
   ·
-  <a href="https://homewend.app/faq/?src=github">FAQ</a>
+  Mac and Windows coming soon
+  ·
+  <a href="https://homewend.app/?src=github">homewend.app</a>
 </p>
 
-<p align="center">
-  <img src="docs/demo.webp" alt="homewend login, then homewend takeout, in a terminal" width="800" />
-</p>
+Free and open source. No account, no server of ours: your photos go from Google to your disk, and stay there.
 
-Google Photos to your disk in one click: no zips to babysit, no download to restart by hand. Homewend does the heavy lifting; you get your photos in plain folders, sorted by date and album. Open source, and nothing passes through our servers.
+## ✨ What it does
 
-## 🚀 What's next
+- **Google Photos, brought home.** Sign in to Google in your own browser and press one button. Homewend asks Google Takeout for the export, waits while Google prepares it, downloads every archive and unpacks it. If the connection drops or the computer sleeps, it carries on where it stopped.
+- **Checked.** Every file is counted against the list Google puts in the export; anything missing is named.
+- **One library.** Cards, old folders and a Takeout you already downloaded go into the same library, without duplicates: a photo already there is not copied again. Your card is never touched.
+- **Plain folders.** By year and month, albums beside them, readable without Homewend, on any computer.
+- **A library you can see.** Browse it by year, month and album, and check with your own eyes that it is all there.
+- **Untouched.** Your photos are never modified.
 
-- **Windows version.**
-- **[Desktop app](https://homewend.app/?src=github#join):** one click, pick your albums, see your library.
+## 🚀 Coming soon
 
-## ✨ Features
+- **Mac and Windows.**
+- **A phone app** that backs up your phone to this library at home and frees up space on the phone, with your whole library still on it. [One email when it's ready](https://homewend.app/?src=github#join).
 
-- **One command, start to finish.** Asks Google Takeout for the export, waits, downloads, unpacks, checks.
-- **Resumes.** Lose the network or put the computer to sleep: it carries on by itself. After a restart, run the same command again: it picks up from the byte where it stopped.
-- **Plain folders.** By date, albums beside them, readable without Homewend.
-- **Verified.** Every file checked against its checksum once on your disk, and counted against the list Google puts in the export; anything missing is named.
-- **Untouched.** Photos are never modified; Google's `.json` is kept beside them, never written into them.
-- **Private.** Google → your disk, no server between.
+## ⬇️ Install
 
-## ⚡ Quick start
+**Linux.** Download `Homewend-<version>.AppImage` from the [latest release](https://github.com/ruvido/homewend/releases/latest), then:
 
-Install Homewend. On macOS or Linux:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ruvido/homewend/main/install.sh | sh
+```sh
+chmod +x Homewend-*.AppImage
+./Homewend-*.AppImage
 ```
 
-On Windows, download `homewend_windows_amd64.exe` from the
-[latest release](https://github.com/ruvido/homewend/releases/latest) and
-double-click it: it asks which year, and the first time where, and does the rest. Or, in
-PowerShell:
+The first time it opens, Homewend adds itself to your application menu. Sign-in needs Chrome, Chromium, Brave or Edge installed: Google's sign-in opens in a window of its own, never inside the app.
 
-```powershell
-irm https://raw.githubusercontent.com/ruvido/homewend/main/install.ps1 | iex
-```
+**Mac and Windows:** coming soon.
 
-Read it first if you like: [install.sh](install.sh) and [install.ps1](install.ps1) download the binary from the [latest release](https://github.com/ruvido/homewend/releases/latest) and check it against the release's checksums before installing. Or download the binary yourself and check its signature as [SECURITY.md](SECURITY.md#checking-a-release) shows.
-
-Sign in to Google. A small window opens; you sign in there, once:
-
-```bash
-homewend login
-```
-
-Bring home one year of photos, to try it. The first time, Homewend asks where your photos go, and remembers it. It says what it is about to ask Google, and waits for your yes:
-
-```bash
-homewend takeout 2025
-```
-
-Then everything:
-
-```bash
-homewend takeout
-```
-
-Good to know:
-
-- Google needs time to prepare your photos: minutes for a year, hours for everything. Leave it running and the download starts by itself; if you have to close the terminal, run the same command later and it picks up where it left off.
-- If the computer restarts, run the same command again. Sleep is fine: it carries on when the computer wakes.
-- The first time, Google asks for your password once more, in a browser window: **type it there**. Only once.
-- You need Chrome, Chromium, Brave or Edge.
-- Windows support is new: the parts that do not need a Google account are tested on every build, a full run on Windows is not yet confirmed.
-- On Windows, SmartScreen may warn about an unsigned download: "More info", then "Run anyway". Signing costs more than this project has.
-- You need room for your library plus one zip. Homewend checks before it starts.
-- The installer checks the download and puts `homewend` in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\homewend` on Windows. No root or administrator needed.
-- From source: `go build ./cmd/homewend` (Go 1.25+).
+The first steps, two Google accounts, takeouts and updates: [the desktop app guide](docs/desktop.md).
 
 ## Homewend vs. Takeout by hand
 
 | | Google Takeout by hand | Homewend |
 |---|---|---|
-| **A big library** | A list of Download buttons, one per zip, to click by hand one by one. A 344 GB library came as 159 zips. | One command downloads them all, one after another. |
+| **A big library** | A list of Download buttons, one per zip, to click by hand one by one. A 344 GB library came as 159 zips. | Homewend downloads them all, one after another. |
 | **The connection drops** | No resume: you click Download and start that zip again. | It carries on from where it stopped. |
 | **What you get** | Zips, with photos and Google's `.json` files mixed together. | Photos in folders by date, and by album. |
 | **Did everything arrive?** | Hard to tell: Google's list has over 100,000 lines. | Every file is checked against Google's list. Anything missing is named. |
 
-## Commands
+## Command line
+
+The same engine, in the terminal, on macOS and Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ruvido/homewend/main/install.sh | sh
+homewend login          # sign in to Google, once
+homewend takeout 2025   # one year, to try it
+homewend takeout        # then everything
+```
+
+[install.sh](install.sh) downloads the binary from the [latest release](https://github.com/ruvido/homewend/releases/latest) and checks it against the release's checksums before installing it in `~/.local/bin`; no root needed. Or download the binary yourself and check its signature as [SECURITY.md](SECURITY.md#checking-a-release) shows. From source: `go build ./cmd/homewend` (Go 1.25+).
+
+Good to know:
+
+- Google needs time to prepare your photos: minutes for a year, hours for everything. Leave it running and the download starts by itself; if you close the terminal, run the same command later and it picks up where it left off.
+- The first time, Google asks for your password once more, in a browser window: **type it there**.
+- You need Chrome, Chromium, Brave or Edge, and room for your library plus one zip. Homewend checks before it starts.
+
+### Commands
 
 | Command | What it does |
 |---|---|
