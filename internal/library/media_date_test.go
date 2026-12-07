@@ -51,6 +51,56 @@ func TestAVideoIsDatedByItsHeader(t *testing.T) {
 	}
 }
 
+// box is an MP4 box of the type kind around payload.
+func box(kind string, payload ...[]byte) []byte {
+	b := make([]byte, 8)
+	copy(b[4:], kind)
+	for _, p := range payload {
+		b = append(b, p...)
+	}
+	binary.BigEndian.PutUint32(b, uint32(len(b)))
+	return b
+}
+
+// iPhoneMovie is movie with the camera's clock under creationKey, in a
+// QuickTime metadata box as an iPhone writes it.
+func iPhoneMovie(ended time.Time, created string) []byte {
+	be := func(n uint32) []byte { return binary.BigEndian.AppendUint32(nil, n) }
+	hdlr := box("hdlr", make([]byte, 8), []byte("mdta"), make([]byte, 13))
+	key := append(be(uint32(8+len(creationKey))), "mdta"+creationKey...)
+	keys := box("keys", be(0), be(2), append(be(12), "mdtakey1"...), key)
+	data := box("data", be(1), be(0), []byte(created))
+	ilst := box("ilst", box(string(be(2)), data))
+	moov := movie(ended)
+	return append(box("ftyp", []byte("qt  "), be(0), []byte("qt  ")),
+		box("moov", moov[8:], box("meta", hdlr, keys, ilst))...)
+}
+
+func TestAnIPhoneVideoKeepsTheCamerasClock(t *testing.T) {
+	rome, err := time.LoadLocation("Europe/Rome")
+	if err != nil {
+		t.Skip("no timezone database")
+	}
+	was := time.Local
+	time.Local = rome
+	t.Cleanup(func() { time.Local = was })
+	dir := t.TempDir()
+	// Taken in New York at 20:40:31: in Rome it was 02:40 of the next day.
+	ended := time.Date(2018, 11, 18, 1, 40, 34, 0, time.UTC)
+	for name, created := range map[string]string{"colon.MOV": "2018-11-17T20:40:31-05:00", "IMG_0001.MOV": "2018-11-17T20:40:31-0500"} {
+		write(t, dir, name, iPhoneMovie(ended, created))
+		when, source, ok := cameraDate(filepath.Join(dir, name))
+		if want := time.Date(2018, 11, 17, 20, 40, 31, 0, time.UTC); !ok || source != FromVideo || !when.Equal(want) {
+			t.Errorf("%s: got %v %q %v, want %v, the photo's clock", name, when, source, ok, want)
+		}
+	}
+	// A date that does not read leaves the header's.
+	write(t, dir, "bad.MOV", iPhoneMovie(ended, "yesterday"))
+	if when, _, ok := cameraDate(filepath.Join(dir, "bad.MOV")); !ok || !when.Equal(time.Date(2018, 11, 18, 2, 40, 34, 0, time.UTC)) {
+		t.Errorf("got %v %v, want the header's time in Rome", when, ok)
+	}
+}
+
 func TestAVideoWithNoDateHasNone(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "clip.mov", movie(time.Time{}))
@@ -183,7 +233,7 @@ func TestALivePhotosVideoHasItsPhotosDate(t *testing.T) {
 	t.Cleanup(func() { time.Local = was })
 	dir := t.TempDir()
 	google := time.Date(2018, 11, 18, 2, 40, 31, 0, rome)
-	for name, camera := range map[string]string{"TRIP": "2018:11:17 20:40:31", "HOME": "2018:11:18 02:40:31", "CLIP": "2018:11:17 20:40:31", "ZERO": "2018:11:17 20:40:31"} {
+	for name, camera := range map[string]string{"TRIP": "2018:11:17 20:40:31", "HOME": "2018:11:18 02:40:31", "CLIP": "2018:11:17 20:40:31", "ZERO": "2018:11:17 20:40:31", "IPHONE": "2018:11:17 20:40:31"} {
 		path := "Photos from 2018/" + name
 		write(t, dir, path+".jpg", exifPhoto(camera, name))
 		sidecar(t, dir, path+".jpg", google.Unix())
@@ -192,6 +242,8 @@ func TestALivePhotosVideoHasItsPhotosDate(t *testing.T) {
 	write(t, dir, "Photos from 2018/HOME.mp4", movie(google.Add(3*time.Second)))
 	write(t, dir, "Photos from 2018/CLIP.mp4", movie(google.Add(5*time.Minute)))
 	write(t, dir, "Photos from 2018/ZERO.mp4", movie(time.Time{}))
+	// An iPhone's, with its own clock in New York.
+	write(t, dir, "Photos from 2018/IPHONE.MOV", iPhoneMovie(google.Add(2*time.Second), "2018-11-17T20:40:31-0500"))
 	// The photo's sidecar has another extension in its title.
 	write(t, dir, "Photos from 2018/HEIC.heic", exifPhoto("2018:11:17 20:40:31", "HEIC"))
 	write(t, dir, "Photos from 2018/HEIC.json", []byte(fmt.Sprintf(`{"title":"HEIC.JPG","photoTakenTime":{"timestamp":"%d"}}`, google.Unix())))
@@ -211,6 +263,7 @@ func TestALivePhotosVideoHasItsPhotosDate(t *testing.T) {
 		long + "(1).mp4": "2018-11-18 02:40:33 video false",
 		"HEIC.mp4":       "2018-11-17 20:40:31 exif false",
 		"TRIP.mp4":       "2018-11-17 20:40:31 exif false",
+		"IPHONE.MOV":     "2018-11-17 20:40:31 exif false",
 		"HOME.mp4":       "2018-11-18 02:40:31 sidecar false",
 		"CLIP.mp4":       "2018-11-18 02:40:31 sidecar true",
 		"ZERO.mp4":       "2018-11-18 02:40:31 sidecar true",

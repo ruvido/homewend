@@ -148,7 +148,9 @@ func ofLivePhoto(c Capture, path, still string) (Capture, bool) {
 		return c, false
 	}
 	google := c.Local(time.Local)
-	ended, ok := videoDate(path)
+	// The header, which the measure was taken on: an iPhone's own clock,
+	// taken abroad, is hours off Google's on this computer.
+	ended, ok := headerDate(path)
 	if !ok || ended.Sub(google).Abs() > time.Minute {
 		return c, false
 	}
@@ -280,7 +282,21 @@ func IsHEIC(path string) bool {
 // this computer's clock, which is the zone a library is filed in by default
 // (Options.Location). A video and the photos of the same minute then sort
 // together, and the grid, which shows a camera's clock, shows its hour.
+//
+// An iPhone also writes the camera's own clock, with its zone, in the
+// metadata key com.apple.quicktime.creationdate (Apple, "QuickTime Metadata
+// Keys"); when there is one it is the date. Taken abroad, the header moved
+// to this computer's zone is hours off the photo's EXIF, and a Live Photo's
+// two files would land apart.
 func videoDate(path string) (time.Time, bool) {
+	if created, ok := movieClock(path); ok {
+		return asClock(created), true
+	}
+	return headerDate(path)
+}
+
+// headerDate is videoDate by the movie header alone.
+func headerDate(path string) (time.Time, bool) {
 	mvhd := movieHeader(path)
 	if mvhd == nil {
 		return time.Time{}, false
@@ -314,6 +330,63 @@ func movieHeader(path string) *mp4.Mvhd {
 	}
 	mvhd, _ := boxes[0].Payload.(*mp4.Mvhd)
 	return mvhd
+}
+
+// creationKey is the metadata key of the camera's clock in an iPhone's MOV.
+const creationKey = "com.apple.quicktime.creationdate"
+
+// movieClock is the camera's clock a movie keeps under creationKey, with
+// its zone. A metadata box that does not read is none: the header still
+// dates the video.
+func movieClock(path string) (time.Time, bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	defer file.Close()
+	meta := mp4.BoxPath{mp4.BoxTypeMoov(), mp4.BoxTypeMeta()}
+	boxes, err := mp4.ExtractBoxes(file, nil, []mp4.BoxPath{
+		append(meta, mp4.BoxTypeKeys()),
+		append(meta, mp4.BoxTypeIlst(), mp4.BoxTypeAny()),
+	})
+	if err != nil {
+		return time.Time{}, false
+	}
+	at := 0
+	items := map[int][]byte{}
+	for _, b := range boxes {
+		// Each box is read with its own context, not as
+		// ExtractBoxesWithPayload does, with none: a numbered item is one
+		// only under an ilst whose keys were counted (go-mp4 v1.7.4).
+		if _, err := b.SeekToPayload(file); err != nil {
+			return time.Time{}, false
+		}
+		payload, _, err := mp4.UnmarshalAny(file, b.Type, b.Size-b.HeaderSize, b.Context)
+		if err != nil {
+			continue
+		}
+		switch p := payload.(type) {
+		case *mp4.Keys:
+			for i, k := range p.Entries {
+				if string(k.KeyValue) == creationKey {
+					at = i + 1
+				}
+			}
+		case *mp4.Item:
+			// A numbered item's box type is its key's index, from 1.
+			items[int(binary.BigEndian.Uint32(b.Type[:]))] = p.Data.Data
+		}
+	}
+	if at == 0 {
+		return time.Time{}, false
+	}
+	// ISO 8601, with or without the colon in the zone.
+	for _, layout := range []string{"2006-01-02T15:04:05-0700", time.RFC3339} {
+		if created, err := time.Parse(layout, string(items[at])); err == nil && created.Year() >= 1970 {
+			return created, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // VideoLength is how long an MP4 or a MOV says it lasts, 0 when it does not.

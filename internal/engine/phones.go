@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -268,12 +269,31 @@ func Pair(code, name, install string) (Phone, string, error) {
 		phone.Seat, phone.Install = true, install
 	}
 	_, err := UpdatePhones(func(p *Phones) error {
+		phone.Name = p.freeName(profile, name, install)
 		p.Phones = append(p.Phones, phone)
 		p.Minted = slices.DeleteFunc(p.Minted, func(m string) bool { return m == id })
 		phone.OwnerID, _ = p.ownerOf(profile)
 		return nil
 	})
 	return phone, token, err
+}
+
+// freeName is name, or name with the first number from 2 that makes it no
+// other phone's of profile: the Phones table and the photos' source
+// (local/<name>) tell a person's phones apart by it. Two of one model under
+// one profile, two iPhones that may not read their own names and send
+// "iPhone". A phone paired again, its install id outliving a reinstall, is
+// the same phone: it keeps its name, so its photos stay in one source.
+func (p *Phones) freeName(profile, name, install string) string {
+	name = strings.TrimSpace(name)
+	free := name
+	for n := 2; slices.ContainsFunc(p.Phones, func(ph Phone) bool {
+		same := install != "" && ph.Install == install
+		return ph.Profile == profile && !same && strings.EqualFold(strings.TrimSpace(ph.Name), free)
+	}); n++ {
+		free = fmt.Sprintf("%s (%d)", name, n)
+	}
+	return free
 }
 
 // Pairing says whether the code shown is still waiting for a phone.

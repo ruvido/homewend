@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,53 @@ func TestACodePairsOnePhoneOnce(t *testing.T) {
 	}
 	if _, err := PhoneOf(token); !errors.Is(err, ErrNoPhone) {
 		t.Errorf("after unpairing: %v, want ErrNoPhone", err)
+	}
+}
+
+// Two phones of one person never share a name: the second gets a number.
+// Another person's phone keeps its own.
+func TestTwoPhonesOfOnePersonHaveTwoNames(t *testing.T) {
+	config(t)
+	for _, c := range []struct{ profile, name, want string }{
+		{"ron", "iPhone", "iPhone"},
+		{"ron", " IPHONE", "IPHONE (2)"},
+		{"ron", "iPhone", "iPhone (3)"},
+		{"ann", "iPhone", "iPhone"},
+	} {
+		code, err := StartPairing(c.profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		phone, _, err := Pair(code, c.name, "")
+		if err != nil || phone.Name != c.want {
+			t.Errorf("%s pairs %q: %q %v, want %q", c.profile, c.name, phone.Name, err, c.want)
+		}
+	}
+	if p, _ := LoadPhones(); p.Phones[1].Name != "IPHONE (2)" {
+		t.Errorf("kept as %q, want IPHONE (2)", p.Phones[1].Name)
+	}
+}
+
+// A phone paired again after a reinstall keeps its install id, and so its
+// name: its photos stay in one source.
+func TestAPhonePairedAgainKeepsItsName(t *testing.T) {
+	config(t)
+	for _, install := range []string{"pixel-1", "pixel-1", "pixel-2"} {
+		code, err := StartPairing("ron")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := Pair(code, "Pixel 8", install); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, _ := LoadPhones()
+	var names []string
+	for _, ph := range p.Phones {
+		names = append(names, ph.Name)
+	}
+	if want := []string{"Pixel 8", "Pixel 8", "Pixel 8 (2)"}; !slices.Equal(names, want) {
+		t.Errorf("names %q, want %q", names, want)
 	}
 }
 
