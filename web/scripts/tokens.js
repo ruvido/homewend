@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Writes src/lib/tokens.css from tokens.json, the tokens of the design
-// system as Claude Design exports them. The design is the source: change it
+// system as the design tool exports them. The design is the source: change it
 // there, export again, and this script turns it into CSS custom properties;
 // never edit the CSS. Colours have a value per theme (light, dark, and viewer,
 // the neutral greys around a photo being judged); type sizes are styles with

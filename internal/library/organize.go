@@ -476,7 +476,7 @@ func sizeOf(path string) int64 {
 func withSuffix(path string, n int) string {
 	// The file's name only: a folder above it named "Disk-2" is not a
 	// suffix to count up, and counting it moved the photo out of the
-	// library (measured 09/11, under /tmp/claude-1000). Counted from the
+	// library (measured 09/11, under a temporary folder named like that). Counted from the
 	// first name each time, so "2018-01-05.jpg" becomes "2018-01-05-2.jpg".
 	dir, file := filepath.Split(path)
 	ext := filepath.Ext(file)
