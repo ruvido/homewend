@@ -204,11 +204,11 @@ func TestAPhoneListsItsLibrary(t *testing.T) {
 		t.Errorf("months %v, want %v", months, want)
 	}
 	// As the window's list groups them.
-	list, err := engine.Photos(engine.Settings{}, "", "", "", false, "", 0)
+	list, err := engine.Photos(engine.Settings{}, "", "", false, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	more, err := engine.Photos(engine.Settings{}, "", "", "", false, engine.ViewArchive, 0)
+	more, err := engine.Photos(engine.Settings{}, "", "", false, engine.ViewArchive, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

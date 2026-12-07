@@ -693,11 +693,8 @@ func shownOnly(column string, hidden []string) (string, []any) {
 
 // Filter is what the interface asks for: a page of the grid, narrowed.
 type Filter struct {
-	// Album, as AlbumOf's library has it: the account it came from, "" when
-	// not known.
-	Album, AlbumOf string
-	Year           string
-	NoDate         bool // only the photos whose date nobody knows
+	Year   string
+	NoDate bool // only the photos whose date nobody knows
 	// Archived keeps only the archived photos; Grid leaves them out, as the
 	// main grid and its years do; Trashed keeps only those in the Trash,
 	// which are otherwise in no list; Favorite only those with a heart,
@@ -860,11 +857,6 @@ func (f Filter) where(query string) (string, []any) {
 		where = []string{inTheTrash}
 	}
 	var args []any
-	if f.Album != "" {
-		where = append(where,
-			"id IN (SELECT m.photo"+albumRows+" WHERE m.album = ? AND COALESCE(o.account, '') = ?)")
-		args = append(args, f.Album, f.AlbumOf)
-	}
 	if f.Year != "" {
 		// Compared as text on purpose: an unknown date must not silently match
 		// a year, and strftime on NULL is NULL, which no year equals.
@@ -1125,41 +1117,6 @@ func (c *Catalog) About(k Key) (albums, accounts []string, err error) {
 	}
 	accounts, err = texts(c.db.Query(`SELECT account FROM owners WHERE photo`+of, k.Hash, k.Profile))
 	return albums, accounts, err
-}
-
-// AlbumCount is an album and the account it came from ("" when not known).
-type AlbumCount struct {
-	Account string
-	Name    string
-	Count   int
-}
-
-// albumRows are the albums' photos p, each under every account o that
-// brought the album to its library.
-const albumRows = ` FROM album_members m JOIN library_photos p ON p.id = m.photo LEFT JOIN album_owners o ON o.album = m.album AND o.profile = p.profile`
-
-// AlbumsByOwner lists the albums, each under every account that brought it,
-// with the photos of the profiles not hidden, a photo two libraries have once.
-func (c *Catalog) AlbumsByOwner(hidden []string) ([]AlbumCount, error) {
-	query := `SELECT COALESCE(o.account, ''), m.album, COUNT(DISTINCT p.hash)` + albumRows + ` WHERE NOT ` + away
-	clause, args, err := c.shownStills("p", hidden)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(query+clause+` GROUP BY 1, 2 ORDER BY 2, 1`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AlbumCount
-	for rows.Next() {
-		var a AlbumCount
-		if err := rows.Scan(&a.Account, &a.Name, &a.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // relativeTo makes a library path portable, so moving the library to another

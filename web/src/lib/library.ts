@@ -24,8 +24,11 @@ export interface Year {
 }
 
 export interface Album {
+	id: string;
 	account: string;
 	name: string;
+	/** The folder an import made it of; none for a phone's. */
+	folder: string;
 	count: number;
 }
 
@@ -57,7 +60,7 @@ export const isView = (kind: string): kind is View => (VIEWS as readonly string[
 export type Place =
 	| { kind: 'all' }
 	| { kind: 'year'; label: string }
-	| { kind: 'album'; account: string; name: string }
+	| { kind: 'album'; id: string; name: string }
 	| { kind: View }
 	| { kind: 'phones' }
 	| { kind: 'takeouts' }

@@ -23,11 +23,11 @@ export const twoPeople: Sidebar = {
 		{ label: 'No date', count: 37, state: 'none' }
 	],
 	albums: [
-		{ account: 'a', name: 'Greece 2019', count: 412 },
-		{ account: 'a', name: 'Wedding', count: 1088 },
-		{ account: 'a', name: 'Paris 2021', count: 230 },
-		{ account: 'a', name: 'Lisbon', count: 96 },
-		{ account: 'b', name: 'Kids', count: 6530 }
+		{ id: 'greece-2019', account: 'a', name: 'Greece 2019', folder: 'Greece 2019', count: 412 },
+		{ id: 'wedding', account: 'a', name: 'Wedding', folder: 'Wedding', count: 1088 },
+		{ id: 'paris-2021', account: 'a', name: 'Paris 2021', folder: 'Paris 2021', count: 230 },
+		{ id: 'lisbon', account: 'a', name: 'Lisbon', folder: 'Lisbon', count: 96 },
+		{ id: 'kids', account: 'b', name: 'Kids', folder: 'Kids', count: 6530 }
 	],
 	takeouts: 5,
 	archived: 12,

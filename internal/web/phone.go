@@ -30,6 +30,8 @@ import (
 
 // maxHave is how many hashes one call asks about (docs/phone.md), and
 // maxAsk the bytes a call's JSON may take: anyone on the network can call.
+// 500 album records of the longest names, some 1,300 bytes each escaped, do
+// not fit: the contract's limit is 128 KB (marks.md), and a phone says fewer.
 const (
 	maxHave = 1000
 	maxAsk  = 128 << 10

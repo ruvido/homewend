@@ -250,7 +250,7 @@ func TestArchiveAndTrashOnTheComputer(t *testing.T) {
 		}
 	}
 	count := func(view string) int {
-		list, err := Photos(Settings{}, "", "", "", false, view, 0)
+		list, err := Photos(Settings{}, "", "", false, view, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

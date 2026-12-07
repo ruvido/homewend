@@ -64,7 +64,7 @@ func TestAnEditIsShown(t *testing.T) {
 	}
 	tile := func(k library.Key) GridPhoto {
 		t.Helper()
-		list, err := Photos(Settings{}, "", "", "", false, "", 0)
+		list, err := Photos(Settings{}, "", "", false, "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -226,7 +226,7 @@ func TestASmallFrameIsDrawnFromEnough(t *testing.T) {
 			Value: json.RawMessage(`{"adjust":{},"tools":2,"crop":{"turns":1,"flip":false,"angle":0,"x":0,"y":0,"w":0.5,"h":0.1,"shape":"Free"}}`)}}}); err != nil {
 		t.Fatal(err)
 	}
-	list, err := Photos(Settings{}, "", "", "", false, "", 0)
+	list, err := Photos(Settings{}, "", "", false, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestACopyIsShown(t *testing.T) {
 	}
 	tiles := func() []GridPhoto {
 		t.Helper()
-		list, err := Photos(Settings{}, "", "", "", false, "", 0)
+		list, err := Photos(Settings{}, "", "", false, "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

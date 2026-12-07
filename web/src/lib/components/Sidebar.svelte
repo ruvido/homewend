@@ -12,7 +12,7 @@
 	import { Opener } from '#lib/menu.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
-	import { FOLD, samePlace, type Place, type Sidebar } from '#lib/library.js';
+	import { FOLD, samePlace, type Account, type Place, type Sidebar } from '#lib/library.js';
 
 	let {
 		data,
@@ -70,16 +70,17 @@
 	const many = $derived(data.people.length > 1);
 	const people = $derived(allPeople ? data.people : data.people.slice(0, FOLD.people));
 	// Albums by account, in the accounts' order; those of the people hidden
-	// are not counted. Albums the library does not tie to an account form one group.
-	const groups = $derived(
-		data.albums.some((al) => al.account)
+	// are not counted. Albums the library does not tie to an account, a
+	// phone's among them, form one group, after the accounts'.
+	const loose = $derived(data.albums.filter((al) => !al.account));
+	const groups = $derived([
+		...(data.albums.some((al) => al.account)
 			? data.accounts
-					.map((a) => ({ account: a, albums: data.albums.filter((al) => al.account === a.id) }))
+					.map((a) => ({ account: a as Account | null, albums: data.albums.filter((al) => al.account === a.id) }))
 					.filter((g) => g.albums.length > 0)
-			: data.albums.length > 0
-				? [{ account: null, albums: data.albums }]
-				: []
-	);
+			: []),
+		...(loose.length > 0 ? [{ account: null, albums: loose }] : [])
+	]);
 	const is = (p: Place) => samePlace(p, place);
 	// On the rail a row opens the sidebar and its page; a person only opens
 	// the sidebar, where their checkbox is.
@@ -217,15 +218,15 @@
 							</button>
 						{/if}
 						{#if open}
-							{#each list as album (album.name)}
+							{#each list as album (album.id)}
 								<button
 									class="row"
 									class:indent={!!g.account}
-									class:selected={is({ kind: 'album', account: album.account, name: album.name })}
-									class:target={opener.menu?.key === 'al:' + album.name}
+									class:selected={is({ kind: 'album', id: album.id, name: album.name })}
+									class:target={opener.menu?.key === 'al:' + album.id}
 									title={album.name}
-									onclick={() => go({ kind: 'album', account: album.account, name: album.name })}
-									oncontextmenu={(e) => context(e, 'al:' + album.name, { account: album.account, album: album.name })}
+									onclick={() => go({ kind: 'album', id: album.id, name: album.name })}
+									oncontextmenu={(e) => album.folder && context(e, 'al:' + album.id, { account: album.account, album: album.folder })}
 								>
 									<span class="label">{album.name}</span>
 									<span class="count">{album.count.toLocaleString('en')}</span>

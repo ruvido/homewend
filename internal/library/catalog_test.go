@@ -66,10 +66,10 @@ func TestHiddenProfilesFilterThePhotos(t *testing.T) {
 		want   int
 		albums []AlbumCount
 	}{
-		{nil, 4, []AlbumCount{{"google/bo@x", "Kids", 1}, {"google/ann@x", "Trip", 1}}},
-		{[]string{"bo"}, 3, []AlbumCount{{"google/ann@x", "Trip", 1}}},
-		{[]string{"ann"}, 2, []AlbumCount{{"google/bo@x", "Kids", 1}}},
-		{[]string{"ann", "bo"}, 1, nil},
+		{nil, 4, []AlbumCount{importedAlbum("google/bo@x", "Kids", 1), importedAlbum("google/ann@x", "Trip", 1)}},
+		{[]string{"bo"}, 3, []AlbumCount{importedAlbum("google/ann@x", "Trip", 1)}},
+		{[]string{"ann"}, 2, []AlbumCount{importedAlbum("google/bo@x", "Kids", 1)}},
+		{[]string{"ann", "bo"}, 1, []AlbumCount{}},
 	} {
 		years, err := c.CountsByYear(x.hidden)
 		if err != nil || years["2024"] != x.want {
@@ -189,7 +189,7 @@ func TestAnArchivedPhoto(t *testing.T) {
 		}
 	}
 	grid, _ := c.Page(Filter{Grid: true})
-	album, _ := c.Page(Filter{Album: "Trip"})
+	album, _ := c.Page(Filter{Only: inAlbum(t, c, "", "Trip")})
 	archive, _ := c.Page(Filter{Archived: true})
 	years, _ := c.CountsByYear(nil)
 	if every, _ := c.Page(Filter{}); len(every) != 2 { // Relayout's: every photo
@@ -292,7 +292,7 @@ func TestAPhotoInTheTrash(t *testing.T) {
 		t.Fatalf("trashed %v %v", done, err)
 	}
 	every, _ := c.Page(Filter{})
-	album, _ := c.Page(Filter{Album: "Trip"})
+	album, _ := c.Page(Filter{Only: inAlbum(t, c, "", "Trip")})
 	albums, _ := c.AlbumsByOwner(nil)
 	if len(every) != 1 || len(album) != 0 || len(albums) != 0 {
 		t.Errorf("every %v album %v albums %v", every, album, albums)

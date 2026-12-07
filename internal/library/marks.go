@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -494,7 +495,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	if a.Shelf, err = c.Shelf(profile); err != nil {
 		return a, err
 	}
-	a.Other = q.Shelf != a.ID && (q.Shelf != "" || len(q.Marks) > 0) || q.After > a.Cursor
+	a.Other = q.Shelf != a.ID && (q.Shelf != "" || len(q.Marks)+len(q.Albums) > 0) || q.After > a.Cursor
 	if a.Other {
 		a.Cursor = 0
 		return a, nil
@@ -547,7 +548,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 		if err != nil {
 			return a, err
 		}
-		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, q.Albums, known, then, videos) }); unwritable(err) {
+		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(c, tx, profile, q.Install, q.Albums, known, then, videos) }); unwritable(err) {
 			return a, ErrNoMarks
 		} else if err != nil {
 			// No table for them: it could not be given one.
@@ -596,11 +597,18 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 // without a time first, and says what the library then holds of each photo;
 // a date given to a still is its video's too, of videos. A photo is put in, or
 // taken out of, only an album there is.
-func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, records []AlbumRecord, marks []MarkAction, then time.Time, videos map[Key]string) error {
-	var albums map[string]sql.NullString
-	if len(records) > 0 || slices.ContainsFunc(marks, func(m MarkAction) bool { return IsMember(m.State) }) {
+func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, records []AlbumRecord, marks []MarkAction, then time.Time, videos map[Key]string) error {
+	var shelf shelfAlbums
+	var members []string
+	for _, m := range marks {
+		if id, member := strings.CutPrefix(string(m.State), memberState); member {
+			members = append(members, id)
+		}
+	}
+	if len(records)+len(members) > 0 {
+		var albums map[string]string
 		var err error
-		if albums, err = a.applyAlbums(tx, profile, install, records, then); err != nil {
+		if shelf, albums, err = a.applyAlbums(c, tx, profile, install, records, members, then); err != nil {
 			return err
 		}
 		marks = slices.DeleteFunc(slices.Clone(marks), func(m MarkAction) bool {
@@ -623,9 +631,8 @@ func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, records []AlbumR
 			return err
 		}
 		if IsMember(m.State) {
-			// One the imports made holds what they filed in it, until said otherwise.
 			by := in[of]
-			by.folder = albums[strings.TrimPrefix(string(m.State), memberState)]
+			by.imported = shelf.imported
 			in[of] = by
 		}
 	}
@@ -731,8 +738,8 @@ type marker struct {
 	find, begin, set, sign *sql.Stmt
 	// An edit's: the last version, and a new one.
 	last, keep *sql.Stmt
-	// An album's: the folder an import made it of, if one did.
-	folder sql.NullString
+	// An album's: the albums an import filed each photo in.
+	imported map[Key][]string
 	markerOf
 }
 
@@ -747,7 +754,8 @@ func markIn(tx *sql.Tx, state State, extra bool) (marker, error) {
 		of += ` AND m.copy = ?3 AND m.state = '` + string(state) + `'`
 		table, value = `extra_marks`, `COALESCE(m.value, '`+noMark(state)+`')`
 		if IsMember(state) {
-			value = `COALESCE(m.value, iif(EXISTS (SELECT 1 FROM album_members f WHERE f.photo = p.id AND f.album = ?4), 'true', 'false'))`
+			// Said, or else as an import filed it: shelfAlbums.of, for one row.
+			value = `COALESCE(m.value, ?4)`
 		}
 		begin = `extra_marks (profile, hash, copy, state, at, seq) VALUES (?, ?, ?, '` + string(state) + `', 0, 0)`
 		where += ` AND copy = ? AND state = '` + string(state) + `'`
@@ -794,8 +802,8 @@ func (m marker) of(k Key, copy string) (mark, error) {
 	if m.extra {
 		args = append(args, copy)
 	}
-	if IsMember(m.state) {
-		args = append(args, m.folder)
+	if id, member := strings.CutPrefix(string(m.state), memberState); member {
+		args = append(args, fmt.Sprint(slices.Contains(m.imported[k], id)))
 	}
 	err := m.find.QueryRow(args...).Scan(&is.id, &is.in, &is.value, &is.at, &is.install, &is.n)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -91,23 +91,16 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 		return l, nil, err
 	}
 	l.Shelf = s.ID
-	shelf, err := c.albumsIn(profile, "")
+	shelf, err := c.albumsIn(c.db, ofProfile(profile), nil, "")
 	if err != nil {
 		return l, nil, fmt.Errorf("reading the catalog: %w", err)
 	}
-	// An import's album is there while one photo it filed in it is listed.
-	names := maps.Clone(shelf.named)
 	months, albums, hashes := map[int]*monthSum{}, map[string]*albumSum{}, map[Hash]string{}
 	// Its month, 0 with no date, and its sum: the photo before is often of it.
 	month, sum := -1, (*monthSum)(nil)
 	err = c.eachListed(profile, "", nil, func(p listed) {
 		if p.Copy == "" { // as its month has it
-			p.albums = shelf.of(p)
-			for _, id := range shelf.imported[p.id] {
-				if _, said := names[id]; !said && !shelf.gone[id] {
-					names[id] = shelf.folders[id]
-				}
-			}
+			p.albums = shelf.of(Key{p.Hash, profile})
 		}
 		in := 0
 		if p.dated {
@@ -152,7 +145,7 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 	if none := months[0]; none != nil {
 		l.Months = append(l.Months, none.month())
 	}
-	for id, name := range names {
+	for id, name := range shelf.names() {
 		its := ListedAlbum{ID: id, Name: name}
 		if a := albums[id]; a != nil {
 			its.Count, its.Cover = a.n, a.cover.Hash
@@ -224,7 +217,7 @@ func (c *Catalog) Month(profile, month string) (tag string, photos []byte, err e
 		}
 		where, args = "taken >= ? AND taken < ?", []any{profile, from.Unix(), from.AddDate(0, 1, 0).Unix()}
 	}
-	shelf, err := c.albumsIn(profile, where, args[1:]...)
+	shelf, err := c.albumsIn(c.db, ofProfile(profile), nil, " AND "+where, args[1:]...)
 	if err != nil {
 		return "", nil, fmt.Errorf("reading the catalog: %w", err)
 	}
@@ -233,7 +226,7 @@ func (c *Catalog) Month(profile, month string) (tag string, photos []byte, err e
 	err = c.eachListed(profile, " AND "+where, args[1:], func(p listed) {
 		p.Albums = []string{}
 		if p.Copy == "" { // a copy is in no album
-			p.albums = shelf.of(p)
+			p.albums = shelf.of(Key{p.Hash, profile})
 			p.Albums = append(p.Albums, p.albums...)
 		}
 		p.Turn, p.Archived = p.turnArchived/2, p.turnArchived%2 == 1

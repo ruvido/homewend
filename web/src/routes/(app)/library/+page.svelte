@@ -356,7 +356,7 @@
 						? { noDate: true }
 						: { year: p.label }
 					: p.kind === 'album'
-						? { album: p.name, account: p.account }
+						? { album: p.id }
 						: isView(p.kind)
 							? { view: p.kind }
 							: {};

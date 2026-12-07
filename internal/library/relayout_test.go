@@ -125,7 +125,7 @@ func TestAnOldLibraryMovesIntoTwoLibraries(t *testing.T) {
 		if n, _ := catalog.Count(Filter{}); n != 3 {
 			t.Errorf("%d photos, want a twice and b once", n)
 		}
-		if list, _ := catalog.AlbumsByOwner(nil); len(list) != 2 || list[0] != (AlbumCount{"", "Greece", 1}) || list[1] != (AlbumCount{"google/ron@x", "Greece", 1}) {
+		if list, _ := catalog.AlbumsByOwner(nil); len(list) != 2 || list[0] != (importedAlbum("", "Greece", 1)) || list[1] != (importedAlbum("google/ron@x", "Greece", 1)) {
 			t.Errorf("albums %v", list)
 		}
 	}

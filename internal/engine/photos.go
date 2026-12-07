@@ -250,9 +250,9 @@ const (
 )
 
 // Photos are the grid's, newest first: all of it, a year ("" for no date),
-// an album of an account ("": not known), or a view; with a limit, the first of them.
+// an album by its id, or a view; with a limit, the first of them.
 // Only the photos of the profiles shown are in it.
-func Photos(s Settings, year, album, albumOf string, noDate bool, view string, limit int) (PhotoList, error) {
+func Photos(s Settings, year, album string, noDate bool, view string, limit int) (PhotoList, error) {
 	c, root, err := openLibrary()
 	if err != nil || c == nil {
 		return listOf([]GridPhoto{}, []string{}), err
@@ -276,7 +276,12 @@ func Photos(s Settings, year, album, albumOf string, noDate bool, view string, l
 	for _, g := range gone {
 		isGone[g.Key] = true
 	}
-	f := library.Filter{Year: year, Album: album, AlbumOf: albumOf, NoDate: noDate, Limit: limit, Hidden: s.Hidden, Copies: true}
+	f := library.Filter{Year: year, NoDate: noDate, Limit: limit, Hidden: s.Hidden, Copies: true}
+	if album != "" {
+		if f.Only, err = c.InAlbum(album, s.Hidden); err != nil {
+			return PhotoList{}, err
+		}
+	}
 	// An archived photo is still in its album, still a favorite and still missing.
 	f.Grid = album == "" && view == ""
 	f.Archived = view == ViewArchive
@@ -1106,7 +1111,10 @@ func About(k library.Key) (PhotoAbout, error) {
 	defer c.Close()
 	var sources []string
 	about := PhotoAbout{Accounts: []string{}, Local: []string{}}
-	about.Albums, sources, err = c.About(k)
+	if about.Albums, err = c.AlbumsOf(k); err != nil {
+		return about, err
+	}
+	_, sources, err = c.About(k)
 	for _, s := range sources {
 		if name, ok := strings.CutPrefix(s, library.LocalSource); ok {
 			about.Local = append(about.Local, name)

@@ -92,7 +92,7 @@ func TestAPhotoAnotherLibraryHasIsNotSentAgain(t *testing.T) {
 			t.Errorf("%s's library %+v %v", phone.Profile, l, err)
 		}
 	}
-	if list, err := Photos(Settings{}, "", "", "", false, "", 0); err != nil || len(list.Photos) != 1 || len(copiesIn(list)) != 2 {
+	if list, err := Photos(Settings{}, "", "", false, "", 0); err != nil || len(list.Photos) != 1 || len(copiesIn(list)) != 2 {
 		t.Errorf("%+v %v, want one tile of two", list.Photos, err)
 	}
 	if left, _ := os.ReadDir(filepath.Join(root, ".homewend", "phone")); len(left) > 0 {
@@ -159,7 +159,7 @@ func TestWhatOneDoesToAPhotoIsNotDoneToTheOthers(t *testing.T) {
 	if _, err := lookForMissing(root); err != nil {
 		t.Fatal(err)
 	}
-	if list, err := Photos(Settings{}, "", "", "", false, ViewMissing, 0); err != nil || len(list.Photos) != 1 || list.Photos[0].Profile != "ron" || !list.Photos[0].Missing {
+	if list, err := Photos(Settings{}, "", "", false, ViewMissing, 0); err != nil || len(list.Photos) != 1 || list.Photos[0].Profile != "ron" || !list.Photos[0].Missing {
 		t.Errorf("missing %+v %v, want ron's", list, err)
 	}
 	if n, err := TakeOutMissing(&library.Key{Hash: hash, Profile: "ann"}, false); err != nil || n != 0 {
@@ -267,7 +267,7 @@ func TestAnImportInAnotherProcessIntoTheOtherLibrary(t *testing.T) {
 	if err := other.Start(); err != nil {
 		t.Fatal(err)
 	}
-	list, err := Photos(Settings{}, "", "", "", false, "", 0)
+	list, err := Photos(Settings{}, "", "", false, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,11 +282,11 @@ func TestAnImportInAnotherProcessIntoTheOtherLibrary(t *testing.T) {
 	if err := other.Wait(); err != nil {
 		t.Fatalf("%v\n%s", err, said.String())
 	}
-	list, err = Photos(Settings{}, "", "", "", false, "", 0)
+	list, err = Photos(Settings{}, "", "", false, "", 0)
 	if err != nil || len(list.Photos) != photos || slices.ContainsFunc(list.Photos, func(p GridPhoto) bool { return p.Profile != "ann" }) {
 		t.Errorf("%d in the grid %v, want ann's %d alone", len(list.Photos), err, photos)
 	}
-	if trash, err := Photos(Settings{}, "", "", "", false, ViewTrash, 0); err != nil || len(trash.Photos) != photos {
+	if trash, err := Photos(Settings{}, "", "", false, ViewTrash, 0); err != nil || len(trash.Photos) != photos {
 		t.Errorf("%d in the Trash %v, want ron's %d", len(trash.Photos), err, photos)
 	}
 	// Again into both: nothing comes in, ron's deleted stay out.
@@ -329,7 +329,7 @@ func TestAnOlderProgramsSecondProfileIsFoundByTheEngine(t *testing.T) {
 	if err != nil || o.Total != 1 {
 		t.Errorf("overview %+v %v, want one", o, err)
 	}
-	if list, err := Photos(Settings{}, "", "", "", false, "", 0); err != nil || len(copiesIn(list)) != 2 {
+	if list, err := Photos(Settings{}, "", "", false, "", 0); err != nil || len(copiesIn(list)) != 2 {
 		t.Errorf("%+v %v, want both", list.Photos, err)
 	}
 }
@@ -513,7 +513,7 @@ func TestWhoseATileIs(t *testing.T) {
 	}
 	list := func() PhotoList {
 		t.Helper()
-		l, err := Photos(Settings{}, "", "", "", false, "", 0)
+		l, err := Photos(Settings{}, "", "", false, "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

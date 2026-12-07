@@ -11,7 +11,7 @@ export function urlOf(p: Place): string {
 		case 'year':
 			return `/library?year=${encodeURIComponent(p.label)}`;
 		case 'album':
-			return `/library?account=${encodeURIComponent(p.account)}&album=${encodeURIComponent(p.name)}`;
+			return `/library?album=${encodeURIComponent(p.id)}&name=${encodeURIComponent(p.name)}`;
 		case 'missing':
 		case 'archive':
 		case 'trash':
@@ -42,7 +42,7 @@ export function placeOf(url: { pathname: string; searchParams: { has(k: string):
 	if (url.pathname.startsWith('/phones')) return { kind: 'phones' };
 	if (url.pathname.startsWith('/takeouts')) return { kind: 'takeouts' };
 	if (!url.pathname.startsWith('/library')) return { kind: 'none' };
-	if (q.has('album')) return { kind: 'album', account: q.get('account') ?? '', name: q.get('album') ?? '' };
+	if (q.has('album')) return { kind: 'album', id: q.get('album') ?? '', name: q.get('name') ?? '' };
 	const view = VIEWS.find((v) => q.has(v));
 	if (view) return { kind: view };
 	if (q.has('year')) return { kind: 'year', label: q.get('year') ?? '' };

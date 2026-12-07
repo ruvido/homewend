@@ -37,7 +37,8 @@ export interface Overview {
 	accounts: AccountInfo[];
 	total: number;
 	years: { year: string; count: number }[];
-	albums: { account: string; name: string; count: number }[];
+	/** Each by its id; folder is the one an import made, none for a phone's. */
+	albums: { id: string; account: string; name: string; folder: string; count: number }[];
 	takeouts: number;
 	/** The photos of the people shown in the Archive, in the Trash, with a heart, and the videos. */
 	archived: number;
@@ -193,12 +194,11 @@ export const patched = (tiles: GridPhoto[], change: (p: GridPhoto) => GridPhoto)
 		return copies.every((c, i) => c === t.copies![i]) ? t : { ...copies[0], copies };
 	});
 
-export function getPhotos(q: { year?: string; album?: string; /** The album's, "" when not known. */ account?: string; noDate?: boolean; view?: View; /** The first of them; all when not given. */ limit?: number }) {
+export function getPhotos(q: { year?: string; /** Its id. */ album?: string; noDate?: boolean; view?: View; /** The first of them; all when not given. */ limit?: number }) {
 	const p = new URLSearchParams();
 	if (q.limit) p.set('limit', String(q.limit));
 	if (q.year) p.set('year', q.year);
 	if (q.album) p.set('album', q.album);
-	if (q.account) p.set('account', q.account);
 	if (q.noDate) p.set('nodate', '1');
 	if (q.view) p.set('view', q.view);
 	return call<Parameters<typeof asPhotos>[0]>('GET', `/api/photos?${p}`).then(asPhotos);

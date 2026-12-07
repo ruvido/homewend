@@ -22,6 +22,21 @@ func record(n int64, id string, name *string, gone bool, ago int64) AlbumRecord 
 
 func called(name string) *string { return &name }
 
+// importedAlbum is the album an import made of account's folder, with n photos.
+func importedAlbum(account, folder string, n int) AlbumCount {
+	return AlbumCount{importedAlbumID(account, folder), account, folder, folder, n}
+}
+
+// inAlbum are the photos the window shows in the album an import made of account's folder.
+func inAlbum(t testing.TB, c *Catalog, account, folder string) []Key {
+	t.Helper()
+	keys, err := c.InAlbum(importedAlbumID(account, folder), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
 // joins is photo i put in album id, or taken out of it.
 func joins(n int64, i int, id string, in bool, ago int64) MarkAction {
 	a := act(n, in, ago)
@@ -135,8 +150,8 @@ func TestAGoneAlbumIsKept(t *testing.T) {
 	}
 }
 
-// A record that is none is refused alone; a member of an album never made is
-// told so; both of this call only.
+// A record that is none is refused alone, and not told gone: the phone keeps
+// the album; a member of an album never made is told so; both of this call only.
 func TestBadAndGoneAlbums(t *testing.T) {
 	c, _ := marking(t, 1)
 	long := strings.Repeat("a", 65)
@@ -148,7 +163,7 @@ func TestBadAndGoneAlbums(t *testing.T) {
 		record(5, "ef", called(strings.Repeat("é", 101)), false, 0),
 		record(6, sea, called(strings.Repeat("x", 200)), false, 0),
 	}, joins(7, 0, lake, true, 0), joins(8, 0, sea, true, 0))
-	if !slices.Equal(a.BadAlbums, []string{"ABC", long, "", "cd", "ef"}) || !slices.Equal(a.GoneAlbums, []string{"cd", "ef", lake}) {
+	if !slices.Equal(a.BadAlbums, []string{"ABC", long, "", "cd", "ef"}) || !slices.Equal(a.GoneAlbums, []string{lake}) {
 		t.Errorf("bad %v gone %v", a.BadAlbums, a.GoneAlbums)
 	}
 	if want := []Mark{{hashed(0), "", State(memberState + sea), json.RawMessage("true")}}; !slices.EqualFunc(a.Said, want, sameMark) {
@@ -256,5 +271,87 @@ func TestImportedAlbums(t *testing.T) {
 	}
 	if got, _ := listedAlbums(t, c); got[trip] != "Trip 2 0001" {
 		t.Errorf("after the import again %v", got)
+	}
+}
+
+// The window reads the albums as the phone does: one made there, renamed,
+// emptied of a photo an import filed, or deleted, is so here too.
+func TestTheWindowSeesAPhonesAlbums(t *testing.T) {
+	c, _ := marking(t, 2)
+	if err := c.addAlbum("Trip", Key{hashed(0), "ron"}, "google/a"); err != nil {
+		t.Fatal(err)
+	}
+	trip := importedAlbumID("google/a", "Trip")
+	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, 9000)}, joins(2, 1, sea, true, 9000), joins(3, 0, trip, false, 9000))
+	window := func() []AlbumCount {
+		t.Helper()
+		list, err := c.AlbumsByOwner(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if got, want := window(), []AlbumCount{{sea, "", "Sea", "", 1}, importedAlbum("google/a", "Trip", 0)}; !slices.Equal(got, want) {
+		t.Errorf("window %+v, want %+v", got, want)
+	}
+	if keys, err := c.InAlbum(sea, nil); err != nil || !slices.Equal(keys, []Key{{hashed(1), "ron"}}) || len(inAlbum(t, c, "google/a", "Trip")) != 0 {
+		t.Errorf("in Sea %v %v", keys, err)
+	}
+	if names, err := c.AlbumsOf(Key{hashed(1), "ron"}); err != nil || !slices.Equal(names, []string{"Sea"}) {
+		t.Errorf("the viewer's %v %v", names, err)
+	}
+	albumsSay(t, c, "A", []AlbumRecord{record(4, sea, called("Seaside"), false, 0), record(5, trip, nil, true, 0)})
+	if got := window(); len(got) != 1 || got[0].Name != "Seaside" {
+		t.Errorf("renamed, and Trip gone: %+v", got)
+	}
+	if keys, _ := c.InAlbum(trip, nil); len(keys) != 0 {
+		t.Errorf("in a gone album %v", keys)
+	}
+}
+
+// A call of albums alone on a shelf not named is another's, as one of marks.
+func TestAlbumsAloneOnNoShelf(t *testing.T) {
+	c, _ := marking(t, 1)
+	a, err := c.Marks("ron", MarkQuestion{Install: "A", Albums: []AlbumRecord{record(1, sea, called("Sea"), false, 0)}}, time.Now())
+	if err != nil || !a.Other || a.Cursor != 0 {
+		t.Errorf("%+v %v", a, err)
+	}
+	if got, _ := listedAlbums(t, c); len(got) != 0 {
+		t.Errorf("applied: %v", got)
+	}
+}
+
+// A catalog of version 12 with albums opens as 13 with the same albums, in
+// the window and on the phone.
+func TestAlbumsOfACatalogBefore(t *testing.T) {
+	c, path := marking(t, 2)
+	dated(t, c, 2)
+	for i, in := range []struct{ folder, account string }{{"Trip", "google/a"}, {"Loose", ""}} {
+		if err := c.addAlbum(in.folder, Key{hashed(i), "ron"}, in.account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Close()
+	olderAt(t, path, versionsSince, `DROP TABLE albums; DROP INDEX extra_marks_members`)
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var version int
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != albumsSince {
+		t.Fatalf("version %d %v", version, err)
+	}
+	trip, loose := importedAlbumID("google/a", "Trip"), importedAlbumID("", "Loose")
+	if got, _ := c.AlbumsByOwner(nil); !slices.Equal(got, []AlbumCount{importedAlbum("", "Loose", 1), importedAlbum("google/a", "Trip", 1)}) {
+		t.Errorf("window %+v", got)
+	}
+	if got, _ := listedAlbums(t, c); got[trip] != "Trip 1 0000" || got[loose] != "Loose 1 0001" {
+		t.Errorf("phone %v", got)
+	}
+	// And it takes what a phone says.
+	albumsSay(t, c, "A", []AlbumRecord{record(1, trip, called("Holiday"), false, 0)})
+	if got, _ := listedAlbums(t, c); got[trip] != "Holiday 1 0000" {
+		t.Errorf("renamed %v", got)
 	}
 }

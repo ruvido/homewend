@@ -284,9 +284,7 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 
 // hasTable is whether the catalog has the table: photos, one from before
 // libraries.
-func hasTable(db interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}, name string) (has bool, err error) {
+func hasTable(db querier, name string) (has bool, err error) {
 	err = db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)`, name).Scan(&has)
 	return has, err
 }

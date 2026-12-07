@@ -46,10 +46,13 @@ type YearCount struct {
 	Count int    `json:"count"`
 }
 
-// AlbumCount is an album of one account.
+// AlbumCount is an album of the libraries shown: of an account, when an
+// import made it of one, and of the folder it made, which a phone's has not.
 type AlbumCount struct {
+	ID      string `json:"id"`
 	Account string `json:"account"`
 	Name    string `json:"name"`
+	Folder  string `json:"folder"`
 	Count   int    `json:"count"`
 }
 
@@ -199,7 +202,7 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 		if al.Account != "" && id == "" {
 			continue
 		}
-		o.Albums = append(o.Albums, AlbumCount{Account: id, Name: al.Name, Count: al.Count})
+		o.Albums = append(o.Albums, AlbumCount{al.ID, id, al.Name, al.Folder, al.Count})
 	}
 	// Newest first; the photos with no date last.
 	sort.Slice(o.Years, func(i, j int) bool {

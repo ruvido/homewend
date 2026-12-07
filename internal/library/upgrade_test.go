@@ -102,7 +102,7 @@ func TestAnOlderCatalogIsBroughtUpToDate(t *testing.T) {
 						t.Errorf("by owner %v %v, want %v", by, err, want)
 					}
 					list, err := cat.AlbumsByOwner(nil)
-					if err != nil || len(list) == 0 || list[0] != (AlbumCount{"google/ron@x", "Greece", 1}) {
+					if err != nil || len(list) == 0 || list[0] != (importedAlbum("google/ron@x", "Greece", 1)) {
 						t.Errorf("albums %v %v", list, err)
 					}
 				}
@@ -351,7 +351,7 @@ func TestAPhotoOfTwoLibraries(t *testing.T) {
 		t.Errorf("%d photos, want two", n)
 	}
 	for _, p := range []string{"ron", "sam"} {
-		page, err := c.Page(Filter{Album: "Trip", AlbumOf: "google/" + p + "@x"})
+		page, err := c.Page(Filter{Only: inAlbum(t, c, "google/"+p+"@x", "Trip")})
 		if err != nil || len(page) != 1 || page[0].Profile != p {
 			t.Errorf("%s's album: %+v %v", p, page, err)
 		}
@@ -359,7 +359,7 @@ func TestAPhotoOfTwoLibraries(t *testing.T) {
 	if page, _ := c.Page(Filter{Hidden: []string{"sam"}}); len(page) != 1 || page[0].Profile != "ron" {
 		t.Errorf("ron's alone: %+v", page)
 	}
-	if list, _ := c.AlbumsByOwner([]string{"sam"}); len(list) != 1 || list[0] != (AlbumCount{"google/ron@x", "Trip", 1}) {
+	if list, _ := c.AlbumsByOwner([]string{"sam"}); len(list) != 1 || list[0] != (importedAlbum("google/ron@x", "Trip", 1)) {
 		t.Errorf("albums with sam hidden: %v", list)
 	}
 	for _, state := range []State{Archived, Trashed, Favorite} {
@@ -493,7 +493,7 @@ func TestAPhotoReceivedMeanwhileTakesWhatIsItsOwn(t *testing.T) {
 					t.Errorf("%s's albums %v sources %v %v, want %v", profile, albums, sources, err, want)
 				}
 			}
-			if list, _ := c.AlbumsByOwner(nil); len(list) != 2 || list[0] != (AlbumCount{"google/sam@x", "Greece", 1}) {
+			if list, _ := c.AlbumsByOwner(nil); len(list) != 2 || list[0] != (importedAlbum("google/sam@x", "Greece", 1)) {
 				t.Errorf("albums %v", list)
 			}
 		})

@@ -132,7 +132,7 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 			reply(w, nil, err)
 			return
 		}
-		list, err := engine.Photos(s, q.Get("year"), q.Get("album"), q.Get("account"), q.Get("nodate") != "", q.Get("view"), limit)
+		list, err := engine.Photos(s, q.Get("year"), q.Get("album"), q.Get("nodate") != "", q.Get("view"), limit)
 		reply(w, list, err)
 	})
 	// The photos whose file is gone, taken out of the library: one, or all;

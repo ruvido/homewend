@@ -30,7 +30,7 @@ func TestALivePhotoIsActedOnWhole(t *testing.T) {
 	}
 	still, video := keys["IMG_1.HEIC"], keys["IMG_1.MOV"]
 	tiles := func(view string) []GridPhoto {
-		list, err := Photos(Settings{}, "", "", "", false, view, 0)
+		list, err := Photos(Settings{}, "", "", false, view, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestALivePhotoIsMissingAndEmptiedWhole(t *testing.T) {
 	if n, err := TakeOutMissing(nil, false); err != nil || n != 1 {
 		t.Errorf("taken out %d %v, want one", n, err)
 	}
-	if list, err := Photos(Settings{}, "", "", "", false, "", 0); err != nil || len(list.Photos) != 1 || list.Photos[0].Live != keys["IMG_2.MOV"].Hash {
+	if list, err := Photos(Settings{}, "", "", false, "", 0); err != nil || len(list.Photos) != 1 || list.Photos[0].Live != keys["IMG_2.MOV"].Hash {
 		t.Errorf("%+v %v, want IMG_2 alone", list, err)
 	}
 	if _, err := Mark(library.Trashed, []library.Key{keys["IMG_2.HEIC"]}, true); err != nil {

@@ -93,7 +93,7 @@ func TestThePhonesPhotoIsEmptied(t *testing.T) {
 		t.Fatal(left, err)
 	}
 	there(false, append(pictures(), filepath.Join(root, anns.Path), filepath.Join(root, ".trash"))...)
-	if list, err := Photos(Settings{}, "", "", "", false, ViewTrash, 0); err != nil || len(list.Photos) != 0 {
+	if list, err := Photos(Settings{}, "", "", false, ViewTrash, 0); err != nil || len(list.Photos) != 0 {
 		t.Errorf("%+v %v", list, err)
 	}
 	if o, err := overview(root, nil, nil, ""); err != nil || o.Trashed != 0 || o.Total != 0 || len(o.Missing) != 0 {

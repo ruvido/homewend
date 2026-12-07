@@ -214,7 +214,7 @@ func TestAPhonesHeartsAreTheWindows(t *testing.T) {
 		len(a.Marks) != 1 || !reflect.DeepEqual(a.Marks, a.Said) || !slices.Equal(a.Unknown, []string{nowhere}) {
 		t.Errorf("said: %d %+v", code, a)
 	}
-	list, err := engine.Photos(engine.Settings{}, "", "", "", false, "", 0)
+	list, err := engine.Photos(engine.Settings{}, "", "", false, "", 0)
 	hearts := 0
 	// A tile of two libraries holds the other's copy.
 	var copies []engine.GridPhoto

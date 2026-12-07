@@ -233,7 +233,7 @@ func TestANegativesPicturesAreItsPrint(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := LoadSettings()
-	list, err := Photos(s, "", "", "", false, "", 0)
+	list, err := Photos(s, "", "", false, "", 0)
 	if err != nil || len(list.Photos) != 1 || list.Photos[0].Positive != positive || list.Photos[0].Edit == "" || list.Photos[0].Film {
 		t.Fatalf("listed %+v %v", list, err)
 	}
@@ -241,7 +241,7 @@ func TestANegativesPicturesAreItsPrint(t *testing.T) {
 	bin := t.TempDir()
 	os.WriteFile(filepath.Join(bin, "homewend-raw"), []byte("#!/bin/sh\n"), 0o755)
 	t.Setenv("PATH", bin)
-	if list, err := Photos(s, "", "", "", false, "", 0); err != nil || runtime.GOOS != "windows" && !list.Photos[0].Film {
+	if list, err := Photos(s, "", "", false, "", 0); err != nil || runtime.GOOS != "windows" && !list.Photos[0].Film {
 		t.Errorf("with the helper: %+v %v", list, err)
 	}
 	t.Setenv("PATH", t.TempDir())
