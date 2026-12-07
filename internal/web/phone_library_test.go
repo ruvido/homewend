@@ -256,8 +256,8 @@ func TestAPhoneListsItsLibrary(t *testing.T) {
 	if m := ron.month("1969-07"); m.Photos[0].Hash != old {
 		t.Errorf("before 1970: %+v", m)
 	}
-	// Ann's, the same content with its own state, under other ids.
-	if _, l := ann.list(); len(l.Months) != 1 || l.Months[0].Count != 2 || len(l.Albums) != 1 || l.Albums[0].Count != 1 || l.Albums[0].ID == ids["Sea"] {
+	// Ann's, the same content with its own state.
+	if _, l := ann.list(); len(l.Months) != 1 || l.Months[0].Count != 2 || len(l.Albums) != 1 || l.Albums[0].Count != 1 {
 		t.Errorf("ann's list: %+v", l)
 	}
 
@@ -429,7 +429,7 @@ func TestTheListIsWorkedOutOnce(t *testing.T) {
 		t.Error("the first library is another list")
 	}
 	ron.is("another library's", "/v1/original/"+one, http.StatusNotFound)
-	// The same photos on another shelf: the albums' ids are others, so the tag is.
+	// The same photos on another shelf: the albums' ids are the same, an import's being of its account and folder.
 	one = shelve(t, lib, "ron/2026/12/in.jpg", []byte("in"), november, "Sea")
 	before := ron.month("2026-11")
 	db, err := sql.Open("sqlite", filepath.Join(lib, library.WorkDir, "catalog.db"))
@@ -441,7 +441,7 @@ func TestTheListIsWorkedOutOnce(t *testing.T) {
 	}
 	db.Close()
 	_, l := ron.list()
-	if after := ron.month("2026-11"); after.Tag == before.Tag || after.Tag != l.Months[0].Tag || l.Albums[0].ID == before.Photos[slices.IndexFunc(before.Photos, func(p aPhoto) bool { return p.Hash == one })].Albums[0] {
+	if after := ron.month("2026-11"); after.Tag != before.Tag || after.Tag != l.Months[0].Tag || l.Albums[0].ID != before.Photos[slices.IndexFunc(before.Photos, func(p aPhoto) bool { return p.Hash == one })].Albums[0] {
 		t.Errorf("another shelf: %+v, was %+v", after, before)
 	}
 	tag, _ = ron.list()
@@ -974,5 +974,48 @@ func TestAFloodIsAnswered(t *testing.T) {
 	http.DefaultClient.CloseIdleConnections()
 	if open := openIn(lib); len(open) > 0 {
 		t.Errorf("left open: %v", open)
+	}
+}
+
+// A phone makes an album and puts a photo in it over the marks' call; the
+// list says so at once, and wakes the other phone waiting for it.
+func TestAPhonesAlbums(t *testing.T) {
+	lib, url := phonesLibrary(t)
+	ron, other := pairWith(t, url, "ron"), pairWith(t, url, "ron")
+	if _, a := ron.call("GET", "/v1/hello", ""); !slices.Contains(a.Features, "albums") {
+		t.Errorf("hello: %+v", a)
+	}
+	hash := shelve(t, lib, "ron/2026/11/a.jpg", []byte("a"), november, "Trip")
+	tag, l := ron.list()
+	if len(l.Albums) != 1 || l.Albums[0].Name != "Trip" || l.Albums[0].Count != 1 || l.Albums[0].Cover != hash {
+		t.Fatalf("imported: %+v", l.Albums)
+	}
+	held := make(chan string, 1)
+	go func() {
+		res, body := other.gets("/v1/marks?shelf=" + l.Shelf + "&after=0&list=" + strings.Trim(tag, `"`))
+		held <- fmt.Sprint(res.StatusCode, " ", strings.TrimSpace(string(body)))
+	}()
+	time.Sleep(150 * time.Millisecond)
+	const sea = "0123456789abcdef0123456789abcdef"
+	body := fmt.Sprintf(`{"shelf":%q,"after":0,"install":%q,"albums":[{"n":1,"album":%q,"name":"Sea","ago":10},{"n":2,"album":"XY","name":"Bad"}],
+		"marks":[{"n":3,"hash":%q,"state":"album:%s","value":true,"ago":5},{"n":4,"hash":%q,"state":"album:ff","value":true}]}`, l.Shelf, ron.id, sea, hash, sea, hash)
+	if code, a := ron.call("POST", "/v1/marks", body); code != http.StatusOK || len(a.Said) != 1 || a.Said[0].State != library.State("album:"+sea) || len(a.Marks) != 0 ||
+		!slices.Equal(a.BadAlbums, []string{"XY"}) || !slices.Equal(a.GoneAlbums, []string{"ff"}) {
+		t.Errorf("answer %d %+v", code, a)
+	}
+	select {
+	case got := <-held:
+		if got != `200 {"changed":true,"list":true}` && got != `200 {"changed":false,"list":true}` {
+			t.Errorf("held: %s", got)
+		}
+	case <-time.After(4 * time.Second):
+		t.Error("held: still held")
+	}
+	now, l := ron.list()
+	if now == tag || len(l.Albums) != 2 || l.Albums[0].Name != "Sea" || l.Albums[0].Count != 1 {
+		t.Errorf("after: %+v", l.Albums)
+	}
+	if m := ron.month("2026-11"); len(m.Photos) != 1 || len(m.Photos[0].Albums) != 2 || !slices.Contains(m.Photos[0].Albums, sea) {
+		t.Errorf("month: %+v", m)
 	}
 }

@@ -48,6 +48,8 @@ type answered struct {
 	Have                 []string
 	Copies               bool
 	Emptied, Kept        []string
+	BadAlbums            []string
+	GoneAlbums           []string
 }
 
 func (p *testPhone) call(method, path, body string) (int, answered) {

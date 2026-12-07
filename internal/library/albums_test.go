@@ -1,0 +1,260 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package library
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// record is an album's record; ago below -1 is no time.
+func record(n int64, id string, name *string, gone bool, ago int64) AlbumRecord {
+	r := AlbumRecord{N: n, Album: id, Name: name, Gone: gone}
+	if ago >= -1 {
+		r.Ago = &ago
+	}
+	return r
+}
+
+func called(name string) *string { return &name }
+
+// joins is photo i put in album id, or taken out of it.
+func joins(n int64, i int, id string, in bool, ago int64) MarkAction {
+	a := act(n, in, ago)
+	a.Hash, a.State = hashed(i), State(memberState+id)
+	return a
+}
+
+// albumsSay says records and marks to ron's shelf.
+func albumsSay(t *testing.T, c *Catalog, install string, records []AlbumRecord, marks ...MarkAction) MarkAnswer {
+	t.Helper()
+	s, err := c.Shelf("ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := c.Marks("ron", MarkQuestion{Shelf: s.ID, Install: install, Albums: records, Marks: marks}, time.Now())
+	if err != nil || a.Other {
+		t.Fatalf("%+v %v", a, err)
+	}
+	return a
+}
+
+// listed is ron's list's albums, as "name count cover", and its tag.
+func listedAlbums(t *testing.T, c *Catalog) (albums map[string]string, tag string) {
+	t.Helper()
+	l, _, err := c.Listing("ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	albums = map[string]string{}
+	for _, a := range l.Albums {
+		cover := "-"
+		if a.Cover != "" {
+			cover = a.Cover[60:]
+		}
+		albums[a.ID] = strings.Join([]string{a.Name, string(rune('0' + a.Count)), cover}, " ")
+	}
+	tag, _, err = l.Tag()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return albums, tag
+}
+
+// dated gives photos 0 to n-1 of ron's a date each, the higher the newer.
+func dated(t *testing.T, c *Catalog, n int) {
+	t.Helper()
+	for i := range n {
+		if _, err := c.db.Exec(`UPDATE library_photos SET taken = ? WHERE hash = ?`, time.Date(2026, 11, 1+i, 0, 0, 0, 0, time.UTC).Unix(), hashed(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+const sea, lake = "0123456789abcdef0123456789abcdef", "ab"
+
+// An album is made, renamed by the later, and only made by one with no time;
+// one said twice is as once.
+func TestAnAlbumsName(t *testing.T) {
+	c, _ := marking(t, 3)
+	dated(t, c, 3)
+	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called(" Sea "), false, 5000), record(2, lake, called("Lake"), false, noTime)},
+		joins(3, 0, sea, true, 4000), joins(4, 1, sea, true, 4000))
+	got, _ := listedAlbums(t, c)
+	if got[sea] != "Sea 2 0001" || got[lake] != "Lake 0 -" {
+		t.Fatalf("albums %v", got)
+	}
+	// Earlier than the name there is: kept out. Later, from another phone: renamed.
+	albumsSay(t, c, "B", []AlbumRecord{record(1, sea, called("Old"), false, 9000)})
+	albumsSay(t, c, "B", []AlbumRecord{record(2, sea, called("Seaside"), false, 1000)})
+	// No time on one known: no rename.
+	albumsSay(t, c, "C", []AlbumRecord{record(1, sea, called("Untimed"), false, noTime), record(2, lake, called("Pond"), false, noTime)})
+	// Said again, however late: as once.
+	albumsSay(t, c, "B", []AlbumRecord{record(2, sea, called("Again"), false, 0)})
+	if got, _ := listedAlbums(t, c); got[sea] != "Seaside 2 0001" || got[lake] != "Lake 0 -" {
+		t.Errorf("albums %v", got)
+	}
+}
+
+// A gone album is gone for good: no name, member or import brings it back,
+// and its photos stay.
+func TestAGoneAlbumIsKept(t *testing.T) {
+	c, _ := marking(t, 2)
+	k := Key{hashed(0), "ron"}
+	if err := c.addAlbum("Trip", k, "google/a"); err != nil {
+		t.Fatal(err)
+	}
+	trip := importedAlbumID("google/a", "Trip")
+	if got, _ := listedAlbums(t, c); got[trip] != "Trip 1 0000" {
+		t.Fatalf("imported %v", got)
+	}
+	a := albumsSay(t, c, "A", []AlbumRecord{record(1, trip, nil, true, 60000), record(2, trip, called("Back"), false, 0)}, joins(3, 1, trip, true, 0))
+	if !slices.Equal(a.GoneAlbums, []string{trip}) || len(a.Said) != 0 || len(a.BadAlbums) != 0 {
+		t.Errorf("answer %+v", a)
+	}
+	if err := c.addAlbum("Trip", k, "google/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.addAlbum("Trip", Key{hashed(1), "ron"}, "google/a"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := listedAlbums(t, c); len(got) != 0 {
+		t.Errorf("after an import again %v", got)
+	}
+	if _, here, err := c.Here(k); err != nil || !here {
+		t.Errorf("its photo: %v %v", here, err)
+	}
+	// A gone said of an album never made is kept too.
+	albumsSay(t, c, "A", []AlbumRecord{record(4, sea, nil, true, noTime)})
+	if a := albumsSay(t, c, "B", []AlbumRecord{record(1, sea, called("Sea"), false, noTime)}); !slices.Equal(a.GoneAlbums, []string{sea}) {
+		t.Errorf("never made, then gone: %+v", a)
+	}
+}
+
+// A record that is none is refused alone; a member of an album never made is
+// told so; both of this call only.
+func TestBadAndGoneAlbums(t *testing.T) {
+	c, _ := marking(t, 1)
+	long := strings.Repeat("a", 65)
+	a := albumsSay(t, c, "A", []AlbumRecord{
+		record(1, "ABC", called("Upper"), false, 0),
+		record(2, long, called("Long"), false, 0),
+		record(3, "", called("None"), false, 0),
+		record(4, "cd", called("   "), false, 0),
+		record(5, "ef", called(strings.Repeat("é", 101)), false, 0),
+		record(6, sea, called(strings.Repeat("x", 200)), false, 0),
+	}, joins(7, 0, lake, true, 0), joins(8, 0, sea, true, 0))
+	if !slices.Equal(a.BadAlbums, []string{"ABC", long, "", "cd", "ef"}) || !slices.Equal(a.GoneAlbums, []string{"cd", "ef", lake}) {
+		t.Errorf("bad %v gone %v", a.BadAlbums, a.GoneAlbums)
+	}
+	if want := []Mark{{hashed(0), "", State(memberState + sea), json.RawMessage("true")}}; !slices.EqualFunc(a.Said, want, sameMark) {
+		t.Errorf("said %+v", a.Said)
+	}
+	if a := albumsSay(t, c, "A", nil); len(a.BadAlbums) != 0 || len(a.GoneAlbums) != 0 {
+		t.Errorf("of another call: %+v", a)
+	}
+}
+
+func sameMark(a, b Mark) bool {
+	return a.Hash == b.Hash && a.Copy == b.Copy && a.State == b.State && string(a.Value) == string(b.Value)
+}
+
+// A member is timed as a heart, said back as one, and never heard: the list
+// tells of it.
+func TestAMemberIsAMark(t *testing.T) {
+	c, _ := marking(t, 2)
+	dated(t, c, 2)
+	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, noTime)}, joins(2, 0, sea, true, noTime), joins(3, 1, sea, true, noTime))
+	_, before := listedAlbums(t, c)
+	a := albumsSay(t, c, "A", nil, joins(4, 1, sea, false, 1000), joins(5, 0, sea, false, noTime), heartOf(6, 0))
+	want := []Mark{{hashed(1), "", State(memberState + sea), json.RawMessage("false")}, {hashed(0), "", State(memberState + sea), json.RawMessage("true")}, heart(0)}
+	if !slices.EqualFunc(a.Said, want, sameMark) {
+		t.Errorf("said %+v", a.Said)
+	}
+	if !slices.EqualFunc(a.Marks, []Mark{heart(0)}, sameMark) {
+		t.Errorf("heard %+v", a.Marks)
+	}
+	got, after := listedAlbums(t, c)
+	if got[sea] != "Sea 1 0000" || after == before {
+		t.Errorf("albums %v, tag moved %v", got, after != before)
+	}
+	// Emptied, it stays.
+	albumsSay(t, c, "A", nil, joins(7, 0, sea, false, 0))
+	if got, _ := listedAlbums(t, c); got[sea] != "Sea 0 -" {
+		t.Errorf("emptied %v", got)
+	}
+	_, photos, err := c.Month("ron", "2026-11")
+	if err != nil || strings.Contains(string(photos), sea) {
+		t.Errorf("month %s %v", photos, err)
+	}
+}
+
+func heartOf(n int64, i int) MarkAction {
+	a := act(n, true, 0)
+	a.Hash = hashed(i)
+	return a
+}
+
+// albums and marks together are 500 at most.
+func TestAtMost500Records(t *testing.T) {
+	c, _ := marking(t, 1)
+	s, _ := c.Shelf("ron")
+	records := make([]AlbumRecord, 300)
+	for i := range records {
+		records[i] = record(int64(i), sea, called("Sea"), false, 0)
+	}
+	marks := make([]MarkAction, 201)
+	for i := range marks {
+		marks[i] = heartOf(int64(1000+i), 0)
+	}
+	if _, err := c.Marks("ron", MarkQuestion{Shelf: s.ID, Install: "A", Albums: records, Marks: marks}, time.Now()); err != ErrNotMarks {
+		t.Errorf("501: %v", err)
+	}
+	if _, err := c.Marks("ron", MarkQuestion{Shelf: s.ID, Install: "A", Albums: records, Marks: marks[1:]}, time.Now()); err != nil {
+		t.Errorf("500: %v", err)
+	}
+}
+
+// The albums the imports made are the library's, under the ids of their
+// accounts and folders, with the photos the window shows in them; a phone
+// takes one out, and an import again leaves it out.
+func TestImportedAlbums(t *testing.T) {
+	c, _ := marking(t, 3)
+	dated(t, c, 3)
+	for _, in := range []struct {
+		folder, account string
+		photo           int
+	}{{"Trip", "google/a", 0}, {"Trip", "google/a", 1}, {"Trip", "google/b", 2}, {"Loose", "", 2}} {
+		if err := c.addAlbum(in.folder, Key{hashed(in.photo), "ron"}, in.account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window, err := c.AlbumsByOwner(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := listedAlbums(t, c)
+	if len(got) != len(window) {
+		t.Errorf("the window's %+v, the list's %v", window, got)
+	}
+	for _, w := range window {
+		if g := got[importedAlbumID(w.Account, w.Name)]; !strings.HasPrefix(g, w.Name+" "+string(rune('0'+w.Count))+" ") || !strings.HasSuffix(g, "0002") {
+			t.Errorf("%+v listed %q", w, g)
+		}
+	}
+	trip := importedAlbumID("google/a", "Trip")
+	a := albumsSay(t, c, "A", nil, joins(1, 0, trip, true, noTime), joins(2, 2, trip, false, 0))
+	if want := []Mark{{hashed(0), "", State(memberState + trip), json.RawMessage("true")}, {hashed(2), "", State(memberState + trip), json.RawMessage("false")}}; !slices.EqualFunc(a.Said, want, sameMark) {
+		t.Errorf("said %+v", a.Said)
+	}
+	if err := c.addAlbum("Trip", Key{hashed(2), "ron"}, "google/a"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := listedAlbums(t, c); got[trip] != "Trip 2 0001" {
+		t.Errorf("after the import again %v", got)
+	}
+}

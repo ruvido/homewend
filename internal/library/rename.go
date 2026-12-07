@@ -300,6 +300,10 @@ func (c *Catalog) renameProfile(root string, r Renaming) error {
 	if err != nil {
 		return err
 	}
+	named, err := hasTable(c.db, "albums")
+	if err != nil {
+		return err
+	}
 	return c.inTx(func(tx *sql.Tx) error {
 		var steps []string
 		if marked {
@@ -317,6 +321,10 @@ func (c *Catalog) renameProfile(root string, r Renaming) error {
 				continue
 			}
 			steps = append(steps, `UPDATE OR IGNORE `+table+` SET profile = ?2`+orphan, `DELETE FROM `+table+orphan)
+		}
+		if named {
+			// An album, gone or not, is of the library: it follows unless the new name has its own.
+			steps = append(steps, `UPDATE OR IGNORE albums SET profile = ?2 WHERE profile = ?1`, `DELETE FROM albums WHERE profile = ?1`)
 		}
 		steps = append(steps, `INSERT OR IGNORE INTO album_owners SELECT account, album, ?2 FROM album_owners WHERE profile = ?1`,
 			`DELETE FROM album_owners WHERE profile = ?1 AND NOT EXISTS (SELECT 1 FROM library_photos WHERE profile = ?1)`)

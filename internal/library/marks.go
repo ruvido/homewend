@@ -148,7 +148,9 @@ const (
 )
 
 // extra is whether the mark of state on copy is kept in extra_marks.
-func extra(state State, copy string) bool { return copy != "" || state == Date || state == Copy }
+func extra(state State, copy string) bool {
+	return copy != "" || state == Date || state == Copy || IsMember(state)
+}
 
 // noMark is the value of a state with no mark: a copy is there until its
 // tombstone.
@@ -415,6 +417,7 @@ type MarkQuestion struct {
 	After   int64
 	Install string
 	States  []State // it speaks of no other
+	Albums  []AlbumRecord
 	Marks   []MarkAction
 }
 
@@ -441,6 +444,10 @@ type MarkAnswer struct {
 	Unknown []string `json:"unknown"`
 	// Refused count the edits and dates said that are none.
 	Refused []int64 `json:"refused"`
+	// BadAlbums are the albums of records refused, GoneAlbums those said that
+	// are gone or were never made.
+	BadAlbums  []string `json:"badAlbums"`
+	GoneAlbums []string `json:"goneAlbums"`
 	// Dated are the photos whose date mark won: due, to be given in the
 	// library's turn (GiveDueDates).
 	Dated []Key `json:"-"`
@@ -456,13 +463,19 @@ type Mark struct {
 
 // check is whether the question is one.
 func (q MarkQuestion) check() error {
-	if q.After < 0 || len(q.Marks) > maxMarks || len(q.Install) > maxInstall || len(q.Marks) > 0 && q.Install == "" {
+	said := len(q.Marks) + len(q.Albums)
+	if q.After < 0 || said > maxMarks || len(q.Install) > maxInstall || said > 0 && q.Install == "" {
 		return ErrNotMarks
+	}
+	for _, r := range q.Albums {
+		if r.N < 0 {
+			return ErrNotMarks
+		}
 	}
 	for _, m := range q.Marks {
 		sum, err := hex.DecodeString(m.Hash)
 		if err != nil || len(sum) != sha256.Size || m.Hash != strings.ToLower(m.Hash) || m.N < 0 || m.State == "" || len(m.Copy) > maxInstall ||
-			(m.State == Favorite || m.State == Copy) && string(m.Value) != "true" && string(m.Value) != "false" {
+			(m.State == Favorite || m.State == Copy || IsMember(m.State)) && string(m.Value) != "true" && string(m.Value) != "false" {
 			return ErrNotMarks
 		}
 	}
@@ -473,7 +486,7 @@ func (q MarkQuestion) check() error {
 // computer's time then: each mark said applied by when it was made, then what
 // changed. A plain question takes no lock to write.
 func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAnswer, error) {
-	a := MarkAnswer{Said: []Mark{}, Marks: []Mark{}, Unknown: []string{}, Refused: []int64{}}
+	a := MarkAnswer{Said: []Mark{}, Marks: []Mark{}, Unknown: []string{}, Refused: []int64{}, BadAlbums: []string{}, GoneAlbums: []string{}}
 	if err := q.check(); err != nil {
 		return a, err
 	}
@@ -488,7 +501,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	}
 	var known []MarkAction
 	for _, m := range q.Marks {
-		if !asks(q.States, m.State) {
+		if !asks(q.States, m.State) && !IsMember(m.State) {
 			continue
 		}
 		switch m.State {
@@ -515,11 +528,14 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 			}
 		case Favorite:
 		default:
-			continue
+			// A copy is in no album.
+			if !IsMember(m.State) || m.Copy != "" {
+				continue
+			}
 		}
 		known = append(known, m)
 	}
-	if len(known) > 0 {
+	if len(known) > 0 || len(q.Albums) > 0 {
 		// A Live Photo's video takes its still's date: a phone knows only the still.
 		var dated []Key
 		for _, m := range known {
@@ -531,11 +547,11 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 		if err != nil {
 			return a, err
 		}
-		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, known, then, videos) }); unwritable(err) {
+		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(tx, profile, q.Install, q.Albums, known, then, videos) }); unwritable(err) {
 			return a, ErrNoMarks
 		} else if err != nil {
 			// No table for them: it could not be given one.
-			for _, table := range []string{"edits", "extra_marks"} {
+			for _, table := range []string{"edits", "extra_marks", "albums"} {
 				if kept, has := hasTable(c.db, table); has == nil && !kept {
 					err = ErrNoMarks
 				}
@@ -576,10 +592,26 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	return a, rows.Err()
 }
 
-// apply applies the marks an install says, those without a time first, and
-// says what the library then holds of each photo; a date given to a still
-// is its video's too, of videos.
-func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, marks []MarkAction, then time.Time, videos map[Key]string) error {
+// apply applies the records of albums an install says, then its marks, those
+// without a time first, and says what the library then holds of each photo;
+// a date given to a still is its video's too, of videos. A photo is put in, or
+// taken out of, only an album there is.
+func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, records []AlbumRecord, marks []MarkAction, then time.Time, videos map[Key]string) error {
+	var albums map[string]sql.NullString
+	if len(records) > 0 || slices.ContainsFunc(marks, func(m MarkAction) bool { return IsMember(m.State) }) {
+		var err error
+		if albums, err = a.applyAlbums(tx, profile, install, records, then); err != nil {
+			return err
+		}
+		marks = slices.DeleteFunc(slices.Clone(marks), func(m MarkAction) bool {
+			id, member := strings.CutPrefix(string(m.State), memberState)
+			if _, there := albums[id]; member && !there {
+				a.goneAlbum(id)
+				return true
+			}
+			return false
+		})
+	}
 	in := map[markerOf]marker{}
 	for _, m := range marks {
 		of := markerOf{m.State, extra(m.State, m.Copy)}
@@ -589,6 +621,12 @@ func (a *MarkAnswer) apply(tx *sql.Tx, profile, install string, marks []MarkActi
 		var err error
 		if in[of], err = markIn(tx, m.State, of.extra); err != nil {
 			return err
+		}
+		if IsMember(m.State) {
+			// One the imports made holds what they filed in it, until said otherwise.
+			by := in[of]
+			by.folder = albums[strings.TrimPrefix(string(m.State), memberState)]
+			in[of] = by
 		}
 	}
 	for _, timed := range []bool{false, true} {
@@ -693,6 +731,8 @@ type marker struct {
 	find, begin, set, sign *sql.Stmt
 	// An edit's: the last version, and a new one.
 	last, keep *sql.Stmt
+	// An album's: the folder an import made it of, if one did.
+	folder sql.NullString
 	markerOf
 }
 
@@ -706,6 +746,9 @@ func markIn(tx *sql.Tx, state State, extra bool) (marker, error) {
 	case extra:
 		of += ` AND m.copy = ?3 AND m.state = '` + string(state) + `'`
 		table, value = `extra_marks`, `COALESCE(m.value, '`+noMark(state)+`')`
+		if IsMember(state) {
+			value = `COALESCE(m.value, iif(EXISTS (SELECT 1 FROM album_members f WHERE f.photo = p.id AND f.album = ?4), 'true', 'false'))`
+		}
 		begin = `extra_marks (profile, hash, copy, state, at, seq) VALUES (?, ?, ?, '` + string(state) + `', 0, 0)`
 		where += ` AND copy = ? AND state = '` + string(state) + `'`
 		set = `UPDATE extra_marks SET value = ? WHERE ` + where
@@ -750,6 +793,9 @@ func (m marker) of(k Key, copy string) (mark, error) {
 	args := []any{k.Hash, k.Profile}
 	if m.extra {
 		args = append(args, copy)
+	}
+	if IsMember(m.state) {
+		args = append(args, m.folder)
 	}
 	err := m.find.QueryRow(args...).Scan(&is.id, &is.in, &is.value, &is.at, &is.install, &is.n)
 	if errors.Is(err, sql.ErrNoRows) {

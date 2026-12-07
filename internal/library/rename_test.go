@@ -67,6 +67,9 @@ func renameFixture(t *testing.T) *trashing {
 	if _, err := l.c.Mark(Favorite, []Key{a}, true); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := l.c.db.Exec(`INSERT INTO albums (id, profile, name, at, seq) VALUES ('ab', 'ron', 'Lake', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := l.c.db.Exec(`INSERT INTO edits (profile, hash, value, at, seq) VALUES ('ron', ?, '{}', 0, 0)`, a.Hash); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +135,8 @@ func (l *trashing) renamed(to string) {
 		`SELECT COUNT(*) FROM marks WHERE profile = ?1 AND value = 1 AND seq > (SELECT last FROM mark_seqs WHERE profile = 'ron')`,
 		`SELECT COUNT(*) FROM edits WHERE profile = ?1`,
 		`SELECT COUNT(*) FROM album_owners WHERE profile = ?1`,
+		`SELECT COUNT(*) FROM albums WHERE profile = ?1`,
+		`SELECT 1 + COUNT(*) FROM albums WHERE profile = 'ron'`,
 		`SELECT 1 + COUNT(*) FROM marks WHERE profile = 'ron'`,
 	} {
 		if err := l.c.db.QueryRow(q, to).Scan(&n); err != nil || n != 1 {

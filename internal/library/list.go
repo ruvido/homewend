@@ -18,7 +18,6 @@ import (
 	"maps"
 	"math/bits"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -39,12 +38,13 @@ type ListedMonth struct {
 	Tag   string `json:"tag"`
 }
 
-// ListedAlbum is an album of the library. Cover is its newest photo.
+// ListedAlbum is an album of the library. Cover is its newest photo: an
+// album emptied has none.
 type ListedAlbum struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Count int    `json:"count"`
-	Cover string `json:"cover"`
+	Cover string `json:"cover,omitempty"`
 }
 
 // listed is a photo of a month; taken is as the window shows it, with no zone.
@@ -70,7 +70,7 @@ type listed struct {
 	id, taken    int64
 	dated        bool
 	turnArchived int // turn × 2, and 1 archived
-	albums       []album
+	albums       []string
 	negative     string
 }
 
@@ -91,15 +91,24 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 		return l, nil, err
 	}
 	l.Shelf = s.ID
-	of, err := c.albumsOf(s.ID, `SELECT album, group_concat(photo) FROM album_members GROUP BY album`)
+	shelf, err := c.albumsIn(profile, "")
 	if err != nil {
-		return l, nil, err
+		return l, nil, fmt.Errorf("reading the catalog: %w", err)
 	}
-	months, albums, hashes := map[int]*monthSum{}, map[album]*albumSum{}, map[Hash]string{}
+	// An import's album is there while one photo it filed in it is listed.
+	names := maps.Clone(shelf.named)
+	months, albums, hashes := map[int]*monthSum{}, map[string]*albumSum{}, map[Hash]string{}
 	// Its month, 0 with no date, and its sum: the photo before is often of it.
 	month, sum := -1, (*monthSum)(nil)
 	err = c.eachListed(profile, "", nil, func(p listed) {
-		p.albums = of[p.id]
+		if p.Copy == "" { // as its month has it
+			p.albums = shelf.of(p)
+			for _, id := range shelf.imported[p.id] {
+				if _, said := names[id]; !said && !shelf.gone[id] {
+					names[id] = shelf.folders[id]
+				}
+			}
+		}
 		in := 0
 		if p.dated {
 			year, m, _ := p.at().Date()
@@ -143,10 +152,14 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 	if none := months[0]; none != nil {
 		l.Months = append(l.Months, none.month())
 	}
-	for its, a := range albums {
-		l.Albums = append(l.Albums, ListedAlbum{its.id, its.name, a.n, a.cover.Hash})
+	for id, name := range names {
+		its := ListedAlbum{ID: id, Name: name}
+		if a := albums[id]; a != nil {
+			its.Count, its.Cover = a.n, a.cover.Hash
+		}
+		l.Albums = append(l.Albums, its)
 	}
-	slices.SortFunc(l.Albums, func(a, b ListedAlbum) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(l.Albums, func(a, b ListedAlbum) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
 	return l, hashes, nil
 }
 
@@ -185,7 +198,7 @@ func (m *monthSum) add(p listed) {
 		b = binary.BigEndian.AppendUint64(b, uint64(n))
 	}
 	for _, its := range p.albums {
-		b = append(b, its.id...)
+		b = append(b, its...)
 	}
 	m.line = append(b, p.Name...)
 	sum := md5.Sum(m.line)
@@ -211,24 +224,17 @@ func (c *Catalog) Month(profile, month string) (tag string, photos []byte, err e
 		}
 		where, args = "taken >= ? AND taken < ?", []any{profile, from.Unix(), from.AddDate(0, 1, 0).Unix()}
 	}
-	s, err := c.Shelf(profile)
+	shelf, err := c.albumsIn(profile, where, args[1:]...)
 	if err != nil {
-		return "", nil, err
-	}
-	of, err := c.albumsOf(s.ID, `SELECT album, group_concat(photo) FROM album_members
-		WHERE photo IN (SELECT id FROM library_photos WHERE profile = ? AND `+where+`) GROUP BY album`, args...)
-	if err != nil {
-		return "", nil, err
+		return "", nil, fmt.Errorf("reading the catalog: %w", err)
 	}
 	var list []listed
 	sum := monthSum{name: month}
 	err = c.eachListed(profile, " AND "+where, args[1:], func(p listed) {
 		p.Albums = []string{}
 		if p.Copy == "" { // a copy is in no album
-			p.albums = of[p.id]
-		}
-		for _, its := range p.albums {
-			p.Albums = append(p.Albums, its.id)
+			p.albums = shelf.of(p)
+			p.Albums = append(p.Albums, p.albums...)
 		}
 		p.Turn, p.Archived = p.turnArchived/2, p.turnArchived%2 == 1
 		if p.dated {
@@ -269,36 +275,6 @@ func tagOf(answer []byte) string {
 func IsTag(tag string) bool {
 	b, err := hex.DecodeString(tag)
 	return err == nil && len(b) == 16
-}
-
-// album is an album of a shelf: its id is a phone's, of the two.
-type album struct{ id, name string }
-
-// albumsOf are the albums of each photo by its id, by name, from a query of
-// each album and its photos' ids with a comma between: a row an album, where
-// a row a photo takes as long as the photos.
-func (c *Catalog) albumsOf(shelf, query string, args ...any) (map[int64][]album, error) {
-	rows, err := c.db.Query(query+` ORDER BY album`, args...)
-	if err != nil {
-		return nil, fmt.Errorf("reading the catalog: %w", err)
-	}
-	defer rows.Close()
-	of := map[int64][]album{}
-	for rows.Next() {
-		var name, photos string
-		if err := rows.Scan(&name, &photos); err != nil {
-			return nil, err
-		}
-		its := album{tagOf([]byte(shelf + "/" + name)), name}
-		for one := range strings.SplitSeq(photos, ",") {
-			id, err := strconv.ParseInt(one, 10, 64)
-			if err != nil {
-				return nil, err
-			}
-			of[id] = append(of[id], its)
-		}
-	}
-	return of, rows.Err()
 }
 
 // eachListed reads the photos of profile's library a list has, archived ones

@@ -39,8 +39,9 @@ const (
 // "live": a Live Photo is one entry of the library (docs/library.md).
 // Copies are said beside them, as "copies": true (docs/edit.md, "Copies").
 // "permit": the library's id and the phone's permit are handed over
-// (docs/license.md).
-var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit"}
+// (docs/license.md). "albums": an album is made and changed by the marks'
+// call, and read in the list (docs/marks.md, "Albums").
+var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums"}
 
 // phoneListener is the second listener, on the local network, for the
 // phones' calls only: nothing of /api/ is reachable from it. Over TLS with
