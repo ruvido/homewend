@@ -12,6 +12,7 @@
 	import Banner from '#lib/components/Banner.svelte';
 	import UpdateBanner from '#lib/components/UpdateBanner.svelte';
 	import LibraryBanner from '#lib/components/LibraryBanner.svelte';
+	import LicenseBanner from '#lib/components/LicenseBanner.svelte';
 	import Titlebar from '#lib/components/Titlebar.svelte';
 	import Steps from '#lib/components/Steps.svelte';
 	import Toast from '#lib/components/Toast.svelte';
@@ -86,6 +87,7 @@
 {#snippet strip()}
 	<UpdateBanner />
 	<LibraryBanner {place} />
+	<LicenseBanner {place} />
 	{#if job}
 		<Banner
 			account={job.account}

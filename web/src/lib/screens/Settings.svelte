@@ -1,6 +1,7 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- C4: where the photos go, how the window looks, each account's cookies. -->
+<!-- C4: the plan (LC1, LC1d), where the photos go, how the window looks, each
+     account's cookies. -->
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
 	import type { IconName } from '#lib/icons.js';
@@ -13,6 +14,13 @@
 	import { getLibrary, getVersion, logout, putLibrary, type Theme } from '#lib/api.js';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
+	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
+	import PlanDialog from '#lib/components/PlanDialog.svelte';
+	import RestoreDialog from '#lib/components/RestoreDialog.svelte';
+	import { daysLeft } from '#lib/license.js';
+	import { plan, lookLicense } from '#lib/license.svelte.js';
+	import { day } from '#lib/format.js';
+	import { swap } from '#lib/motion.js';
 
 	const choices: { value: Theme; label: string; icon: IconName }[] = [
 		{ value: 'system', label: text.themeSystem, icon: 'display' },
@@ -25,7 +33,26 @@
 	let version = $state('');
 	const accounts = $derived(app.overview ? sidebarOf(app.overview).accounts : []);
 
+	// Buy or the kit alone (LC1b, LC2), and Restore (LC3).
+	let open = $state<'' | 'buy' | 'kit' | 'restore'>('');
+	const l = $derived(plan.license);
+	const on = (unix: number) => {
+		const d = new Date(unix * 1000);
+		return `${day(d)} ${d.getFullYear()}`;
+	};
+	const line = $derived.by(() => {
+		if (!l || l.plan === 'none') return '';
+		const phones = text.planPhones(l.phones?.length ?? 0, l.seats);
+		if (l.state === 'expired') return l.expires ? text.endedOn(on(l.expires)) : '';
+		if (l.plan === 'trial' && l.expires) return `${text.daysLeft(daysLeft(l.expires))} · ${phones}`;
+		if (l.expires) return `${text.renews(on(l.expires))} · ${phones}`;
+		return phones;
+	});
+	// Bought and running, nothing to buy here.
+	const buys = $derived(!!l && (l.plan === 'none' || l.plan === 'trial' || l.state === 'expired'));
+
 	onMount(async () => {
+		lookLicense();
 		({ dir, free } = await getLibrary());
 		version = (await getVersion()).version;
 	});
@@ -48,6 +75,38 @@
 
 <div class="page">
 	<h1>{text.settingsTitle}</h1>
+
+	<section>
+		<h2>{text.plan}</h2>
+		<div class="card">
+			<div class="item">
+				<!-- LC1d: a plan bought cross-fades over the one before. -->
+				<div class="stack">
+					{#key `${l?.plan}${l?.state}`}
+						<div class="text" in:swap out:swap={{ leaving: true }}>
+							<h3>{l ? text.planNames[l.plan] : text.plan}</h3>
+							{#if plan.unreached}<p>{text.planUnreached}</p>{:else if line}<p>{line}</p>{/if}
+						</div>
+					{/key}
+				</div>
+				{#if buys}<PrimaryButton onclick={() => (open = 'buy')}>{l?.state === 'expired' && l.plan !== 'trial' ? text.renew : text.buy}</PrimaryButton>{/if}
+			</div>
+			<div class="item">
+				<div class="text">
+					<h3>{text.recoveryKit}</h3>
+					<p>{text.recoveryKitDesc}</p>
+				</div>
+				<SecondaryButton onclick={() => (open = 'kit')}>{text.saveKit}</SecondaryButton>
+			</div>
+			<div class="item">
+				<div class="text">
+					<h3>{text.restorePlan}</h3>
+					<p>{text.restorePlanDesc}</p>
+				</div>
+				<SecondaryButton onclick={() => (open = 'restore')}>{text.restoreOpen}</SecondaryButton>
+			</div>
+		</div>
+	</section>
 
 	<section>
 		<h2>{text.library}</h2>
@@ -122,6 +181,9 @@
 	</section>
 </div>
 
+{#if open === 'buy' || open === 'kit'}<PlanDialog kit={open === 'kit'} onclose={() => ((open = ''), lookLicense())} />{/if}
+{#if open === 'restore'}<RestoreDialog onclose={() => (open = '')} />{/if}
+
 <style>
 	:global(.narrow) .page {
 		padding: 24px;
@@ -169,6 +231,13 @@
 	.item.account {
 		gap: 12px;
 		padding: 12px 24px;
+	}
+	.stack {
+		flex: 1 1 240px;
+		display: grid;
+	}
+	.stack > .text {
+		grid-area: 1 / 1;
 	}
 	.text {
 		flex: 1 1 240px;

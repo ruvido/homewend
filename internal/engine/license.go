@@ -19,6 +19,10 @@ import (
 	"github.com/ruvido/homewend/internal/license"
 )
 
+// ErrPlanHere is a Recovery Kit restored over a library whose own key has a
+// plan: that plan would be lost with its key.
+var ErrPlanHere = errors.New("this library has a plan of its own")
+
 // ErrNoSeat is every seat of the library's license taken: no phone pairs
 // until one is removed.
 var ErrNoSeat = errors.New("every seat of the license is taken: remove a phone first")
@@ -39,41 +43,57 @@ var keys struct {
 	key  *license.Key
 }
 
-// libraryKey is the chosen library's key, from the seed kept in it; with
-// none yet, made when create is set (a trial or a purchase), else nil.
-func libraryKey(create bool) (*license.Key, error) {
+// librarySeed is the chosen library's seed, kept in it, and the file it is
+// kept in; with none yet, made when create is set (a trial or a purchase),
+// else nil.
+func librarySeed(create bool) (*license.Seed, string, error) {
 	root, err := LibraryHere()
 	if err != nil {
-		return nil, err
-	}
-	keys.Lock()
-	defer keys.Unlock()
-	if keys.root == root && keys.key != nil {
-		return keys.key, nil
+		return nil, "", err
 	}
 	path := filepath.Join(root, library.WorkDir, "license.json")
-	type kept struct {
-		Seed string `json:"seed"` // hex
-	}
-	k, err := readJSON[kept](path)
+	k, err := readJSON[keptSeed](path)
 	if err != nil {
-		return nil, err
+		return nil, path, err
 	}
 	var seed license.Seed
 	switch {
 	case k.Seed != "":
 		if b, err := hex.DecodeString(k.Seed); err != nil || copy(seed[:], b) != len(seed) {
-			return nil, errors.New(path + " holds no seed")
+			return nil, path, errors.New(path + " holds no seed")
 		}
 	case !create:
-		return nil, nil
+		return nil, path, nil
 	default:
 		rand.Read(seed[:])
-		if err := writeJSONAs(path, kept{hex.EncodeToString(seed[:])}, 0o600); err != nil {
-			return nil, err
+		if err := writeJSONAs(path, keptSeed{hex.EncodeToString(seed[:])}, 0o600); err != nil {
+			return nil, path, err
 		}
 	}
-	key, err := license.NewKey(seed)
+	return &seed, path, nil
+}
+
+// keptSeed is license.json.
+type keptSeed struct {
+	Seed string `json:"seed"` // hex
+}
+
+// libraryKey is the chosen library's key, from its seed (librarySeed).
+func libraryKey(create bool) (*license.Key, error) {
+	keys.Lock()
+	defer keys.Unlock()
+	root, err := LibraryHere()
+	if err != nil {
+		return nil, err
+	}
+	if keys.root == root && keys.key != nil {
+		return keys.key, nil
+	}
+	seed, _, err := librarySeed(create)
+	if err != nil || seed == nil {
+		return nil, err
+	}
+	key, err := license.NewKey(*seed)
 	if err == nil {
 		keys.root, keys.key = root, key
 	}
@@ -326,4 +346,104 @@ func releaseSeats() {
 		p.Release = slices.DeleteFunc(p.Release, func(id string) bool { return slices.Contains(done, id) })
 		return nil
 	})
+}
+
+// License is the chosen library's license, as the server keeps it; plan
+// "none" for a library with no key yet, never asked.
+func License() (license.Status, error) {
+	s := license.Status{Plan: "none", State: "none"}
+	err := licenseCall(false, func(ctx context.Context, k *license.Key) (err error) {
+		s, err = license.License(ctx, k)
+		return err
+	})
+	return s, err
+}
+
+// Checkout is the seller's page that buys plan for the chosen library, its
+// key made if it has none yet.
+func Checkout(plan string) (string, error) {
+	var url string
+	err := licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
+		url, err = license.Checkout(ctx, k, plan)
+		return err
+	})
+	return url, err
+}
+
+// KitWords are the 12 words of the chosen library's Recovery Kit, its seed
+// made if it has none yet.
+func KitWords() ([]string, error) {
+	keys.Lock()
+	defer keys.Unlock()
+	seed, _, err := librarySeed(true)
+	if err != nil {
+		return nil, err
+	}
+	return license.SeedWords(*seed), nil
+}
+
+// CheckWords says, of words typed for a Recovery Kit, which are no word of
+// a kit at all, by index, and whether the 12 are a kit's.
+func CheckWords(words []string) (bad []int, kit bool) {
+	bad = []int{}
+	for i, w := range words {
+		if w != "" && !license.IsWord(w) {
+			bad = append(bad, i)
+		}
+	}
+	_, err := license.SeedFromWords(words)
+	return bad, err == nil
+}
+
+// Restore makes the key of a Recovery Kit's words the chosen library's, and
+// asks a seat of its license for every paired phone. Refused, the library
+// keeps its key: when the words are no kit's (license.ErrBadWords), when
+// its own key has a plan (ErrPlanHere), and when the server, which says
+// so, is not reached.
+func Restore(words []string) error {
+	seed, err := license.SeedFromWords(words)
+	if err != nil {
+		return err
+	}
+	key, err := license.NewKey(seed)
+	if err != nil {
+		return err
+	}
+	var own license.Status
+	err = licenseCall(false, func(ctx context.Context, k *license.Key) (err error) {
+		if k.ID() != key.ID() {
+			own, err = license.License(ctx, k)
+		}
+		return err
+	})
+	switch {
+	case err != nil:
+		return err
+	case own.Paid():
+		return ErrPlanHere
+	}
+	keys.Lock()
+	root, err := LibraryHere()
+	if err == nil {
+		err = writeJSONAs(filepath.Join(root, library.WorkDir, "license.json"), keptSeed{hex.EncodeToString(seed[:])}, 0o600)
+	}
+	if err == nil {
+		keys.root, keys.key = root, key
+	}
+	keys.Unlock()
+	if err != nil {
+		return err
+	}
+	// The permits the phones hold are the old key's library's: each asks
+	// its seat of this one, now and until the server answers.
+	if _, err := UpdatePhones(func(p *Phones) error {
+		for i := range p.Phones {
+			p.Phones[i].Seat, p.Phones[i].Install = true, ""
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	go keepPermits()
+	return nil
 }

@@ -269,6 +269,25 @@ export const getPhones = () => call<{ phones: Phone[]; unpaired: Unpaired[]; pai
 export const startPairing = (profile: string) => call<{ qr: string }>('POST', '/api/phones/pair', { profile });
 export const stopPairing = () => call<null>('DELETE', '/api/phones/pair');
 export const unpair = (id: string) => call<null>('DELETE', `/api/phones/${encodeURIComponent(id)}`);
+/** A plan sold, as docs/license.md names them. */
+export type Plan = 'monthly' | 'yearly' | 'lifetime' | 'family';
+/** The library's license, as the license server keeps it (docs/license.md). */
+export type License = {
+	plan: Plan | 'none' | 'trial';
+	state: 'none' | 'active' | 'grace' | 'expired';
+	/** Unix seconds; none for a plan paid once. */
+	expires: number | null;
+	seats: number;
+	phones: { phone: string; expires: number }[] | null;
+};
+/** 503: the license server did not answer. */
+export const getLicense = () => call<License>('GET', '/api/license');
+export const checkout = (plan: Plan) => call<{ url: string }>('POST', '/api/license/checkout', { plan });
+export const getKit = () => call<{ words: string[] }>('GET', '/api/license/kit');
+/** Of the words typed, those of no Recovery Kit by index, and whether the 12 are a kit's. */
+export const checkWords = (words: string[]) => call<{ bad: number[]; kit: boolean }>('POST', '/api/license/words', { words });
+/** 400: not a kit's words; 409: the library has a plan of its own; 503: the server did not answer. */
+export const restoreKit = (words: string[]) => call<null>('POST', '/api/license/restore', { words });
 export const getLibrary = () => call<{ dir: string; free: number }>('GET', '/api/library');
 /** Takes out of its library the photo whose file is gone, or with none every one; keepOut keeps them out of the imports. */
 export const takeOutMissing = (photo: PhotoKey | undefined, keepOut: boolean) =>

@@ -77,6 +77,12 @@ func SeedWords(seed Seed) []string {
 	return out
 }
 
+// IsWord says whether w is a word of a Recovery Kit, as typed: any case.
+func IsWord(w string) bool {
+	_, ok := slices.BinarySearch(words, strings.ToLower(w))
+	return ok
+}
+
 // SeedFromWords is the seed the 12 words of SeedWords write.
 func SeedFromWords(said []string) (Seed, error) {
 	var seed Seed

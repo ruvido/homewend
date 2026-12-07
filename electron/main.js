@@ -263,6 +263,17 @@ async function open() {
 		});
 		return r.canceled ? [] : r.filePaths;
 	});
+	// The Recovery Kit: the page as its print style draws it, written where
+	// the person chooses.
+	ipcMain.handle('save-pdf', async (_event, name) => {
+		const r = await dialog.showSaveDialog(win, {
+			defaultPath: path.join(app.getPath('documents'), path.basename(String(name))),
+			filters: [{ name: 'PDF', extensions: ['pdf'] }]
+		});
+		if (r.canceled || !r.filePath) return false;
+		await fs.promises.writeFile(r.filePath, await win.webContents.printToPDF({}));
+		return true;
+	});
 	nativeTheme.on('updated', () => {
 		win.setBackgroundColor(theme('bg'));
 		if (process.platform !== 'darwin' && windowButtons) win.setTitleBarOverlay(overlay());

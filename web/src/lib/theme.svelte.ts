@@ -12,6 +12,8 @@ declare global {
 			setTheme(theme: Theme): void;
 			chooseFolder(start?: string): Promise<string>;
 			chooseZips(): Promise<string[]>;
+			/** The page as print draws it, saved where the person chooses; false when not saved. */
+			savePdf(name: string): Promise<boolean>;
 			showInFolder(path: string): void;
 			dragFile(path: string): void;
 			openFolder(path: string): void;

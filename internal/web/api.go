@@ -19,6 +19,7 @@ import (
 	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/library"
+	"github.com/ruvido/homewend/internal/license"
 	"github.com/ruvido/homewend/internal/session"
 	"github.com/ruvido/homewend/internal/takeout"
 	"github.com/ruvido/homewend/internal/thumb"
@@ -283,6 +284,43 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 	})
 	mux.HandleFunc("DELETE /api/phones/{id}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, engine.Unpair(r.PathValue("id"), "computer"))
+	})
+	// The library's plan, as the license server keeps it (docs/license.md).
+	mux.HandleFunc("GET /api/license", func(w http.ResponseWriter, r *http.Request) {
+		s, err := engine.License()
+		reply(w, s, err)
+	})
+	// Buy: the seller's page for the plan chosen, opened in the browser.
+	mux.HandleFunc("POST /api/license/checkout", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Plan string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		url, err := engine.Checkout(body.Plan)
+		reply(w, map[string]string{"url": url}, err)
+	})
+	mux.HandleFunc("GET /api/license/kit", func(w http.ResponseWriter, r *http.Request) {
+		words, err := engine.KitWords()
+		reply(w, map[string][]string{"words": words}, err)
+	})
+	// The words typed so far, checked as Restore is being filled in.
+	mux.HandleFunc("POST /api/license/words", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Words []string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		bad, kit := engine.CheckWords(body.Words)
+		reply(w, map[string]any{"bad": bad, "kit": kit}, nil)
+	})
+	mux.HandleFunc("POST /api/license/restore", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Words []string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		reply(w, nil, engine.Restore(body.Words))
 	})
 	mux.HandleFunc("POST /api/turn/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		turned, err := engine.Turn(photoOf(r), r.URL.Query().Get("copy"), r.URL.Query().Has("right"))
@@ -602,7 +640,7 @@ func askOf(w http.ResponseWriter, r *http.Request) (engine.ImportAsk, bool) {
 // caller's, anything else is ours.
 func reply(w http.ResponseWriter, v any, err error) {
 	switch {
-	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile):
+	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile), errors.Is(err, license.ErrBadWords):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, engine.ErrProfileCase):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
@@ -617,8 +655,11 @@ func reply(w http.ResponseWriter, v any, err error) {
 	// to try again until it is back.
 	case errors.As(err, new(engine.LibraryGoneError)):
 		http.Error(w, err.Error(), http.StatusGone)
-	case errors.Is(err, engine.ErrJobRunning), errors.Is(err, engine.ErrImportRunning), errors.Is(err, engine.ErrNothingToRunAgain), errors.Is(err, engine.ErrNoUserYet), errors.Is(err, engine.ErrLibraryBusy), errors.Is(err, engine.ErrNoSeat):
+	case errors.Is(err, engine.ErrJobRunning), errors.Is(err, engine.ErrImportRunning), errors.Is(err, engine.ErrNothingToRunAgain), errors.Is(err, engine.ErrNoUserYet), errors.Is(err, engine.ErrLibraryBusy), errors.Is(err, engine.ErrNoSeat), errors.Is(err, engine.ErrPlanHere):
 		http.Error(w, err.Error(), http.StatusConflict)
+	// The license server away: what it keeps cannot be known now.
+	case errors.Is(err, license.ErrNoAnswer):
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	case errors.Is(err, takeout.ErrSignedOut):
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 	// Nothing the request or we did wrong: the machine lacks what signing

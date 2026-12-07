@@ -36,6 +36,7 @@ type Server struct {
 	Trials map[string]int64            // the trial's end, by library id
 	Phones map[string]string           // the phone each library's trial is for
 	Used   map[string]bool             // install ids that had a trial
+	Ends   map[string]int64            // a paid period's end, by library id; none: a year on
 	Calls  map[string]int              // by path
 	Bodies map[string][]map[string]any // what each call sent, by path
 	// Seating, when set, runs as a seat is given, before its answer.
@@ -45,17 +46,24 @@ type Server struct {
 
 // New starts a fake server and points the license client at it until t ends.
 func New(t testing.TB) *Server {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{Key: key, Plans: map[string]string{}, Seated: map[string][]string{}, Trials: map[string]int64{},
-		Phones: map[string]string{}, Used: map[string]bool{}, Calls: map[string]int{}, Bodies: map[string][]map[string]any{},
-		nonces: map[string]time.Time{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s := Start()
 	was := license.BaseURL
 	license.BaseURL = s.URL
 	t.Cleanup(func() { s.Close(); license.BaseURL = was })
+	return s
+}
+
+// Start starts a fake server, to be closed by the caller: the window tried
+// against it by hand.
+func Start() *Server {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	s := &Server{Key: key, Plans: map[string]string{}, Seated: map[string][]string{}, Trials: map[string]int64{},
+		Phones: map[string]string{}, Used: map[string]bool{}, Ends: map[string]int64{}, Calls: map[string]int{},
+		Bodies: map[string][]map[string]any{}, nonces: map[string]time.Time{}}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
 
@@ -112,7 +120,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		answer(w, 200, map[string]string{"permit": s.permit(lib, "trial", phone, s.Trials[lib])})
 	case "POST /v1/seat":
 		switch {
-		case plan == "none" || plan == "trial":
+		case plan == "none" || plan == "trial" || s.paidEnd(lib) < time.Now().Unix():
 			answer(w, 402, map[string]string{"error": "no_license"})
 		case !slices.Contains(s.Seated[lib], phone) && len(s.Seated[lib]) >= seats(plan):
 			answer(w, 409, map[string]string{"error": "no_seat"})
@@ -123,7 +131,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			if s.Seating != nil {
 				s.Seating()
 			}
-			answer(w, 200, map[string]string{"permit": s.permit(lib, plan, phone, s.paidEnd())})
+			answer(w, 200, map[string]string{"permit": s.permit(lib, plan, phone, s.paidEnd(lib))})
 		}
 	case "POST /v1/refresh":
 		permits := map[string]string{}
@@ -131,8 +139,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		for _, p := range phones {
 			p, _ := p.(string)
 			switch {
-			case slices.Contains(s.Seated[lib], p):
-				permits[p] = s.permit(lib, plan, p, s.paidEnd())
+			case slices.Contains(s.Seated[lib], p) && s.paidEnd(lib) > time.Now().Unix():
+				permits[p] = s.permit(lib, plan, p, s.paidEnd(lib))
 			case s.Phones[lib] == p && s.Trials[lib] > time.Now().Unix():
 				permits[p] = s.permit(lib, "trial", p, s.Trials[lib])
 			}
@@ -145,13 +153,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(w, 404, map[string]string{"error": "unknown_phone"})
-	case "POST /v1/apple":
-		if in["jws"] != "valid" {
-			answer(w, 400, map[string]string{"error": "apple_invalid"})
-			return
-		}
-		s.Plans[lib] = "yearly"
-		answer(w, 200, s.status(lib, "yearly"))
 	default:
 		http.NotFound(w, r)
 	}
@@ -180,19 +181,39 @@ func (s *Server) signer(r *http.Request, body []byte) (string, string) {
 	return base64.RawURLEncoding.EncodeToString(id[:]), ""
 }
 
+// status is lib's license: a subscription or a trial ends, one paid once
+// does not; the trial's phone is among its phones.
 func (s *Server) status(lib, plan string) map[string]any {
-	state := "active"
-	if plan == "none" {
-		state = "none"
-	}
 	phones := []map[string]any{}
 	for _, p := range s.Seated[lib] {
-		phones = append(phones, map[string]any{"phone": p, "expires": s.paidEnd()})
+		phones = append(phones, map[string]any{"phone": p, "expires": s.paidEnd(lib)})
 	}
-	return map[string]any{"plan": plan, "state": state, "expires": nil, "seats": seats(plan), "phones": phones}
+	var ends any
+	switch plan {
+	case "none":
+		return map[string]any{"plan": plan, "state": "none", "expires": nil, "seats": 0, "phones": phones}
+	case "trial":
+		ends = s.Trials[lib]
+		if s.Phones[lib] != "" {
+			phones = append(phones, map[string]any{"phone": s.Phones[lib], "expires": ends})
+		}
+	case "monthly", "yearly":
+		ends = s.paidEnd(lib)
+	}
+	state := "active"
+	if end, ok := ends.(int64); ok && end < time.Now().Unix() {
+		state = "expired"
+	}
+	return map[string]any{"plan": plan, "state": state, "expires": ends, "seats": seats(plan), "phones": phones}
 }
 
-func (s *Server) paidEnd() int64 { return time.Now().AddDate(1, 0, 0).Unix() }
+// paidEnd is the end of lib's paid period.
+func (s *Server) paidEnd(lib string) int64 {
+	if end := s.Ends[lib]; end != 0 {
+		return end
+	}
+	return time.Now().AddDate(1, 0, 0).Unix()
+}
 
 // permit is signed by the server's key, as the server makes them.
 func (s *Server) permit(lib, plan, phone string, exp int64) string {

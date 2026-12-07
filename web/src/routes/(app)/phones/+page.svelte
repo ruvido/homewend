@@ -1,6 +1,7 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- P1–P3, P5: the phones paired with this computer, and those no longer; Add a phone shows the code. -->
+<!-- P1–P3, P5: the phones paired with this computer, and those no longer; Add a phone shows the code.
+     LC5b, LC6: a phone unpaired to make room on the plan, or from its row's menu. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
@@ -11,8 +12,12 @@
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import Whose from '#lib/components/Whose.svelte';
 	import AskWhose from '#lib/components/AskWhose.svelte';
+	import Dialog from '#lib/components/Dialog.svelte';
+	import Choices from '#lib/components/Choices.svelte';
+	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
+	import { plan, lookLicense } from '#lib/license.svelte.js';
 	import { ApiError, getPhones, startPairing, stopPairing, unpair, type Phone, type Unpaired } from '#lib/api.js';
-	import { ago, span } from '#lib/format.js';
+	import { ago, kept, span } from '#lib/format.js';
 	import { text } from '#lib/strings.js';
 	import { app } from '#lib/app.svelte.js';
 
@@ -41,6 +46,11 @@
 		adding = true;
 	}
 	let menu = $state<{ items: MenuItem[]; anchor: HTMLElement } | null>(null);
+	// LC6: the phone asked about before it is unpaired. LC5b: every seat
+	// taken, the phone picked to make room.
+	let unpairing = $state<Phone | null>(null);
+	let full = $state(false);
+	let picked = $state<Phone | null>(null);
 
 	async function look() {
 		try {
@@ -63,6 +73,7 @@
 	const now = Date.now();
 	onMount(() => {
 		look();
+		lookLicense();
 		// Faster while a phone is awaited, so its row comes as it pairs.
 		let t: ReturnType<typeof setTimeout>;
 		let gone = false;
@@ -82,7 +93,12 @@
 		if (!adding || !p || naming) return;
 		startPairing(p).then(
 			(r) => adding && profile === p && (code = r.qr),
-			(e) => (failed = e instanceof ApiError && e.status === 422 ? text.profileCase : String(e))
+			(e) => {
+				// 409 is the one refusal of a code: every seat of the plan taken.
+				if (e instanceof ApiError && e.status === 409) {
+					((full = true), (picked = null), lookLicense());
+				} else failed = e instanceof ApiError && e.status === 422 ? text.profileCase : String(e);
+			}
 		);
 	});
 	function cancel() {
@@ -91,8 +107,10 @@
 	}
 
 	const minute = 60_000;
-	type State = 'up' | 'going' | 'paused' | 'stopped' | 'away' | 'paired';
+	type State = 'up' | 'going' | 'paused' | 'stopped' | 'away' | 'paired' | 'held';
 	const states: Record<State, { tone: string; status: (p: Phone) => string }> = {
+		// LC7: the plan ended, every phone waits for it.
+		held: { tone: 'faint', status: () => text.phonePaused(0) },
 		away: { tone: 'warn', status: () => text.phoneNotSeen },
 		going: { tone: 'accent', status: () => text.phoneBackingUp },
 		// Its last backup ended before every photo came: not backed up.
@@ -110,6 +128,7 @@
 		return b ? b.of - b.done : (p.left ?? 0);
 	};
 	function stateOf(p: Phone): State {
+		if (plan.license?.state === 'expired') return 'held';
 		if (p.seen && now - Date.parse(p.seen) > 7 * 24 * 60 * minute) return 'away';
 		const b = backingOf(p);
 		if (b) return b.state ?? 'going';
@@ -118,16 +137,29 @@
 		return p.photos > 0 ? 'up' : 'paired';
 	}
 	const counts = $derived.by(() => {
-		const n = { up: 0, going: 0, paused: 0, stopped: 0, away: 0, paired: 0 };
+		const n = { up: 0, going: 0, paused: 0, stopped: 0, away: 0, paired: 0, held: 0 };
 		for (const p of phones ?? []) n[stateOf(p)]++;
-		return n;
+		return { ...n, paused: n.paused + n.held };
 	});
 
 	function more(e: MouseEvent, p: Phone) {
 		menu = {
 			anchor: e.currentTarget as HTMLElement,
-			items: [{ icon: 'plug', label: text.unpair, run: async () => (await unpair(p.id), look()) }]
+			items: [{ icon: 'plug', label: text.unpair, danger: true, run: () => void (unpairing = p) }]
 		};
+	}
+	async function unpairNow(p: Phone) {
+		unpairing = null;
+		await unpair(p.id);
+		await look();
+	}
+	// "Today, 09:14" inside a sentence.
+	const lowerFirst = (s: string) => s[0].toLowerCase() + s.slice(1);
+	// The room made, the code the person was waiting for comes.
+	async function makeRoom(p: Phone) {
+		full = false;
+		await unpairNow(p);
+		renew++;
 	}
 </script>
 
@@ -218,6 +250,31 @@
 	{/if}
 </div>
 
+{#if unpairing}
+	{@const p = unpairing}
+	<Dialog title={text.unpairAsk(p.name)} oncancel={() => (unpairing = null)}>
+		<p class="lead">{text.unpairLead}</p>
+		{#snippet actions()}
+			<SecondaryButton onclick={() => (unpairing = null)}>{text.cancel}</SecondaryButton>
+			<PrimaryButton danger onclick={() => unpairNow(p)}>{text.unpair}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{/if}
+{#if full}
+	<Dialog title={text.noRoom} oncancel={cancel}>
+		<p class="lead">{text.noRoomLead(phones?.length ?? 0, plan.license?.seats ?? phones?.length ?? 0)}</p>
+		<Choices
+			label={text.noRoom}
+			items={(phones ?? []).map((p) => ({ key: p.id, label: p.name, detail: p.backup && text.lastBackup(lowerFirst(kept(new Date(p.backup)))), icon: 'phone' as const }))}
+			chosen={picked?.id ?? ''}
+			onpick={(id) => (picked = phones?.find((p) => p.id === id) ?? null)}
+		/>
+		{#snippet actions()}
+			<SecondaryButton onclick={cancel}>{text.cancel}</SecondaryButton>
+			<PrimaryButton danger disabled={!picked} onclick={() => picked && makeRoom(picked)}>{picked ? text.unpairPhone(picked.name) : text.unpair}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{/if}
 {#if menu}<Menu items={menu.items} anchor={menu.anchor} onclose={() => (menu = null)} />{/if}
 
 <style>
@@ -258,6 +315,9 @@
 	}
 	.err {
 		color: var(--err);
+	}
+	.lead {
+		color: var(--muted);
 	}
 	/* Leaving, a row is taken out of the table to fade where it was (svelte's
 	   flip): it keeps its columns as a table of its own. */

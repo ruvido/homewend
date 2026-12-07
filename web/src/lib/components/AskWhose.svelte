@@ -46,7 +46,6 @@
 
 <style>
 	.muted {
-		margin: 0;
 		color: var(--muted);
 	}
 	.who {

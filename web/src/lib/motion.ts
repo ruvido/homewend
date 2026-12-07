@@ -68,7 +68,7 @@ export const swap = (node: Element, { leaving = false } = {}) => fade(node, timi
 
 /** A dialog's panel: fades and grows to its size from a little smaller. */
 export const pop = (node: Element, { leaving = false } = {}) =>
-	scale(node, { start: 0.98, ...timing(leaving) });
+	scale(node, { start: 0.96, ...timing(leaving) });
 
 /** A list's rows moving to their new places (animate:flip). */
 export const moving = () => timing(false);

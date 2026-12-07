@@ -1,0 +1,41 @@
+<!-- homewend — Copyright (C) 2026 ruvido -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- LC4, LC4b, LC7: over Phones, in the strip under the titlebar, a trial's
+     days left, or a plan or trial ended, with the way to buy. -->
+<script lang="ts">
+	import Icon from './Icon.svelte';
+	import Strip from './Strip.svelte';
+	import PlanDialog from './PlanDialog.svelte';
+	import type { Place } from '#lib/library.js';
+	import { daysLeft } from '#lib/license.js';
+	import { plan, lookLicense } from '#lib/license.svelte.js';
+	import { text } from '#lib/strings.js';
+
+	let { place }: { place: Place } = $props();
+	let buying = $state(false);
+
+	const l = $derived(place.kind === 'phones' ? plan.license : null);
+	const on = (unix: number) => {
+		const d = new Date(unix * 1000);
+		return `${d.getDate()} ${text.monthNames[d.getMonth()]}`;
+	};
+	const days = $derived(l?.plan === 'trial' && l.state !== 'expired' && l.expires ? daysLeft(l.expires) : 0);
+	const ended = $derived(l?.state === 'expired' && l.plan !== 'none' ? (l.expires ?? 0) : 0);
+</script>
+
+{#if days}
+	<Strip tone={days <= 2 ? 'warn' : 'neutral'} title={text.trialStrip(days)} detail={text.trialStripDesc} action={text.buy} onaction={() => (buying = true)}>
+		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
+	</Strip>
+{:else if ended && l}
+	<Strip
+		tone="err"
+		title={l.plan === 'trial' ? text.trialEnded(on(ended)) : text.planEnded(text.planNames[l.plan], on(ended))}
+		detail={l.plan === 'trial' ? text.trialEndedDesc : text.planEndedDesc}
+		action={l.plan === 'trial' ? text.buy : text.renew}
+		onaction={() => (buying = true)}
+	>
+		{#snippet icon()}<Icon name="calendar-x" size={18} />{/snippet}
+	</Strip>
+{/if}
+{#if buying}<PlanDialog onclose={() => ((buying = false), lookLicense())} />{/if}

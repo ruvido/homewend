@@ -396,3 +396,96 @@ func TestAQRSeatGoesBackAfterAQuit(t *testing.T) {
 		t.Errorf("minted %v, to release %v, seats %v; want only %s", p.Minted, p.Release, s.Seated, kept.ID)
 	}
 }
+
+// The Recovery Kit's words make its key the library's anywhere: the phones
+// paired here get their seats of its plan. A library whose own key has a
+// plan keeps it, and words that are no kit change nothing.
+func TestARecoveryKitRestoresThePlan(t *testing.T) {
+	s := licensed(t)
+	words, err := KitWords()
+	if err != nil || len(words) != 12 {
+		t.Fatalf("kit %v %v", words, err)
+	}
+	if again, _ := KitWords(); !slices.Equal(again, words) {
+		t.Fatalf("the kit asked again: %v, was %v", again, words)
+	}
+	bought, _ := libraryKey(false)
+	s.Plans[bought.ID()] = "lifetime"
+
+	// Another computer: a library of its own, its phone on a trial.
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	phone := pairPhone(t, "install-1")
+	if trial, _ := libraryKey(false); trial == nil || trial.ID() == bought.ID() {
+		t.Fatal("the trial's library has the bought key")
+	}
+	wrong := slices.Clone(words)
+	wrong[0], wrong[1] = wrong[1], wrong[0]
+	if err := Restore(wrong); !errors.Is(err, license.ErrBadWords) {
+		t.Errorf("two words swapped: %v", err)
+	}
+	if err := Restore(words); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := libraryKey(false); k.ID() != bought.ID() {
+		t.Fatalf("library %s after the kit, want %s", k.ID(), bought.ID())
+	}
+	// Until the round Restore started is over, renewals and all.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		p, _ := LoadPhones()
+		if got, _ := license.ReadPermit(p.Phones[0].Permit); got.Library == bought.ID() && !p.Phones[0].waiting() && !p.Refreshed.IsZero() {
+			permitOf(t, p.Phones[0].Permit, phone)
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("phone %+v has no seat of the kit's plan", p.Phones[0])
+		}
+	}
+
+	// A third library, bought on its own key: the kit is refused.
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := libraryKey(true)
+	s.Lock()
+	s.Plans[own.ID()] = "yearly"
+	s.Unlock()
+	if err := Restore(words); !errors.Is(err, ErrPlanHere) {
+		t.Errorf("a kit over a plan: %v", err)
+	}
+	if k, _ := libraryKey(false); k.ID() != own.ID() {
+		t.Error("the library's own key replaced")
+	}
+}
+
+// Words typed are told apart: those of no kit by place, and the 12 of one.
+func TestCheckWords(t *testing.T) {
+	var seed license.Seed
+	words := license.SeedWords(seed)
+	if bad, kit := CheckWords(words); len(bad) != 0 || !kit {
+		t.Errorf("a kit's words: bad %v, kit %v", bad, kit)
+	}
+	typed := slices.Clone(words)
+	typed[6], typed[8] = "silant", ""
+	if bad, kit := CheckWords(typed); !slices.Equal(bad, []int{6}) || kit {
+		t.Errorf("a word misspelt, one not typed: bad %v, kit %v", bad, kit)
+	}
+}
+
+// A phone unpaired to make room leaves its seat to the next at once.
+func TestUnpairMakesRoomAtOnce(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Plans[key.ID()] = "lifetime"
+	phone := pairPhone(t, "")
+	if _, err := StartPairing("ron"); !errors.Is(err, ErrNoSeat) {
+		t.Fatalf("a second phone on one seat: %v", err)
+	}
+	if err := Unpair(phone.ID, "computer"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartPairing("ron"); err != nil {
+		t.Errorf("a phone after one unpaired: %v", err)
+	}
+}

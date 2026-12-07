@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the page asks of the window: the theme to draw its own buttons in, the
-// system's folder picker, the file manager, and the app's updates.
+// system's folder picker, the file manager, a page saved as a PDF, and the
+// app's updates.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('shell', {
 	setTheme: (theme) => ipcRenderer.send('theme', theme),
 	chooseFolder: (start) => ipcRenderer.invoke('choose-folder', start),
 	chooseZips: () => ipcRenderer.invoke('choose-zips'),
+	savePdf: (name) => ipcRenderer.invoke('save-pdf', name),
 	showInFolder: (path) => ipcRenderer.send('show-in-folder', path),
 	dragFile: (path) => ipcRenderer.send('drag-file', path),
 	openFolder: (path) => ipcRenderer.send('open-folder', path),

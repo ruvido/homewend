@@ -10,8 +10,17 @@
 		title,
 		children,
 		actions,
-		oncancel
-	}: { title: string; children: Snippet; actions?: Snippet; /** Esc: nothing chosen, before the page under it hears the key. */ oncancel?: () => void } = $props();
+		oncancel,
+		wide = false
+	}: {
+		title: string;
+		children: Snippet;
+		actions?: Snippet;
+		/** Esc: nothing chosen, before the page under it hears the key. */
+		oncancel?: () => void;
+		/** Content side by side: the Recovery Kit's words beside their QR. */
+		wide?: boolean;
+	} = $props();
 	let dialog: HTMLElement;
 	// A field, where there is one, takes the keyboard; else the first button,
 	// Cancel where there is one to choose: a key pressed by habit does nothing.
@@ -31,7 +40,7 @@
 />
 
 <div class="scrim" in:swap out:swap={{ leaving: true }}>
-	<div class="dialog" bind:this={dialog} in:pop out:pop={{ leaving: true }} role="dialog" aria-modal="true" aria-labelledby={id}>
+	<div class="dialog" class:wide bind:this={dialog} in:pop out:pop={{ leaving: true }} role="dialog" aria-modal="true" aria-labelledby={id}>
 		<h2 {id}>{title}</h2>
 		{@render children()}
 		{#if actions}<div class="actions" in:reveal out:reveal={{ leaving: true }}>{@render actions()}</div>{/if}
@@ -48,17 +57,25 @@
 		background: var(--scrim);
 	}
 	.dialog {
-		width: 440px;
+		width: var(--size-dialog);
 		max-width: calc(100vw - 2 * var(--space-16));
-		padding: var(--space-24);
+		padding: var(--space-32);
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-16);
+		gap: var(--space-24);
+		transition: width var(--motion-base) var(--ease-out);
 		/* Above the window, lighter than it, its edge drawn: it stands out in the dark too. */
 		background: var(--raised);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-16);
 		box-shadow: var(--shadow-dialog);
+	}
+	.wide {
+		width: var(--size-dialog-wide);
+	}
+	/* The title and its lead line are one group: 8 apart, not the dialog's 24. */
+	h2 + :global(p) {
+		margin-top: calc(var(--space-8) - var(--space-24));
 	}
 	h2 {
 		font-size: var(--text-title-2);

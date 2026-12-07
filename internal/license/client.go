@@ -95,12 +95,6 @@ func Release(ctx context.Context, k *Key, phone string) error {
 	return call(ctx, k, http.MethodPost, "/v1/release", map[string]string{"phone": phone}, nil)
 }
 
-// Apple hands the server a StoreKit 2 transaction from an iPhone.
-func Apple(ctx context.Context, k *Key, jws string) (Status, error) {
-	var s Status
-	return s, call(ctx, k, http.MethodPost, "/v1/apple", map[string]string{"jws": jws}, &s)
-}
-
 // call is one signed call, with a nonce asked for it.
 func call(ctx context.Context, k *Key, method, path string, in, out any) error {
 	var nonce struct{ Nonce string }

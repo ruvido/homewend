@@ -103,8 +103,11 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	if url, err := license.Checkout(ctx, key, "family"); err != nil || !strings.Contains(url, key.ID()) {
 		t.Errorf("checkout: %q %v", url, err)
 	}
-	if st, err := license.Apple(ctx, key, "valid"); err != nil || !st.Paid() {
-		t.Errorf("apple: %+v %v", st, err)
+	s.Lock()
+	s.Plans[key.ID()] = "yearly"
+	s.Unlock()
+	if st, err := license.License(ctx, key); err != nil || !st.Paid() || st.Expires == nil {
+		t.Errorf("bought: %+v %v", st, err)
 	}
 	if _, err := license.Seat(ctx, key, "p2"); err != nil {
 		t.Errorf("a seat: %v", err)
@@ -122,7 +125,7 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 		t.Errorf("release again: %v", err)
 	}
 	if got := s.Count("/v1/challenge"); got != s.Count("/v1/license")+s.Count("/v1/seat")+s.Count("/v1/trial")+
-		s.Count("/v1/checkout")+s.Count("/v1/apple")+s.Count("/v1/refresh")+s.Count("/v1/release") {
+		s.Count("/v1/checkout")+s.Count("/v1/refresh")+s.Count("/v1/release") {
 		t.Errorf("%d nonces asked, not one a call", got)
 	}
 

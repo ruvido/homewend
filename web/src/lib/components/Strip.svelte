@@ -14,7 +14,7 @@
 		action,
 		onaction
 	}: {
-		tone?: 'accent' | 'ok' | 'warn' | 'err';
+		tone?: 'accent' | 'neutral' | 'ok' | 'warn' | 'err';
 		icon: Snippet;
 		title: string;
 		detail: string;
@@ -31,6 +31,7 @@
 
 <style>
 	.banner {
+		transition: background-color var(--motion-base) var(--ease-out);
 		display: flex;
 		align-items: center;
 		gap: 12px;
@@ -38,6 +39,10 @@
 		border-bottom: 1px solid var(--line);
 		background: var(--accent-soft);
 		font-size: var(--text-body);
+	}
+	/* A state, nothing wrong: a trial's days. */
+	.neutral {
+		background: var(--soft);
 	}
 	.err {
 		background: var(--err-soft);
@@ -51,6 +56,10 @@
 	.icon {
 		display: grid;
 		color: var(--accent);
+		transition: color var(--motion-base) var(--ease-out);
+	}
+	.neutral .icon {
+		color: var(--muted);
 	}
 	.err .icon {
 		color: var(--err);
@@ -76,14 +85,15 @@
 		font-size: var(--text-callout);
 		color: var(--muted);
 	}
+	/* The design system's primary button, at the control's size. */
 	.act {
-		height: 32px;
-		padding: 0 12px;
-		border-radius: 8px;
-		background: var(--accent);
-		color: var(--on-accent);
-		font-size: var(--text-callout);
-		font-weight: 600;
+		height: var(--size-control);
+		padding: 0 var(--control-pad-x);
+		border-radius: var(--radius-control);
+		background: var(--action);
+		color: var(--on-action);
+		font-size: var(--text-control);
+		font-weight: var(--weight-medium);
 		white-space: nowrap;
 	}
 </style>

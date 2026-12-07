@@ -64,5 +64,13 @@ ${dark.map((l) => '\t' + l).join('\n')}
 \tcolor-scheme: dark;
 ${viewer.join('\n')}
 }
+/* Paper is white: a page printed, or saved as a PDF, in the light theme. */
+@media print {
+\t:root:root,
+\t[data-theme] {
+\t\tcolor-scheme: light;
+${light.slice(0, tokens.color.tokens.length).map((l) => '\t' + l).join('\n')}
+\t}
+}
 `;
 writeFileSync(new URL('../src/lib/tokens.css', import.meta.url), css);

@@ -203,6 +203,9 @@ func StartPairing(profile string) (string, error) {
 	phone := cmp.Or(pairing.phone, rand.Text()[:8])
 	pairing.phone = phone
 	pairing.Unlock()
+	// The seats of phones removed go back first: the one asked for may be
+	// theirs (LC5b, a phone unpaired to make room).
+	releaseSeats()
 	permit, trial, err := seatFor(phone)
 	if err != nil {
 		return "", err

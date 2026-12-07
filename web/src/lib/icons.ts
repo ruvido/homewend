@@ -42,6 +42,7 @@ import eject from 'bootstrap-icons/icons/eject.svg?raw';
 import exclamationCircle from 'bootstrap-icons/icons/exclamation-circle.svg?raw';
 import exclamationTriangle from 'bootstrap-icons/icons/exclamation-triangle.svg?raw';
 import fileEarmarkX from 'bootstrap-icons/icons/file-earmark-x.svg?raw';
+import fileEarmarkPdf from 'bootstrap-icons/icons/file-earmark-pdf.svg?raw';
 import film from 'bootstrap-icons/icons/film.svg?raw';
 import folder from 'bootstrap-icons/icons/folder.svg?raw';
 import folderFill from 'bootstrap-icons/icons/folder-fill.svg?raw';
@@ -121,6 +122,7 @@ const raw = {
 	'eject': eject,
 	'exclamation-circle': exclamationCircle,
 	'exclamation-triangle': exclamationTriangle,
+	'file-earmark-pdf': fileEarmarkPdf,
 	'file-earmark-x': fileEarmarkX,
 	'film': film,
 	'folder': folder,

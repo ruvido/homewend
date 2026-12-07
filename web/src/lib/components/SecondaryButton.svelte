@@ -27,7 +27,7 @@
 		border-radius: 12px;
 		color: var(--accent);
 		font-size: var(--text-body);
-		font-weight: 600;
+		font-weight: var(--weight-medium);
 		white-space: nowrap;
 	}
 	button:hover:not(:disabled) {

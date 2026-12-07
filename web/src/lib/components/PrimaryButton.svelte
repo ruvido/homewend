@@ -24,7 +24,7 @@
 		color: var(--on-action);
 		box-shadow: inset 0 0 0 1px #00000026;
 		font-size: var(--text-body);
-		font-weight: 600;
+		font-weight: var(--weight-medium);
 		white-space: nowrap;
 	}
 	button.danger {
