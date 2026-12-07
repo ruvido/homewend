@@ -707,13 +707,15 @@ export const text = {
 	restorePlanDesc: 'Already bought?',
 	restoreOpen: 'Restore…',
 	choosePlan: 'Choose a plan',
-	// The prices, as the seller charges them.
+	// The plans sold; their prices are the license server's (/v1/plans).
 	plans: [
-		{ plan: 'monthly', label: 'Monthly', detail: 'Renews every month', price: '€4.99', per: '/ month' },
-		{ plan: 'yearly', label: 'Yearly', detail: 'Renews every year · save 16%', price: '€49.99', per: '/ year' },
-		{ plan: 'lifetime', label: 'Lifetime', detail: 'Pay once', price: '€99.99', per: '' },
-		{ plan: 'family', label: 'Family', detail: '4 phones · pay once', price: '€199.99', per: '' }
+		{ plan: 'monthly', label: 'Monthly', detail: 'Renews every month', per: '/ month' },
+		{ plan: 'yearly', label: 'Yearly', detail: 'Renews every year', per: '/ year' },
+		{ plan: 'lifetime', label: 'Lifetime', detail: 'Pay once', per: '' },
+		{ plan: 'family', label: 'Family', detail: '4 phones · pay once', per: '' }
 	],
+	saves: (detail: string, pct: number) => `${detail} · save ${pct}%`,
+	manage: 'Manage…',
 	finishInBrowser: 'Finish in your browser',
 	waitingPayment: 'Waiting for the payment',
 	openPageAgain: 'Open the page again',

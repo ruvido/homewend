@@ -85,7 +85,7 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
 	ctx := context.Background()
 
-	if st, err := license.License(ctx, key); err != nil || st.Plan != "none" || st.Paid() {
+	if st, err := license.License(ctx, key); err != nil || st.Plan != "none" || st.Paid() || st.Manage != nil {
 		t.Fatalf("license: %+v %v", st, err)
 	}
 	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
@@ -107,8 +107,17 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	s.Lock()
 	s.Plans[key.ID()] = "yearly"
 	s.Unlock()
-	if st, err := license.License(ctx, key); err != nil || !st.Paid() || st.Expires == nil {
+	if st, err := license.License(ctx, key); err != nil || !st.Paid() || st.Expires == nil || st.Manage != nil {
 		t.Errorf("bought: %+v %v", st, err)
+	}
+	s.Lock()
+	s.Manage = "https://seller.example/manage"
+	s.Unlock()
+	if st, err := license.License(ctx, key); err != nil || st.Manage == nil || *st.Manage != s.Manage {
+		t.Errorf("bought, with a page to manage it: %+v %v", st, err)
+	}
+	if got, err := license.Plans(ctx); err != nil || len(got) != 4 || got[0] != (license.Price{Plan: "monthly", Price: "4.99", Currency: "EUR"}) {
+		t.Errorf("plans: %+v %v", got, err)
 	}
 	if _, err := license.Seat(ctx, key, "p2"); err != nil {
 		t.Errorf("a seat: %v", err)

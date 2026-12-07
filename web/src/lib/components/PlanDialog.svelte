@@ -9,8 +9,8 @@
 	import Choices from './Choices.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
-	import { checkout, getKit, getLicense, type Plan } from '#lib/api.js';
-	import { kitLink } from '#lib/license.js';
+	import { checkout, getKit, getLicense, getPlans, type Plan, type Price } from '#lib/api.js';
+	import { kitLink, priceOf, yearlySaves } from '#lib/license.js';
 	import { plan } from '#lib/license.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
@@ -25,6 +25,23 @@
 	let failed = $state('');
 	let words = $state<string[]>([]);
 	let saved = $state(false);
+	// With no answer, the plans without prices: the seller's page shows them.
+	let prices = $state<Price[]>([]);
+	// svelte-ignore state_referenced_locally
+	if (!kit) getPlans().then((p) => (prices = p.plans), () => {});
+	const items = $derived.by(() => {
+		const saves = yearlySaves(prices);
+		return text.plans.map((p) => {
+			const price = prices.find((q) => q.plan === p.plan);
+			return {
+				key: p.plan,
+				label: p.label,
+				detail: p.plan === 'yearly' && saves ? text.saves(p.detail, saves) : p.detail,
+				aside: price ? priceOf(price) : '',
+				note: p.per
+			};
+		});
+	});
 
 	async function buy() {
 		failed = '';
@@ -94,7 +111,7 @@
 		<div in:reveal out:reveal={{ leaving: true }}>
 			<Choices
 				label={text.choosePlan}
-				items={text.plans.map((p) => ({ key: p.plan, label: p.label, detail: p.detail, aside: p.price, note: p.per }))}
+				{items}
 				{chosen}
 				onpick={(k) => (chosen = k as Plan)}
 			/>

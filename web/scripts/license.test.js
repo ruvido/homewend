@@ -24,3 +24,28 @@ test('days left are rounded up, at least one while the plan runs', () => {
 	assert.equal(module.daysLeft(now + 6 * 86_400 + 1, now), 7);
 	assert.equal(module.daysLeft(now + 60, now), 1);
 });
+
+const license = (plan, state, manage = null) => ({ plan, state, expires: null, seats: 1, phones: [], manage });
+
+test('the plan row offers Manage… only when the seller has a page for the plan', () => {
+	assert.equal(module.planAction(license('yearly', 'active', 'https://seller.example/manage')), 'manage');
+	assert.equal(module.planAction(license('yearly', 'active')), null);
+	assert.equal(module.planAction(license('lifetime', 'active')), null);
+	assert.equal(module.planAction(license('trial', 'active')), 'buy');
+	assert.equal(module.planAction(license('none', 'none')), 'buy');
+	assert.equal(module.planAction(license('monthly', 'expired', 'https://seller.example/manage')), 'renew');
+	assert.equal(module.planAction(null), null);
+});
+
+test('prices are written in their currency, and the yearly saving from them', () => {
+	const prices = [
+		{ plan: 'monthly', price: '4.99', currency: 'EUR', launch: false },
+		{ plan: 'yearly', price: '49.99', currency: 'EUR', launch: false }
+	];
+	assert.equal(module.priceOf(prices[0]), '€4.99');
+	assert.equal(module.priceOf({ plan: 'lifetime', price: '99', currency: 'USD', launch: true }), '$99.00');
+	assert.equal(module.yearlySaves(prices), 16);
+	// No answer, no prices: nothing saved is claimed.
+	assert.equal(module.yearlySaves([]), null);
+	assert.equal(module.yearlySaves([prices[0], { ...prices[1], currency: 'USD' }]), null);
+});

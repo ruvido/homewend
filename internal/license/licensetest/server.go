@@ -41,7 +41,12 @@ type Server struct {
 	Bodies map[string][]map[string]any // what each call sent, by path
 	// Seating, when set, runs as a seat is given, before its answer.
 	Seating func()
-	nonces  map[string]time.Time
+	// Prices are what /v1/plans answers.
+	Prices []license.Price
+	// Manage is the seller's page a monthly or yearly license shows; none:
+	// null.
+	Manage string
+	nonces map[string]time.Time
 }
 
 // New starts a fake server and points the license client at it until t ends.
@@ -52,7 +57,9 @@ func New(t testing.TB) *Server {
 	}
 	s := &Server{Key: key, Plans: map[string]string{}, Seated: map[string][]string{}, Trials: map[string]int64{},
 		Phones: map[string]string{}, Used: map[string]bool{}, Ends: map[string]int64{}, Calls: map[string]int{},
-		Bodies: map[string][]map[string]any{}, nonces: map[string]time.Time{}}
+		Bodies: map[string][]map[string]any{}, nonces: map[string]time.Time{}, Prices: []license.Price{
+			{Plan: "monthly", Price: "4.99", Currency: "EUR"}, {Plan: "yearly", Price: "49.99", Currency: "EUR"},
+			{Plan: "lifetime", Price: "99.99", Currency: "EUR", Launch: true}, {Plan: "family", Price: "199.99", Currency: "EUR"}}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	was := license.BaseURL
 	license.BaseURL = s.URL
@@ -71,6 +78,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.Lock()
 	defer s.Unlock()
 	s.Calls[r.URL.Path]++
+	if r.Method+" "+r.URL.Path == "GET /v1/plans" {
+		answer(w, 200, map[string]any{"plans": s.Prices})
+		return
+	}
 	if r.URL.Path == "/v1/challenge" {
 		nonce := rand.Text()
 		s.nonces[nonce] = time.Now()
@@ -181,10 +192,10 @@ func (s *Server) status(lib, plan string) map[string]any {
 	for _, p := range s.Seated[lib] {
 		phones = append(phones, map[string]any{"phone": p, "expires": s.paidEnd(lib)})
 	}
-	var ends any
+	var ends, manage any
 	switch plan {
 	case "none":
-		return map[string]any{"plan": plan, "state": "none", "expires": nil, "seats": 0, "phones": phones}
+		return map[string]any{"plan": plan, "state": "none", "expires": nil, "seats": 0, "phones": phones, "manage": nil}
 	case "trial":
 		ends = s.Trials[lib]
 		if s.Phones[lib] != "" {
@@ -192,12 +203,15 @@ func (s *Server) status(lib, plan string) map[string]any {
 		}
 	case "monthly", "yearly":
 		ends = s.paidEnd(lib)
+		if s.Manage != "" {
+			manage = s.Manage
+		}
 	}
 	state := "active"
 	if end, ok := ends.(int64); ok && end < time.Now().Unix() {
 		state = "expired"
 	}
-	return map[string]any{"plan": plan, "state": state, "expires": ends, "seats": seats(plan), "phones": phones}
+	return map[string]any{"plan": plan, "state": state, "expires": ends, "seats": seats(plan), "phones": phones, "manage": manage}
 }
 
 // paidEnd is the end of lib's paid period.

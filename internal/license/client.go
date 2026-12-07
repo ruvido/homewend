@@ -48,6 +48,9 @@ type Status struct {
 		Phone   string `json:"phone"`
 		Expires int64  `json:"expires"`
 	} `json:"phones"`
+	// Manage is the seller's page to cancel or change a monthly or yearly
+	// plan; nil for any other.
+	Manage *string `json:"manage"`
 }
 
 // Paid is a license bought and standing, which gives seats; a trial or none
@@ -60,6 +63,22 @@ func (s Status) Paid() bool {
 func License(ctx context.Context, k *Key) (Status, error) {
 	var s Status
 	return s, call(ctx, k, http.MethodGet, "/v1/license", nil, &s)
+}
+
+// Price is a plan's price, as the server sells it now.
+type Price struct {
+	Plan     string `json:"plan"`
+	Price    string `json:"price"`
+	Currency string `json:"currency"`
+	Launch   bool   `json:"launch"`
+}
+
+// Plans are the prices of the plans sold; unsigned, as they are no
+// library's.
+func Plans(ctx context.Context) ([]Price, error) {
+	var out struct{ Plans []Price }
+	err := send(ctx, http.MethodGet, "/v1/plans", nil, nil, &out)
+	return out.Plans, err
 }
 
 // Checkout is the seller's page that buys plan for the library.

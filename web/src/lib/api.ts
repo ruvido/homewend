@@ -279,9 +279,15 @@ export type License = {
 	expires: number | null;
 	seats: number;
 	phones: { phone: string; expires: number }[] | null;
+	/** The seller's page to cancel or change a monthly or yearly plan. */
+	manage: string | null;
 };
+/** A plan's price as the server sells it now: price is a decimal string. */
+export type Price = { plan: Plan; price: string; currency: string; launch: boolean };
 /** 503: the license server did not answer. */
 export const getLicense = () => call<License>('GET', '/api/license');
+/** 503: the license server did not answer. */
+export const getPlans = () => call<{ plans: Price[] }>('GET', '/api/license/plans');
 export const checkout = (plan: Plan) => call<{ url: string }>('POST', '/api/license/checkout', { plan });
 export const getKit = () => call<{ words: string[] }>('GET', '/api/license/kit');
 /** Of the words typed, those of no Recovery Kit by index, and whether the 12 are a kit's. */

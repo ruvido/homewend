@@ -489,3 +489,27 @@ func TestUnpairMakesRoomAtOnce(t *testing.T) {
 		t.Errorf("a phone after one unpaired: %v", err)
 	}
 }
+
+// The plans' prices are asked once an hour, whoever asks; with no answer
+// there are none, and the next ask tries again.
+func TestPlansAskedOnceAnHour(t *testing.T) {
+	s := licensed(t)
+	prices.Lock()
+	prices.at = time.Time{}
+	prices.Unlock()
+	for range 2 {
+		if got, err := Plans(); err != nil || len(got) != 4 {
+			t.Fatalf("plans: %+v %v", got, err)
+		}
+	}
+	if n := s.Count("/v1/plans"); n != 1 {
+		t.Errorf("%d calls for two asks within the hour, want 1", n)
+	}
+	prices.Lock()
+	prices.at = time.Now().Add(-plansFor)
+	prices.Unlock()
+	s.Close()
+	if got, err := Plans(); !errors.Is(err, license.ErrNoAnswer) || got != nil {
+		t.Errorf("no answer: %+v %v", got, err)
+	}
+}

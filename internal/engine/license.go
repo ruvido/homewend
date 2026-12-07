@@ -359,6 +359,36 @@ func License() (license.Status, error) {
 	return s, err
 }
 
+// plansFor is how long the plans' prices are kept, as the contract lets
+// them be cached.
+const plansFor = time.Hour
+
+// prices are the plans' prices as last answered, kept for plansFor: one
+// cache, for every page that asks.
+var prices struct {
+	sync.Mutex
+	at   time.Time
+	list []license.Price
+}
+
+// Plans are the prices of the plans sold, asked at most once an hour.
+func Plans() ([]license.Price, error) {
+	// Held across the call, so asks made together cost the server one.
+	prices.Lock()
+	defer prices.Unlock()
+	if time.Since(prices.at) < plansFor {
+		return prices.list, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), licenseWait)
+	defer cancel()
+	list, err := license.Plans(ctx)
+	if err != nil {
+		return nil, err
+	}
+	prices.at, prices.list = time.Now(), list
+	return list, nil
+}
+
 // Checkout is the seller's page that buys plan for the chosen library, its
 // key made if it has none yet.
 func Checkout(plan string) (string, error) {

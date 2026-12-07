@@ -290,6 +290,12 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		s, err := engine.License()
 		reply(w, s, err)
 	})
+	// The plans' prices, for Buy; 503 with no answer, and Buy lists them
+	// without.
+	mux.HandleFunc("GET /api/license/plans", func(w http.ResponseWriter, r *http.Request) {
+		list, err := engine.Plans()
+		reply(w, map[string]any{"plans": list}, err)
+	})
 	// Buy: the seller's page for the plan chosen, opened in the browser.
 	mux.HandleFunc("POST /api/license/checkout", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Plan string }

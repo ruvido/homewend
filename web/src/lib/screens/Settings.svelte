@@ -17,7 +17,7 @@
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import PlanDialog from '#lib/components/PlanDialog.svelte';
 	import RestoreDialog from '#lib/components/RestoreDialog.svelte';
-	import { daysLeft } from '#lib/license.js';
+	import { daysLeft, planAction } from '#lib/license.js';
 	import { plan, lookLicense } from '#lib/license.svelte.js';
 	import { dayIn } from '#lib/format.js';
 	import { swap } from '#lib/motion.js';
@@ -45,8 +45,7 @@
 		if (l.expires) return `${text.renews(on(l.expires))} · ${phones}`;
 		return phones;
 	});
-	// Bought and running, nothing to buy here.
-	const buys = $derived(!!l && (l.plan === 'none' || l.plan === 'trial' || l.state === 'expired'));
+	const action = $derived(planAction(l));
 
 	onMount(async () => {
 		lookLicense();
@@ -86,7 +85,8 @@
 						</div>
 					{/key}
 				</div>
-				{#if buys}<PrimaryButton onclick={() => (open = 'buy')}>{l?.state === 'expired' && l.plan !== 'trial' ? text.renew : text.buy}</PrimaryButton>{/if}
+				{#if action === 'buy' || action === 'renew'}<PrimaryButton onclick={() => (open = 'buy')}>{action === 'renew' ? text.renew : text.buy}</PrimaryButton>
+				{:else if action === 'manage'}<SecondaryButton onclick={() => window.open(l?.manage ?? '', '_blank')}>{text.manage}</SecondaryButton>{/if}
 			</div>
 			<div class="item">
 				<div class="text">
