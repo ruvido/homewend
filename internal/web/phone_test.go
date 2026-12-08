@@ -165,6 +165,7 @@ func TestThePermitIsHandedOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	licensetest.New(t)
+	t.Cleanup(engine.Settle) // before the server goes
 	h := phoneRoutes(&phoneListener{port: 1})
 	call := func(method, target, token, body string) map[string]any {
 		r := httptest.NewRequest(method, target, strings.NewReader(body))

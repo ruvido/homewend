@@ -27,7 +27,16 @@ func licensed(t *testing.T) *licensetest.Server {
 	}
 	pairing.phone = ""
 	helloAgain()
-	return licensetest.New(t)
+	return server(t)
+}
+
+// server is a license server for the test: the work in the background that
+// asks it ends before it does.
+func server(t *testing.T) *licensetest.Server {
+	t.Helper()
+	s := licensetest.New(t)
+	t.Cleanup(Settle)
+	return s
 }
 
 // helloAgain lets every phone's next hello ask the server.
@@ -247,7 +256,7 @@ func TestUnpairReleasesTheSeat(t *testing.T) {
 	if p, _ := LoadPhones(); len(p.Release) != 1 || p.Release[0] != phone.ID {
 		t.Fatalf("to release %v, want %s", p.Release, phone.ID)
 	}
-	up := licensetest.New(t)
+	up := server(t)
 	keepPermits()
 	if p, _ := LoadPhones(); up.Count("/v1/release") != 1 || len(p.Release) != 0 {
 		t.Errorf("released %d times, %v left", up.Count("/v1/release"), p.Release)
@@ -266,7 +275,7 @@ func TestATrialNotAnsweredIsAskedAgain(t *testing.T) {
 	if got := RenewPermit(phone); got.Install != "install-1" {
 		t.Error("the install id dropped with the server still down")
 	}
-	up := licensetest.New(t)
+	up := server(t)
 	helloAgain()
 	renewed := RenewPermit(phone)
 	permitOf(t, renewed.Permit, phone)
@@ -319,7 +328,7 @@ func TestATrialAnsweredTwiceKeepsThePermit(t *testing.T) {
 	s := licensed(t)
 	s.Close()
 	phone := pairPhone(t, "install-1")
-	licensetest.New(t)
+	server(t)
 	permitOf(t, permitAgain(phone).Permit, phone)
 	permitAgain(phone)
 	if p, _ := LoadPhones(); p.Phones[0].Permit == "" {
@@ -339,7 +348,7 @@ func TestASeatNotAnsweredIsAskedAgain(t *testing.T) {
 	if !phone.Seat || phone.Permit != "" {
 		t.Fatalf("%+v, want a seat waited for", phone)
 	}
-	up := licensetest.New(t)
+	up := server(t)
 	up.Plans[key.ID()] = "lifetime"
 	got := RenewPermit(phone)
 	permitOf(t, got.Permit, phone)
@@ -370,7 +379,7 @@ func TestATrialAnswerLostArrivesAtTheNextAsk(t *testing.T) {
 	s.Close()
 	phone := pairPhone(t, "install-1")
 	key, _ := libraryKey(false)
-	up := licensetest.New(t)
+	up := server(t)
 	up.Trials[key.ID()], up.Phones[key.ID()], up.Used["install-1"] = time.Now().AddDate(0, 0, 10).Unix(), phone.ID, true
 	got := permitAgain(phone)
 	permitOf(t, got.Permit, phone)
