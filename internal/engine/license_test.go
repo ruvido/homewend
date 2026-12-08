@@ -291,6 +291,30 @@ func TestATrialNotAnsweredIsAskedAgain(t *testing.T) {
 	}
 }
 
+// A phone paired before licenses, with no permit and nothing asked, asks
+// its seat as Homewend starts; refused, it is not asked again until the
+// next start.
+func TestAPhonePairedBeforeLicensesGetsAPermit(t *testing.T) {
+	s := licensed(t)
+	s.Beta = true
+	phone := pairPhone(t, "")
+	UpdatePhones(func(p *Phones) error { p.Phones[0].Permit = ""; return nil })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	KeepPermits(ctx)
+	p, _ := LoadPhones()
+	permitOf(t, p.Phones[0].Permit, phone)
+
+	s.Beta = false
+	other := pairPhone(t, "")
+	before := s.Count("/v1/seat")
+	KeepPermits(ctx)
+	keepPermits()
+	if p, _ := LoadPhones(); p.Phones[1].Permit != "" || p.Phones[1].waiting() || s.Count("/v1/seat") != before+1 {
+		t.Errorf("%s refused: %+v, %d seats asked", other.ID, p.Phones[1], s.Count("/v1/seat")-before)
+	}
+}
+
 // A phone whose trial was used costs no call at hello.
 func TestATrialUsedAsksNothingAtHello(t *testing.T) {
 	s := licensed(t)

@@ -278,9 +278,17 @@ func refresh(phones []string) (map[string]string, error) {
 // while the server was not reached, for as long as ctx lasts. By the hour,
 // so a computer asleep past a day renews as it wakes.
 func KeepPermits(ctx context.Context) {
-	// The seats of QRs shown when Homewend last quit go back.
 	UpdatePhones(func(p *Phones) error {
+		// The seats of QRs shown when Homewend last quit go back.
 		p.Release, p.Minted = append(p.Release, p.Minted...), nil
+		// A phone with no permit and none asked, as one paired before
+		// licenses, asks its seat, or its trial: once a start, so a phone
+		// refused is not asked every hour.
+		for i, ph := range p.Phones {
+			if ph.Permit == "" && !ph.waiting() {
+				p.Phones[i].Seat, p.Phones[i].Install = true, ph.Device
+			}
+		}
 		return nil
 	})
 	for {
