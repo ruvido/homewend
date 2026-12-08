@@ -19,10 +19,8 @@ import (
 // Every photo of the library is given its thumbnail; one that cannot be is
 // counted as done, and not tried again.
 func TestThumbnailsAreMadeForTheLibrary(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
 	t.Setenv("LocalAppData", t.TempDir())
 	root := t.TempDir()
 	if _, err := UpdateSettings(func(s *Settings) { s.Library = root }); err != nil {
@@ -73,7 +71,8 @@ func TestThumbnailsAreMadeForTheLibrary(t *testing.T) {
 // The library's disk taken out, nothing is said; the same put back is looked
 // at again, though nothing in it changed.
 func TestThumbnailsComeBackWithTheDisk(t *testing.T) {
-	for _, home := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME", "AppData", "LocalAppData"} {
+	config(t)
+	for _, home := range []string{"XDG_CACHE_HOME", "LocalAppData"} {
 		t.Setenv(home, t.TempDir())
 	}
 	defer func(every time.Duration) { thumbsEvery = every }(thumbsEvery)

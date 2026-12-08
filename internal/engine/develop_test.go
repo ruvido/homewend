@@ -28,7 +28,7 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("LocalAppData", cache)
-	t.Setenv("HOME", t.TempDir())
+	config(t)
 	t.Setenv("PATH", t.TempDir()) // no helper
 	picture := func(w, h int) []byte {
 		var b bytes.Buffer
@@ -154,9 +154,7 @@ func TestAskedGoesFirst(t *testing.T) {
 // photo when its turn comes, not taken for the library's folder.
 func TestALibraryRAFIsFoundByItsPhoto(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	t.Setenv("LocalAppData", t.TempDir())
 	root := t.TempDir()
 	if _, err := UpdateSettings(func(s *Settings) { s.Library = root }); err != nil {
@@ -191,9 +189,7 @@ func TestALibraryRAFIsFoundByItsPhoto(t *testing.T) {
 // camera's.
 func TestANegativesPicturesAreItsPrint(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	t.Setenv("LocalAppData", t.TempDir())
 	t.Setenv("PATH", t.TempDir()) // no helper
 	root := t.TempDir()
@@ -275,9 +271,7 @@ func TestANegativesPicturesAreItsPrint(t *testing.T) {
 
 // Negatives to print are said as developing, and counted, until they are.
 func TestConvertingIsDeveloping(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	developer.Lock()
 	developer.started, developer.wake = true, make(chan struct{}, 1) // no one prints in this one
 	developer.of = 3                                                 // all developed
@@ -312,9 +306,7 @@ func TestConvertingIsDeveloping(t *testing.T) {
 // has no file, the window's has one.
 func TestAFailedRAFIsNotTriedAgain(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	t.Setenv("LocalAppData", t.TempDir())
 	developer.Lock()
 	developer.started, developer.wake, developer.failed = true, make(chan struct{}, 1), map[jobID]bool{}
@@ -337,9 +329,7 @@ func TestAFailedRAFIsNotTriedAgain(t *testing.T) {
 // A negative shown as it came again while it waits, or is read, to be
 // printed is not printed after.
 func TestShownAsItCameIsNotPrintedAfter(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	developer.Lock()
 	developer.started, developer.wake = true, make(chan struct{}, 1) // no one prints in this one
 	developer.Unlock()
@@ -379,9 +369,7 @@ func TestCopiesAreReadOnce(t *testing.T) {
 // meanwhile, and is not taken for one that cannot have its own.
 func TestAThumbnailStillDevelopedIsNoFailure(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	t.Setenv("LocalAppData", t.TempDir())
 	t.Setenv("PATH", t.TempDir()) // no helper
 	developer.Lock()
@@ -426,9 +414,7 @@ func TestAThumbnailStillDevelopedIsNoFailure(t *testing.T) {
 // asks for it by, once: found there, it is not developed again.
 func TestAChangedRAFIsDevelopedUnderOneName(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	t.Setenv("LocalAppData", t.TempDir())
 	t.Setenv("PATH", t.TempDir()) // no helper: developing again would fail
 	developer.Lock()
