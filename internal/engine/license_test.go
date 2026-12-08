@@ -447,8 +447,15 @@ func TestARecoveryKitRestoresThePlan(t *testing.T) {
 	if trial, _ := libraryKey(false); trial == nil || trial.ID() == bought.ID() {
 		t.Fatal("the trial's library has the bought key")
 	}
+	// One swap in 16 writes another kit: the checksum is 4 bits.
 	wrong := slices.Clone(words)
-	wrong[0], wrong[1] = wrong[1], wrong[0]
+	for i := 1; ; i++ {
+		wrong[0], wrong[i] = words[i], words[0]
+		if _, err := license.SeedFromWords(wrong); err != nil {
+			break
+		}
+		wrong[i] = words[i]
+	}
 	if err := Restore(wrong); !errors.Is(err, license.ErrBadWords) {
 		t.Errorf("two words swapped: %v", err)
 	}
