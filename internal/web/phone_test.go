@@ -127,7 +127,7 @@ func TestAPhoneTalksAsTheContractSays(t *testing.T) {
 	if code, _ := call("PUT", "/v1/photo/"+strings.ToUpper(hash)+"?name=IMG_1.JPG", token, photo); code != http.StatusBadRequest {
 		t.Errorf("an uppercase hash: %d, want 400", code)
 	}
-	if code, out := call("GET", "/v1/hello", token, ""); code != http.StatusOK || out["computer"] == "" || out["owner"] != "ron" || out["ownerId"] != paired["ownerId"] || out["hosts"] == nil || out["photos"] != float64(2) || !hasDisk(out) {
+	if code, out := call("GET", "/v1/hello", token, ""); code != http.StatusOK || out["computer"] == "" || out["owner"] != "ron" || out["ownerId"] != paired["ownerId"] || out["phone"] != paired["phone"] || out["hosts"] == nil || out["photos"] != float64(2) || !hasDisk(out) {
 		t.Errorf("hello: %d %v", code, out)
 	}
 	// The library's disk away: hello still answers, without the disk.

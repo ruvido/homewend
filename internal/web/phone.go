@@ -275,7 +275,7 @@ func phoneRoutes(l *phoneListener) http.Handler {
 			return
 		}
 		host, _ := os.Hostname()
-		paired := map[string]any{"phone": phone.ID, "token": token, "computer": host, "owner": phone.Profile, "ownerId": phone.OwnerID, "features": features, "copies": true}
+		paired := map[string]any{"token": token, "computer": host, "owner": phone.Profile, "ownerId": phone.OwnerID, "features": features, "copies": true}
 		withPermit(paired, phone)
 		if phone.PermitError != "" {
 			paired["permit_error"] = phone.PermitError
@@ -418,6 +418,9 @@ func phoneRoutes(l *phoneListener) http.Handler {
 // withPermit adds to answer the library's id and phone's permit, those
 // there are.
 func withPermit(answer map[string]any, phone engine.Phone) {
+	// The phone's own id, which its permit names: a phone paired before
+	// permits never kept it from pair, and learns it here.
+	answer["phone"] = phone.ID
 	lib, permit := engine.PermitOf(phone)
 	if lib != "" {
 		answer["library"] = lib
