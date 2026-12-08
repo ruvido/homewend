@@ -25,7 +25,9 @@
 				disabled?: boolean;
 				run: () => void | Promise<void>;
 		  }
-		| { separator: true };
+		| { separator: true }
+		/** A heading over the rows that follow: "Recent". */
+		| { section: string };
 
 	/** A folder's two items: open it, copy its path. The path may be asked
 	 *  of the engine only when an item is chosen. */
@@ -48,15 +50,20 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { ms, swap } from '#lib/motion.js';
+	import { ms, pop, swap } from '#lib/motion.js';
 	let {
 		items,
+		find,
 		anchor,
 		pulldown = false,
 		at,
+		grow = false,
 		onclose
 	}: {
 		items: MenuItem[];
+		/** A search field on top, its placeholder: the rows are items(query),
+		 *  typing goes there, and Return picks the first row. */
+		find?: { placeholder: string; items: (query: string) => MenuItem[] };
 		/** What opened it, a row, a tile or a button: the arrow touches its
 		 *  end, the keyboard goes back to it when the menu closes, and a
 		 *  button that pops it up (aria-haspopup) closes it when pressed again. */
@@ -67,8 +74,13 @@
 		/** Opened at the pointer, as a photo's: its corner there, no arrow,
 		 *  kept inside the window. */
 		at?: { x: number; y: number };
+		/** It fades and grows from where it opens, rather than appear at once. */
+		grow?: boolean;
 		onclose: () => void;
 	} = $props();
+	let query = $state('');
+	let field = $state<HTMLInputElement>();
+	const rows = $derived(find ? find.items(query) : items);
 
 	// Kept here: while the menu fades out its parent's anchor is gone already.
 	let opener = $state.raw(untrack(() => anchor));
@@ -85,7 +97,7 @@
 	// Where the window ends, the menu opens to the left of its row instead.
 	let arrow = $state(0);
 	const flip = $derived(box.right + arrow + width > innerWidth);
-	const checks = $derived(items.some((i) => 'check' in i && i.check !== undefined));
+	const checks = $derived(rows.some((i) => 'check' in i && i.check !== undefined));
 
 	let bubble = $state<HTMLElement>();
 	$effect(() => {
@@ -95,8 +107,8 @@
 		// The arrow sticks out half its diagonal: its box is turned 45°.
 		arrow = parseFloat(getComputedStyle(bubble, '::before').width) / Math.SQRT2 || 0;
 		// It takes the keyboard, with no row lit until a key or the pointer
-		// picks one, as a menu opened by a click.
-		bubble.focus({ preventScroll: true });
+		// picks one, as a menu opened by a click; its search field, if any.
+		(field ?? bubble).focus({ preventScroll: true });
 	});
 	// A button that pops the menu up (aria-haspopup) is not outside: pressed
 	// again, it closes it itself. A row or a tile that opened it is outside,
@@ -112,10 +124,10 @@
 		return () => gone.disconnect();
 	});
 
-	const rows = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+	const buttons = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
 	// The arrows walk the rows, round from the last to the first.
 	function step(by: number) {
-		const all = rows();
+		const all = buttons();
 		const i = all.indexOf(document.activeElement as HTMLButtonElement);
 		// With none of them lit, down starts at the first, up at the last.
 		const next = i < 0 ? (by > 0 ? 0 : all.length - 1) : (i + by + all.length) % all.length;
@@ -123,7 +135,7 @@
 	}
 	// A letter typed lights the next row that starts with it.
 	function jump(letter: string) {
-		const all = rows();
+		const all = buttons();
 		const from = all.indexOf(document.activeElement as HTMLButtonElement);
 		const order = [...all.slice(from + 1), ...all.slice(0, from + 1)];
 		order.find((b) => b.textContent?.trim().toLowerCase().startsWith(letter))?.focus();
@@ -158,6 +170,13 @@
 		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 			e.preventDefault();
 			step(e.key === 'ArrowDown' ? 1 : -1);
+		} else if (e.key === 'Enter' && document.activeElement === field) {
+			e.preventDefault();
+			const first = rows.findIndex((i) => 'run' in i && !i.disabled);
+			if (first >= 0) pick(rows[first] as Extract<MenuItem, { run: unknown }>, first);
+		} else if (field && e.key !== ' ') {
+			// Typed anywhere in it, a letter goes to the search.
+			if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) field.focus();
 		} else if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) {
 			e.preventDefault();
 			jump(e.key.toLowerCase());
@@ -178,6 +197,7 @@
 	bind:this={bubble}
 	bind:offsetWidth={width}
 	bind:offsetHeight={height}
+	in:pop={{ fast: true, still: !grow }}
 	out:swap={{ leaving: true }}
 	class="menu"
 	class:arrow={!pulldown && !at}
@@ -185,14 +205,20 @@
 	style:--tip="{first}px"
 	style:left={at ? `min(${at.x}px, calc(100vw - ${width}px - var(--space-8)))` : pulldown ? `min(${box.left}px, calc(100vw - ${width}px - var(--space-8)))` : `${flip ? box.left - arrow - width : box.right + arrow}px`}
 	style:top={at ? `max(var(--space-8), min(${at.y}px, calc(100vh - ${height}px - var(--space-8))))` : pulldown ? `calc(${box.bottom}px + var(--space-4))` : `${box.top + box.height / 2 - first}px`}
+	style:transform-origin={!pulldown && !at ? `${flip ? 'right' : 'left'} ${first}px` : 'top left'}
 	style:max-height={pulldown ? `calc(100vh - ${box.bottom}px - var(--space-4) - var(--space-8))` : undefined}
 	role="menu"
 	tabindex="-1"
 	onpointerleave={() => picked < 0 && bubble?.focus({ preventScroll: true })}
 >
-	{#each items as item, i (i)}
+	{#if find}
+		<input class="field" type="search" placeholder={find.placeholder} aria-label={find.placeholder} bind:value={query} bind:this={field} />
+	{/if}
+	{#each rows as item, i (i)}
 		{#if 'separator' in item}
 			<hr />
+		{:else if 'section' in item}
+			<h3>{item.section}</h3>
 		{:else}
 			<button
 				role={checks ? 'menuitemradio' : 'menuitem'}
@@ -328,6 +354,19 @@
 		50% {
 			background: transparent;
 		}
+	}
+	/* The search over an album's rows (AL2b). */
+	.field {
+		flex-shrink: 0;
+		margin-bottom: var(--space-4);
+	}
+	h3 {
+		flex-shrink: 0;
+		padding: var(--space-4) var(--space-8);
+		color: var(--muted);
+		font-size: var(--text-footnote);
+		line-height: var(--lh-footnote);
+		font-weight: var(--weight-semibold);
 	}
 	hr {
 		margin: var(--space-4) var(--space-8);

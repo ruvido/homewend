@@ -19,6 +19,7 @@ import arrowCounterclockwise from 'bootstrap-icons/icons/arrow-counterclockwise.
 import arrowLeft from 'bootstrap-icons/icons/arrow-left.svg?raw';
 import arrowRepeat from 'bootstrap-icons/icons/arrow-repeat.svg?raw';
 import arrowRight from 'bootstrap-icons/icons/arrow-right.svg?raw';
+import bookmarkPlus from 'bootstrap-icons/icons/bookmark-plus.svg?raw';
 import boxArrowInDown from 'bootstrap-icons/icons/box-arrow-in-down.svg?raw';
 import boxArrowInRight from 'bootstrap-icons/icons/box-arrow-in-right.svg?raw';
 import broadcast from 'bootstrap-icons/icons/broadcast.svg?raw';
@@ -45,6 +46,8 @@ import fileEarmarkX from 'bootstrap-icons/icons/file-earmark-x.svg?raw';
 import fileEarmarkPdf from 'bootstrap-icons/icons/file-earmark-pdf.svg?raw';
 import film from 'bootstrap-icons/icons/film.svg?raw';
 import folder from 'bootstrap-icons/icons/folder.svg?raw';
+import folderMinus from 'bootstrap-icons/icons/folder-minus.svg?raw';
+import folderX from 'bootstrap-icons/icons/folder-x.svg?raw';
 import folderFill from 'bootstrap-icons/icons/folder-fill.svg?raw';
 import folder2Open from 'bootstrap-icons/icons/folder2-open.svg?raw';
 import gear from 'bootstrap-icons/icons/gear.svg?raw';
@@ -100,6 +103,7 @@ const raw = {
 	'arrow-left': arrowLeft,
 	'arrow-repeat': arrowRepeat,
 	'arrow-right': arrowRight,
+	'bookmark-plus': bookmarkPlus,
 	'box-arrow-in-down': boxArrowInDown,
 	'box-arrow-in-right': boxArrowInRight,
 	'broadcast': broadcast,
@@ -127,6 +131,8 @@ const raw = {
 	'film': film,
 	'folder': folder,
 	'folder-fill': folderFill,
+	'folder-minus': folderMinus,
+	'folder-x': folderX,
 	'folder2-open': folder2Open,
 	'gear': gear,
 	'info-circle': infoCircle,

@@ -34,7 +34,9 @@
 		onfavorite,
 		ontakenout,
 		ondated,
-		oncopy
+		oncopy,
+		onalbum,
+		onremove
 	}: {
 		photos: GridPhoto[];
 		index: number | null;
@@ -59,7 +61,12 @@
 		ondated?: (id: string) => void;
 		/** Make a copy: a second edit of the same file. */
 		oncopy?: (p: GridPhoto) => void;
+		/** Add to album: its menu under the button, or at the pointer (AL3). */
+		onalbum?: (p: GridPhoto, anchor: HTMLElement, at?: { x: number; y: number }) => void;
+		/** Remove from album, in an album (AL3b): the Delete key's there. */
+		onremove?: (p: GridPhoto) => void;
 	} = $props();
+	let albumPill = $state<HTMLElement>();
 	let takingOut = $state(false);
 	// The photo just given a heart: its bounce, not at every favorite passed.
 	let beat = $state('');
@@ -354,9 +361,10 @@
 			// By the key's place, not its letter: [ needs AltGr on some layouts.
 			: mod && e.code === 'BracketLeft' ? turnable && (() => turnIt(false))
 			: mod && e.code === 'BracketRight' ? turnable && (() => turnIt(true))
-			// ⌘⌫ as in Photos, Delete or ⌫ alone as in Lightroom.
-			: e.key === 'Delete' || e.key === 'Backspace' ? !p.missing && !!del && (() => onact?.(del!, p))
+			// ⌘⌫ as in Photos, Delete or ⌫ alone as in Lightroom; alone in an album, out of it, as in Photos.
+			: e.key === 'Delete' || e.key === 'Backspace' ? !p.missing && (onremove && !mod ? () => onremove(p) : !!del && (() => onact?.(del!, p)))
 			: mod ? false
+			: e.key === 'A' && e.shiftKey ? can && !!onalbum && !!albumPill && (() => onalbum(p, albumPill!))
 			: e.key === '.' ? can && (() => ((beat = p.id), onfavorite?.(p, !p.favorite)))
 			: e.key === 'Enter' ? turnable && !(e.target as Element).closest?.('.viewer button') && (() => (editing = true))
 			: e.key.toLowerCase() === 'z' ? !video && !p.missing && zoomKey
@@ -371,9 +379,12 @@
 	function context(e: MouseEvent) {
 		if (!p) return;
 		const photo = p;
+		const on = e.currentTarget as HTMLElement;
 		const items = photoItems([photo], photo.missing ? {} : {
 			info: () => (info = true),
 			favorite: editable ? (on) => ((beat = photo.id), onfavorite?.(photo, on)) : undefined,
+			album: editable && onalbum ? () => onalbum(photo, on, { x: e.clientX, y: e.clientY }) : undefined,
+			remove: onremove && (() => onremove(photo)),
 			edit: editable ? () => (editing = true) : undefined,
 			rotate: editable ? () => turnIt(false) : undefined,
 			makeCopy: editable && oncopy ? () => oncopy(photo) : undefined,
@@ -417,6 +428,14 @@
 					<!-- An edit not known here cannot be turned or edited: the photo stays as it came. -->
 					{#if !video && !p.newer}
 						<button class="pill" title={text.withKey(text.edit, text.keys.enter)} onclick={(e) => (e.currentTarget.blur(), (editing = true))}><Icon name="sliders" size={14} />{text.edit}</button>
+					{/if}
+					{#if onalbum}
+						<button class="pill" bind:this={albumPill} aria-haspopup="menu" title={text.withKey(text.addToAlbum, text.keys.addToAlbum)} onclick={(e) => (e.currentTarget.blur(), onalbum(p, e.currentTarget))}><Icon name="bookmark-plus" size={14} />{text.addToAlbum}</button>
+					{/if}
+					{#if onremove}
+						<button class="pill" title={text.withKey(text.removeFromAlbum, text.keys.del)} onclick={(e) => (e.currentTarget.blur(), onremove(p))}><Icon name="folder-minus" size={14} />{text.removeFromAlbum}</button>
+					{/if}
+					{#if !video && !p.newer}
 						<button class="pill" title={text.withKey(text.rotateLeft, text.keys.rotateLeft)} onclick={(e) => (e.currentTarget.blur(), turnIt(false))}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</button>
 						<button class="pill" title={text.withKey(text.rotateRight, text.keys.rotateRight)} onclick={(e) => (e.currentTarget.blur(), turnIt(true))}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</button>
 					{/if}
@@ -429,7 +448,7 @@
 					{/if}
 				{/if}
 				{#each actsOf([p]) as a (a.label)}
-					<button class="pill" title={a === del ? text.withKey(a.label, text.keys.del) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
+					<button class="pill" title={a === del && !onremove ? text.withKey(a.label, text.keys.del) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
 				{/each}
 			{/if}
 			{#if editable && !p.missing}

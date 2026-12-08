@@ -419,3 +419,105 @@ func TestAlbumsWithoutTheAwayIndex(t *testing.T) {
 		t.Errorf("window %+v %v", got, err)
 	}
 }
+
+// changed applies what the window did, and says the albums' ids.
+func changed(t *testing.T, c *Catalog, changes ...AlbumChange) []string {
+	t.Helper()
+	ids, err := c.ChangeAlbums(changes, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+func ron(i int) Key { return Key{hashed(i), "ron"} }
+
+// What the window does to albums a phone's list shows, as one of its own:
+// made, filled, emptied of one, moved, renamed and deleted; the photos stay.
+func TestTheWindowChangesAlbums(t *testing.T) {
+	c, _ := marking(t, 3)
+	dated(t, c, 3)
+	ids := changed(t, c, AlbumChange{Name: called(" Sea "), In: []Key{ron(0), ron(1)}}, AlbumChange{Name: called("Lake")})
+	s, l := ids[0], ids[1]
+	if !isAlbumID(s) || len(s) != 32 || s == l {
+		t.Fatalf("ids %v", ids)
+	}
+	_, before := listedAlbums(t, c)
+	changed(t, c, AlbumChange{ID: s, In: []Key{ron(2)}, Out: []Key{ron(0)}})
+	got, after := listedAlbums(t, c)
+	if got[s] != "Sea 2 0002" || got[l] != "Lake 0 -" || after == before {
+		t.Fatalf("albums %v, tag moved %v", got, after != before)
+	}
+	// A move: out of one, into the other, in one write.
+	changed(t, c, AlbumChange{ID: s, Out: []Key{ron(2)}}, AlbumChange{ID: l, In: []Key{ron(2)}})
+	changed(t, c, AlbumChange{ID: l, Name: called("Pond")})
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 1 0001" || got[l] != "Pond 1 0002" {
+		t.Errorf("moved and renamed %v", got)
+	}
+	if keys, err := c.InAlbum(l, nil); err != nil || !slices.Equal(keys, []Key{ron(2)}) {
+		t.Errorf("the window's Pond %v %v", keys, err)
+	}
+	// A phone's later rename wins over the window's, and the window's later over the phone's.
+	albumsSay(t, c, "A", []AlbumRecord{record(1, l, called("Lake again"), false, 0)})
+	if got, _ := listedAlbums(t, c); got[l] != "Lake again 1 0002" {
+		t.Errorf("the phone's rename %v", got)
+	}
+	changed(t, c, AlbumChange{ID: l, Name: called("Pond")}, AlbumChange{ID: l, Name: called("Pool")})
+	if got, _ := listedAlbums(t, c); got[l] != "Pool 1 0002" {
+		t.Errorf("the window's again %v", got)
+	}
+	// A phone that said a photo in before hears the window took it out.
+	if a := albumsSay(t, c, "A", nil, joins(2, 1, s, true, noTime)); !slices.EqualFunc(a.Said, []Mark{{hashed(1), "", State(memberState + s), json.RawMessage("true")}}, sameMark) {
+		t.Errorf("said %+v", a.Said)
+	}
+	changed(t, c, AlbumChange{ID: s, Gone: true})
+	if got, _ := listedAlbums(t, c); len(got) != 1 {
+		t.Errorf("deleted %v", got)
+	}
+	if a := albumsSay(t, c, "A", nil, joins(3, 1, s, true, 0)); !slices.Equal(a.GoneAlbums, []string{s}) {
+		t.Errorf("a phone puts a photo in it: %+v", a)
+	}
+	for i := range 3 {
+		if _, here, err := c.Here(ron(i)); err != nil || !here {
+			t.Errorf("photo %d: %v %v", i, here, err)
+		}
+	}
+}
+
+// An album an import made changes as any; one made for photos of two
+// libraries is made in both, and an empty one in each library shown.
+func TestTheWindowChangesAnImportsAlbum(t *testing.T) {
+	c, _ := marking(t, 2)
+	addPhotos(t, c, "ann", 1)
+	dated(t, c, 2)
+	if err := c.addAlbum("Trip", ron(0), "google/a"); err != nil {
+		t.Fatal(err)
+	}
+	trip := importedAlbumID("google/a", "Trip")
+	changed(t, c, AlbumChange{ID: trip, Name: called("Greece"), In: []Key{ron(1)}})
+	if got, _ := listedAlbums(t, c); got[trip] != "Greece 2 0001" {
+		t.Errorf("imported %v", got)
+	}
+	both := changed(t, c, AlbumChange{Name: called("Both"), In: []Key{ron(0), {hashed(0), "ann"}}})[0]
+	empty := changed(t, c, AlbumChange{Name: called("Empty")})[0]
+	for _, p := range []string{"ron", "ann"} {
+		for _, id := range []string{both, empty} {
+			if there, err := c.HasAlbum(p, id); err != nil || !there {
+				t.Errorf("%s %s: %v %v", p, id, there, err)
+			}
+		}
+	}
+	for _, bad := range []AlbumChange{{Name: called("  ")}, {}, {ID: both, Name: called(strings.Repeat("x", 201))}} {
+		if _, err := c.ChangeAlbums([]AlbumChange{{ID: both, In: []Key{ron(1)}}, bad}, nil); err != ErrBadAlbum {
+			t.Errorf("%+v: %v", bad, err)
+		}
+	}
+	if keys, _ := c.InAlbum(both, nil); len(keys) != 2 {
+		t.Errorf("applied with a bad name: %v", keys)
+	}
+	if ids, err := c.ChangeAlbums([]AlbumChange{{Name: called("Ron's")}}, []string{"ann"}); err != nil {
+		t.Fatal(err)
+	} else if there, _ := c.HasAlbum("ann", ids[0]); there {
+		t.Error("made in a library not shown")
+	}
+}

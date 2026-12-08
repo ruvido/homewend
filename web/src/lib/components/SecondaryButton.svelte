@@ -2,17 +2,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { HTMLButtonAttributes } from 'svelte/elements';
 
+	// The rest goes to the button: a pop-up's aria-haspopup, an icon's aria-label.
 	let {
 		small = false,
 		onclick,
 		disabled = false,
 		title,
-		children
-	}: { small?: boolean; onclick?: () => void; disabled?: boolean; title?: string; children: Snippet } = $props();
+		children,
+		...rest
+	}: {
+		small?: boolean;
+		onclick?: (e: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
+		disabled?: boolean;
+		title?: string;
+		children: Snippet;
+	} & Omit<HTMLButtonAttributes, 'onclick'> = $props();
 </script>
 
-<button class:small {onclick} {disabled} {title}>{@render children()}</button>
+<button {...rest} class:small {onclick} {disabled} {title}>{@render children()}</button>
 
 <style>
 	/* The primary button's size (see there). */

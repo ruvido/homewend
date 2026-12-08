@@ -56,7 +56,7 @@ export const app = $state<{
 	/** The same, when it takes a while: the sidebar says so. */
 	developingLine: Thumbs | null;
 	/** A thing just done, said for a few seconds (Toast); at tells two alike apart. */
-	toast: { text: string; at: number } | null;
+	toast: { text: string; at: number; undo?: () => void } | null;
 }>({
 	toast: null,
 	settings: {},
@@ -356,10 +356,10 @@ export async function signInAgain(account: string) {
 	}
 }
 
-// say puts up a Toast, gone by itself after a few seconds.
+// say puts up a Toast, gone by itself after a few seconds; with undo, its Undo.
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function say(line: string) {
+export function say(line: string, undo?: () => void) {
 	clearTimeout(toastTimer);
-	app.toast = { text: line, at: Date.now() };
+	app.toast = { text: line, at: Date.now(), undo };
 	toastTimer = setTimeout(() => (app.toast = null), 4000);
 }

@@ -5,14 +5,25 @@
      kept. app.toast holds it; say() puts one up. -->
 <script lang="ts">
 	import Icon from './Icon.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 	import { app } from '#lib/app.svelte.js';
 	import { rise } from '#lib/motion.js';
+	import { text } from '#lib/strings.js';
+
+	function undo(run: () => void) {
+		app.toast = null;
+		run();
+	}
 </script>
 
 <div class="place" aria-live="polite">
 	{#if app.toast}
 		{#key app.toast.at}
-			<p in:rise out:rise={{ leaving: true }}><Icon name="check-circle" size={16} />{app.toast.text}</p>
+			{@const t = app.toast}
+			<p in:rise out:rise={{ leaving: true }}>
+				<Icon name="check-circle" size={16} />{t.text}
+				{#if t.undo}<span class="undo"><ToolbarButton label={text.undo} onclick={() => undo(t.undo!)} /></span>{/if}
+			</p>
 		{/key}
 	{/if}
 </div>
@@ -26,7 +37,8 @@
 		display: grid;
 		justify-items: center;
 		pointer-events: none;
-		z-index: 10;
+		/* Over the viewer (30) and the editor (31): an Undo there is pressed there. */
+		z-index: 32;
 	}
 	.place > * {
 		grid-area: 1 / 1;
@@ -45,7 +57,11 @@
 		font-size: var(--text-body);
 		line-height: var(--lh-body);
 	}
-	p :global(svg) {
+	p > :global(svg) {
 		color: var(--ok);
+	}
+	.undo {
+		margin-right: calc(-1 * var(--space-12));
+		pointer-events: auto;
 	}
 </style>

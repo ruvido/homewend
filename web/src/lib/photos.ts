@@ -13,6 +13,9 @@ import { text } from '#lib/strings.js';
 export interface PhotoActions {
 	info?: () => void;
 	favorite?: (on: boolean) => void;
+	/** Add to album, its menu; Remove from album, in one (AL3b, AL4b): the Delete key's there. */
+	album?: () => void;
+	remove?: () => void;
 	edit?: () => void;
 	rotate?: () => void;
 	makeCopy?: () => void;
@@ -41,7 +44,9 @@ export function photoItems(ps: GridPhoto[], on: PhotoActions): MenuItem[] {
 		],
 		[
 			one && on.info && { label: text.info, run: on.info },
-			on.favorite && { label: hearts ? text.unfavorite : text.favorite, trailing: text.keys.favorite, run: () => on.favorite!(!hearts) }
+			on.favorite && { label: hearts ? text.unfavorite : text.favorite, trailing: text.keys.favorite, run: () => on.favorite!(!hearts) },
+			on.album && { label: text.addToAlbum, trailing: text.keys.addToAlbum, run: on.album },
+			on.remove && { label: text.removeFromAlbum, trailing: text.keys.del, run: on.remove }
 		],
 		[
 			on.edit && { label: text.edit, disabled: !still, run: on.edit },
@@ -50,7 +55,7 @@ export function photoItems(ps: GridPhoto[], on: PhotoActions): MenuItem[] {
 			on.date && { label: text.changeDateEllipsis, run: on.date }
 		],
 		acts.filter((a) => !isDelete(a)).map((a) => ({ label: a.label, run: run(a) })),
-		acts.filter(isDelete).map((a) => ({ label: a.label, trailing: text.keys.del, danger: true, run: run(a) }))
+		acts.filter(isDelete).map((a) => ({ label: a.label, trailing: on.remove ? undefined : text.keys.del, danger: true, run: run(a) }))
 	];
 	return groups
 		.map((g) => g.filter((i): i is MenuItem => !!i))

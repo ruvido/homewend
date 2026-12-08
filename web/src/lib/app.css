@@ -38,6 +38,24 @@ button {
 	cursor: default;
 }
 
+/* The design system's Field, as a text input: a name, a search. */
+input.field {
+	height: var(--size-control);
+	padding: 0 var(--control-pad-x);
+	border: var(--size-hairline) solid var(--border);
+	border-radius: var(--radius-control);
+	background: var(--surface);
+	color: var(--fg);
+	font: inherit;
+	font-size: var(--text-control);
+	line-height: var(--lh-control);
+	outline: none;
+	user-select: text;
+}
+input.field:focus {
+	border-color: var(--accent);
+}
+
 /* What is dragged out of the window is a file or nothing: never a thumbnail
    or a link to the page. */
 img,

@@ -23,7 +23,12 @@
 	import LibraryFilter from '#lib/components/LibraryFilter.svelte';
 	import { finder } from '#lib/finder.svelte.js';
 	import { badgesOf, countBadges, isFiltering, noFilter, search } from '#lib/filter.js';
-	import { copyPhotos, photoItems } from '#lib/photos.js';
+	import { copyPhotos, isDelete, photoItems } from '#lib/photos.js';
+	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
+	import AlbumMenu from '#lib/components/AlbumMenu.svelte';
+	import { addTo, albumActions, albums, removeFrom, rename } from '#lib/albums.svelte.js';
+	import type { IconName } from '#lib/icons.js';
+	import { ms, swap } from '#lib/motion.js';
 
 	let open = $state<number | null>(null);
 	// The viewer opened by a tile's menu on its Info, or its editor.
@@ -59,6 +64,16 @@
 	}
 	// Named as the sidebar names it: a rename on a phone shows here too.
 	const albumId = $derived(place.kind === 'album' ? place.id : '');
+	const inAlbum = $derived(!!albumId);
+	const emptyAlbum = $derived(inAlbum && loaded && list.length === 0);
+	// Add photos from an empty album (AL1b) holds while the photos are picked in All photos.
+	$effect(() => {
+		if (place.kind !== 'all') untrack(() => (albums.aimed = ''));
+	});
+	// A name asked from the viewer (New album…) is typed in the sidebar: the viewer goes.
+	$effect(() => {
+		if (albums.naming) untrack(() => (open = null));
+	});
 	const title = $derived(
 		place.kind === 'year'
 			? place.label
@@ -236,6 +251,8 @@
 		return photoItems(tiles, {
 			info: view(() => (info = true)),
 			favorite: editable ? (on) => favorite(all, on) : undefined,
+			album: editable && fill ? () => pickAlbum(tiles, fill!, point) : undefined,
+			remove: inAlbum ? () => removePicked(tiles) : undefined,
 			edit: editable ? view(() => (editing = true)) : undefined,
 			rotate: editable ? () => turnAll(all, false) : undefined,
 			makeCopy: editable ? () => copy(tiles, false) : undefined,
@@ -244,6 +261,66 @@
 			act: (a) => act(a, all)
 		});
 	}
+	// Photos taken out of this album: their tiles fade, then leave the list
+	// (AL4b); the engine's list, read again as the library moves, follows.
+	let leaving = $state(new Set<string>());
+	function gone(ps: GridPhoto[]) {
+		const ids = ps.map((p) => p.id);
+		leaving = new Set(ids);
+		setTimeout(() => {
+			list = list.filter((t) => !ids.some((id) => holds(t, id)));
+			leaving = new Set();
+			selected = new Set();
+			// The viewer on the last of them: on the one before, or closed.
+			if (open !== null && open >= photos.length) open = photos.length ? photos.length - 1 : null;
+		}, ms('motion-fast'));
+	}
+	async function removePicked(ps: GridPhoto[]) {
+		markFailed = '';
+		try {
+			await removeFrom(albumId, copiesOf(ps));
+		} catch {
+			markFailed = text.markFailed;
+			return;
+		}
+		gone(ps);
+	}
+	// Add to album: its menu, under the button or at the pointer; aimed from
+	// an empty album, they go there at once and it opens.
+	function pickAlbum(ps: GridPhoto[], anchor: HTMLElement, at?: { x: number; y: number }) {
+		const photos = copiesOf(ps);
+		const id = albums.aimed;
+		if (!id) return void (albums.picking = { anchor, at, photos, here: albumId });
+		albums.aimed = '';
+		addTo(id, photos).then(() => goto(urlOf({ kind: 'album', id })), () => (markFailed = text.markFailed));
+	}
+	const movePicked = (ps: GridPhoto[], anchor: HTMLElement) => (albums.picking = { anchor, photos: copiesOf(ps), here: albumId, from: albumId, done: () => gone(ps) });
+	// Where the last right-click was: Add to album's menu opens there.
+	let fill = $state<HTMLElement>();
+	let point = { x: 0, y: 0 };
+	// The selection's own tools: buttons in its bar, under More in an album (AL4b).
+	type Tool = { icon: IconName; label: string; title?: string; disabled?: boolean; run: () => void };
+	const tools = $derived<Tool[]>(
+		editable
+			? [
+					{ icon: 'arrow-counterclockwise', label: text.rotateLeft, title: text.withKey(text.rotateLeft, text.keys.rotateLeft), run: () => turnAll(pickedCopies, false) },
+					{ icon: 'arrow-clockwise', label: text.rotateRight, title: text.withKey(text.rotateRight, text.keys.rotateRight), run: () => turnAll(pickedCopies, true) },
+					{ icon: 'calendar', label: text.changeDateEllipsis, run: () => (dating = pickedCopies) },
+					{ icon: 'palette', label: text.applyPreset, run: () => (presetting = true) },
+					...(copyable.length > 0 ? [{ icon: 'copy', label: text.makeCopy, run: () => copy(copyable, false) } as Tool] : []),
+					...(negatives ? [{ icon: 'circle-half', label: printedAll ? text.showAsNegative : text.convertNegative, disabled: converting, run: convertPicked } as Tool] : [])
+				]
+			: []
+	);
+	let more = $state<HTMLElement | null>(null);
+	const moreItems = $derived<MenuItem[]>([
+		...tools.map(({ icon, label, disabled, run }) => ({ icon, label, disabled, run })),
+		...actsOf(pickedCopies)
+			.filter((a) => !isDelete(a))
+			.map((a) => ({ icon: a.icon, label: a.label, run: () => act(a, pickedCopies) }))
+	]);
+	// The album's ⋯ after its name (AL4).
+	let head = $state<HTMLElement | null>(null);
 	// A photo archived, deleted or back leaves this list (an album and
 	// the Favorites keep the archived): the list is loaded again, the viewer closed.
 	let asking = $state.raw<{ act: MarkAct; photos: GridPhoto[] } | null>(null);
@@ -287,9 +364,24 @@
 			e.preventDefault();
 			return copyPhotos(picked);
 		}
-		if ((e.key === 'Delete' || e.key === 'Backspace') && free && selected.size > 0 && !(e.target instanceof HTMLInputElement) && actsOf(pickedCopies).includes(del)) {
+		const typing = e.target instanceof HTMLInputElement;
+		// In an album, Delete or ⌫ alone takes the photos out of it, at once (AL4b); ⌘⌫ still deletes.
+		if ((e.key === 'Delete' || e.key === 'Backspace') && !ctrl && free && selected.size > 0 && !typing && inAlbum) {
+			e.preventDefault();
+			return removePicked(picked);
+		}
+		if ((e.key === 'Delete' || e.key === 'Backspace') && free && selected.size > 0 && !typing && actsOf(pickedCopies).includes(del)) {
 			e.preventDefault();
 			return act(del, pickedCopies);
+		}
+		const adder = document.querySelector<HTMLElement>('.selbar [data-album]');
+		if (e.key === 'A' && e.shiftKey && !ctrl && free && !typing && adder) {
+			e.preventDefault();
+			return pickAlbum(picked, adder);
+		}
+		if (e.key === 'F2' && free && !typing && inAlbum && !e.defaultPrevented) {
+			e.preventDefault();
+			return rename(albumId);
 		}
 		// A menu open takes its own Esc.
 		if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element).closest?.('[role=menu]')) return;
@@ -448,8 +540,8 @@
 	{/if}
 	{#if selected.size > 0}
 		<div class="selbar">
-			<button class="close" aria-label={text.clearSelection} title={text.withKey(text.clearSelection, text.keys.esc)} onclick={() => (selected = new Set())}><Icon name="x-lg" size={20} /></button>
-			<b>{text.selected(selected.size)}</b>
+			<button class="icon" aria-label={text.clearSelection} title={text.withKey(text.clearSelection, text.keys.esc)} onclick={() => (selected = new Set())}><Icon name="x-lg" size={20} /></button>
+			<b>{text.selected(selected.size)}{#if inAlbum}<small>{text.inAlbum(title)}</small>{/if}</b>
 			{#if applied}
 				{@const a = applied}
 				<span>{a.line}</span>
@@ -457,34 +549,41 @@
 			{/if}
 			{#if markFailed && !asking}<span class="failed">{markFailed}</span>{/if}
 			{#if editable}
-				<SecondaryButton small title={text.withKey(text.rotateLeft, text.keys.rotateLeft)} onclick={() => turnAll(pickedCopies, false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
-				<SecondaryButton small title={text.withKey(text.rotateRight, text.keys.rotateRight)} onclick={() => turnAll(pickedCopies, true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
-				<SecondaryButton small onclick={() => (dating = pickedCopies)}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</SecondaryButton>
-				<SecondaryButton small onclick={() => (presetting = true)}><Icon name="palette" size={14} />{text.applyPreset}</SecondaryButton>
-				{#if copyable.length > 0}
-					<SecondaryButton small onclick={() => copy(copyable, false)}><Icon name="copy" size={14} />{text.makeCopy}</SecondaryButton>
+				<!-- AL2, AL4b: the albums first; in an album the rest under More, Delete last. -->
+				{#if inAlbum}
+					<SecondaryButton small title={text.withKey(text.removeFromAlbum, text.keys.del)} onclick={() => removePicked(picked)}><Icon name="folder-minus" size={14} />{text.removeFromAlbum}</SecondaryButton>
+					<SecondaryButton small aria-haspopup="menu" onclick={(e) => movePicked(picked, e.currentTarget)}><Icon name="box-arrow-in-right" size={14} />{text.moveToAlbum}</SecondaryButton>
 				{/if}
-				{#if negatives}
-					<SecondaryButton small disabled={converting} onclick={convertPicked}><Icon name="circle-half" size={14} />{printedAll ? text.showAsNegative : text.convertNegative}</SecondaryButton>
+				<SecondaryButton small data-album aria-haspopup="menu" title={text.withKey(text.addToAlbum, text.keys.addToAlbum)} onclick={(e) => pickAlbum(picked, e.currentTarget)}><Icon name="bookmark-plus" size={14} />{text.addToAlbum}</SecondaryButton>
+				{#if inAlbum}
+					<SecondaryButton small aria-haspopup="menu" aria-label={text.moreActions} title={text.moreActions} onclick={(e) => (more = e.currentTarget)}><Icon name="three-dots" size={14} /></SecondaryButton>
+					<i class="sep"></i>
+				{:else}
+					{#each tools as t (t.label)}
+						<SecondaryButton small title={t.title} disabled={t.disabled} onclick={t.run}><Icon name={t.icon} size={14} />{t.label}</SecondaryButton>
+					{/each}
 				{/if}
 			{/if}
-			{#each actsOf(pickedCopies) as a (a.label)}
-				<SecondaryButton small title={a === del ? text.withKey(a.label, text.keys.del) : undefined} onclick={() => act(a, pickedCopies)}><Icon name={a.icon} size={14} />{a.label}</SecondaryButton>
+			{#each actsOf(pickedCopies).filter((a) => !inAlbum || !editable || isDelete(a)) as a (a.label)}
+				<SecondaryButton small title={a === del && !inAlbum ? text.withKey(a.label, text.keys.del) : undefined} onclick={() => act(a, pickedCopies)}><Icon name={a.icon} size={14} />{a.label}</SecondaryButton>
 			{/each}
 		</div>
 	{/if}
 	<!-- Under the viewer, out of reach of the keys; once closed, the photo seen last has them. -->
-	<div class="fill" inert={open !== null}>
-	<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded} menu={menuOf}>
-		{#snippet header()}
+	<div class="fill" inert={open !== null} bind:this={fill} oncontextmenucapture={(e) => (point = { x: e.clientX, y: e.clientY })}>
+	{#snippet header()}
 			<div class="head">
 				<div class="top">
 					<h1>{title}</h1>
+					{#if inAlbum}
+						<button class="icon" class:open={!!head} aria-haspopup="menu" aria-label={text.album} title={text.album} onclick={(e) => (head = e.currentTarget)}><Icon name="three-dots" size={16} /></button>
+						<span class="push"></span>
+					{/if}
 					{#if place.kind === 'trash' && loaded && photos.length > 0}
 						<PrimaryButton danger onclick={() => (emptying = copiesOf(photos))}><Icon name="trash" size={16} />{text.emptyTrash}</PrimaryButton>
 					{/if}
 				</div>
-				<p aria-live={loaded ? 'polite' : 'off'}>
+				<p aria-live={loaded ? 'polite' : 'off'} hidden={emptyAlbum}>
 					{subtitle}{loaded ? '' : '…'}
 					{#if where}
 						<span class="state {where.kind}">
@@ -501,11 +600,25 @@
 					</div>
 				{/if}
 			</div>
-		{/snippet}
-	</Grid>
+	{/snippet}
+	{#if emptyAlbum}
+		<!-- AL1b: an album with nothing in it yet; Add photos picks them in All photos. -->
+		<div class="empty">
+			{@render header()}
+			<div class="none" in:swap>
+				<b>{text.emptyAlbum}</b>
+				<SecondaryButton onclick={() => ((albums.aimed = albumId), goto(urlOf({ kind: 'all' })))}><Icon name="plus-lg" size={16} />{text.addPhotos}</SecondaryButton>
+			</div>
+		</div>
+	{:else}
+		<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded} menu={menuOf} {leaving} {header} />
+	{/if}
 	</div>
 	</div>
-	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} />
+	<AlbumMenu />
+	{#if more}<Menu items={moreItems} anchor={more} pulldown grow onclose={() => (more = null)} />{/if}
+	{#if head}<Menu items={albumActions(albumId)} anchor={head} pulldown grow onclose={() => (head = null)} />{/if}
+	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,
 		     counted as the grid shows them: each shown person's copy goes. -->
@@ -595,7 +708,7 @@
 	.failed {
 		color: var(--err);
 	}
-	.close {
+	.icon {
 		width: var(--space-32);
 		height: var(--space-32);
 		display: grid;
@@ -603,8 +716,42 @@
 		border-radius: var(--radius-8);
 		color: var(--fg);
 	}
-	.close:hover {
+	.icon:hover,
+	.icon.open {
 		background: var(--soft);
+	}
+	.selbar b small {
+		margin-left: var(--space-8);
+		font-size: var(--text-body);
+		font-weight: var(--weight-regular);
+		color: var(--muted);
+	}
+	.sep {
+		width: var(--size-hairline);
+		height: var(--size-control-sm);
+		background: var(--line);
+	}
+	.push {
+		flex: 1;
+	}
+	.empty {
+		height: 100%;
+		display: flex;
+		flex-direction: column;
+		padding: 0 var(--space-40) var(--space-40);
+	}
+	.none {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-12);
+		color: var(--muted);
+	}
+	.none b {
+		font-size: var(--text-title-2);
+		color: var(--fg);
 	}
 	.top {
 		display: flex;

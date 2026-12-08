@@ -1019,3 +1019,93 @@ func TestAPhonesAlbums(t *testing.T) {
 		t.Errorf("month: %+v", m)
 	}
 }
+
+// windowAlbums posts what the window did to albums, and says the answer.
+func windowAlbums(t *testing.T, body string) (int, []string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	apiRoutes(nil, nil, nil, nil).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/albums", strings.NewReader(`{"changes":`+body+`}`)))
+	var got struct{ IDs []string }
+	json.Unmarshal(w.Body.Bytes(), &got)
+	return w.Code, got.IDs
+}
+
+// What the window does to albums reaches a phone as another phone's: its
+// list says so, and wakes it while it waits.
+func TestTheWindowsAlbumsReachAPhone(t *testing.T) {
+	lib, url := phonesLibrary(t)
+	ron := pairWith(t, url, "ron")
+	hash := shelve(t, lib, "ron/2026/11/a.jpg", []byte("a"), november)
+	photo := fmt.Sprintf(`[{"hash":%q,"profile":"ron"}]`, hash)
+	tag, l := ron.list()
+	held := make(chan string, 1)
+	go func() {
+		res, body := ron.gets("/v1/marks?shelf=" + l.Shelf + "&after=0&list=" + strings.Trim(tag, `"`))
+		held <- fmt.Sprint(res.StatusCode, " ", strings.TrimSpace(string(body)))
+	}()
+	time.Sleep(150 * time.Millisecond)
+	code, ids := windowAlbums(t, `[{"name":"Sea","in":`+photo+`},{"name":"Lake"}]`)
+	if code != http.StatusOK || len(ids) != 2 {
+		t.Fatalf("made: %d %v", code, ids)
+	}
+	sea, lake := ids[0], ids[1]
+	select {
+	case got := <-held:
+		if !strings.Contains(got, `"list":true`) {
+			t.Errorf("held: %s", got)
+		}
+	case <-time.After(4 * time.Second):
+		t.Error("held: still held")
+	}
+	albums := func() map[string]string {
+		t.Helper()
+		_, l := ron.list()
+		got := map[string]string{}
+		for _, a := range l.Albums {
+			got[a.ID] = fmt.Sprint(a.Name, " ", a.Count)
+		}
+		return got
+	}
+	if got := albums(); got[sea] != "Sea 1" || got[lake] != "Lake 0" {
+		t.Errorf("made: %v", got)
+	}
+	if m := ron.month("2026-11"); len(m.Photos) != 1 || !slices.Equal(m.Photos[0].Albums, []string{sea}) {
+		t.Errorf("month: %+v", m)
+	}
+	onPhone := func() string {
+		w := httptest.NewRecorder()
+		apiRoutes(nil, nil, nil, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/albums/"+sea+"/phone", nil))
+		return w.Body.String()
+	}
+	if got := onPhone(); !strings.Contains(got, `"phone":true`) {
+		t.Errorf("on a phone: %s", got)
+	}
+	// A person hidden: deleting here leaves their phone's album as it is.
+	hide := func(hidden []string) {
+		t.Helper()
+		if _, err := engine.UpdateSettings(func(s *engine.Settings) { s.Hidden = hidden }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hide([]string{"ron"})
+	if got := onPhone(); !strings.Contains(got, `"phone":false`) {
+		t.Errorf("hidden: %s", got)
+	}
+	hide(nil)
+	windowAlbums(t, fmt.Sprintf(`[{"id":%q,"out":%s},{"id":%q,"in":%s}]`, sea, photo, lake, photo))
+	windowAlbums(t, fmt.Sprintf(`[{"id":%q,"name":"Pond"}]`, lake))
+	if got := albums(); got[sea] != "Sea 0" || got[lake] != "Pond 1" {
+		t.Errorf("moved and renamed: %v", got)
+	}
+	windowAlbums(t, fmt.Sprintf(`[{"id":%q,"gone":true}]`, sea))
+	if got := albums(); len(got) != 1 || got[lake] != "Pond 1" {
+		t.Errorf("deleted: %v", got)
+	}
+	body := fmt.Sprintf(`{"shelf":%q,"after":0,"install":%q,"marks":[{"n":1,"hash":%q,"state":"album:%s","value":true,"ago":0}]}`, l.Shelf, ron.id, hash, sea)
+	if code, a := ron.call("POST", "/v1/marks", body); code != http.StatusOK || !slices.Equal(a.GoneAlbums, []string{sea}) {
+		t.Errorf("a phone puts a photo in it: %d %+v", code, a)
+	}
+	if code, _ := windowAlbums(t, `[{"name":" "}]`); code != http.StatusBadRequest {
+		t.Errorf("no name: %d", code)
+	}
+}

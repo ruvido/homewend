@@ -186,6 +186,34 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		}
 		reply(w, map[string]int{"marked": len(done) + len(copies)}, err)
 	})
+	// Albums made, renamed, deleted, filled and emptied in the window, in one
+	// write: the albums' ids, those made too.
+	mux.HandleFunc("POST /api/albums", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Changes []library.AlbumChange `json:"changes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Changes) == 0 {
+			http.Error(w, "changes are needed", http.StatusBadRequest)
+			return
+		}
+		s, err := engine.LoadSettings()
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		ids, err := engine.ChangeAlbums(s.Hidden, body.Changes)
+		reply(w, map[string][]string{"ids": ids}, err)
+	})
+	// Whether deleting the album takes it off a phone too.
+	mux.HandleFunc("GET /api/albums/{id}/phone", func(w http.ResponseWriter, r *http.Request) {
+		s, err := engine.LoadSettings()
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		on, err := engine.AlbumOnPhone(s.Hidden, r.PathValue("id"))
+		reply(w, map[string]bool{"phone": on}, err)
+	})
 	// A copy of each photo or copy picked, as it is shown: the copies made.
 	mux.HandleFunc("POST /api/copy", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -646,7 +674,7 @@ func askOf(w http.ResponseWriter, r *http.Request) (engine.ImportAsk, bool) {
 // caller's, anything else is ours.
 func reply(w http.ResponseWriter, v any, err error) {
 	switch {
-	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile), errors.Is(err, license.ErrBadWords):
+	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile), errors.Is(err, license.ErrBadWords), errors.Is(err, library.ErrBadAlbum):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, engine.ErrProfileCase):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)

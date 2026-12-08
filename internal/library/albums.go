@@ -6,6 +6,7 @@ package library
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -665,14 +666,15 @@ func (a *MarkAnswer) applyAlbums(c *Catalog, tx *sql.Tx, profile, install string
 				continue
 			case r.Gone:
 				// Over everything, whenever it was.
-			case install == by && r.N <= n:
+			case install != "" && install == by && r.N <= n:
 				continue
 			case !timed && known:
 				continue
 			case timed && is.at < at && at <= time.Now().UnixMilli():
 				continue
 			}
-			if !timed {
+			// The window's leave them, as its marks do (give).
+			if !timed || install == "" {
 				is.install, is.n = by, n
 			}
 			if _, err := tx.Exec(`INSERT INTO mark_seqs VALUES (?, 1) ON CONFLICT DO UPDATE SET last = last + 1`, profile); err != nil {
@@ -702,4 +704,116 @@ func (a *MarkAnswer) goneAlbum(id string) {
 	if !slices.Contains(a.GoneAlbums, id) {
 		a.GoneAlbums = append(a.GoneAlbums, id)
 	}
+}
+
+// AlbumChange is what the window does to one album: ID "" makes one named
+// Name; on one there is, Name renames it and Gone deletes it. In and Out are
+// photos put in it and taken out of it.
+type AlbumChange struct {
+	ID   string  `json:"id"`
+	Name *string `json:"name"`
+	Gone bool    `json:"gone"`
+	In   []Key   `json:"in"`
+	Out  []Key   `json:"out"`
+}
+
+// ErrBadAlbum is an album's name that is none, or longer than an album's.
+var ErrBadAlbum = errors.New("an album's name is 1 to 200 bytes")
+
+// ChangeAlbums applies what the window did to albums, in one write, as the
+// records and members a phone says (apply): now, and of no install, so a
+// phone hears them as another phone's. An album is changed in each library
+// shown that has it. One made is made in the libraries of its photos, or,
+// with none, in each library shown; a photo put in an album its library has
+// not makes it there under its name. It says the albums' ids, those made too.
+func (c *Catalog) ChangeAlbums(changes []AlbumChange, hidden []string) ([]string, error) {
+	ids := make([]string, len(changes))
+	now, ago := time.Now(), int64(0)
+	err := c.inTx(func(tx *sql.Tx) error {
+		of, args := notHidden(hidden)("profile")
+		shown, err := texts(tx.QueryContext(context.Background(), `SELECT DISTINCT profile FROM library_photos WHERE `+of, args...))
+		if err != nil {
+			return err
+		}
+		records, marks := map[string][]AlbumRecord{}, map[string][]MarkAction{}
+		for i, ch := range changes {
+			id := ch.ID
+			if id == "" && ch.Name == nil {
+				return ErrBadAlbum
+			}
+			if id == "" {
+				var made [16]byte
+				rand.Read(made[:])
+				id = hex.EncodeToString(made[:])
+			}
+			ids[i] = id
+			// Its name in each library that has it.
+			has := map[string]string{}
+			for _, p := range shown {
+				if name, there, err := c.albumName(tx, p, id); err != nil {
+					return err
+				} else if there {
+					has[p] = name
+				}
+			}
+			name := ch.Name
+			for _, p := range shown {
+				if n, there := has[p]; there && name == nil {
+					name = &n
+				}
+			}
+			say := func(p string, r AlbumRecord) {
+				r.Album, r.Ago = id, &ago
+				records[p] = append(records[p], r)
+			}
+			for p := range has {
+				if ch.Gone || ch.Name != nil {
+					say(p, AlbumRecord{Name: ch.Name, Gone: ch.Gone})
+				}
+			}
+			made := map[string]bool{}
+			if ch.ID == "" && len(ch.In) == 0 {
+				for _, p := range shown {
+					say(p, AlbumRecord{Name: name})
+				}
+			}
+			for _, in := range []bool{true, false} {
+				keys := ch.Out
+				if in {
+					keys = ch.In
+				}
+				for _, k := range keys {
+					if _, there := has[k.Profile]; in && !there && !made[k.Profile] && name != nil {
+						made[k.Profile] = true
+						say(k.Profile, AlbumRecord{Name: name})
+					}
+					marks[k.Profile] = append(marks[k.Profile], MarkAction{Hash: k.Hash, State: State(memberState + id), Value: json.RawMessage(strconv.FormatBool(in)), Ago: &ago})
+				}
+			}
+		}
+		for _, p := range shown {
+			var a MarkAnswer
+			if err := a.apply(c, tx, p, "", records[p], marks[p], now, nil); err != nil {
+				return err
+			}
+			if len(a.BadAlbums) > 0 {
+				return ErrBadAlbum
+			}
+		}
+		return nil
+	})
+	return ids, err
+}
+
+// HasAlbum is whether profile's library has the album id.
+func (c *Catalog) HasAlbum(profile, id string) (bool, error) {
+	_, there, err := c.albumName(c.db, profile, id)
+	return there, err
+}
+
+// albumName is the name of the album id in profile's library, if it has it.
+func (c *Catalog) albumName(q querier, profile, id string) (string, bool, error) {
+	a, err := c.albumsIn(q, ofProfile(profile), []string{id}, "")
+	name, there := a.names()[id]
+	return name, there, err
 }

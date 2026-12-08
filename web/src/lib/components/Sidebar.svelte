@@ -7,10 +7,14 @@
 	import Avatar from './Avatar.svelte';
 	import Menu, { folderItems, type MenuItem } from './Menu.svelte';
 	import RenamePerson from './RenamePerson.svelte';
+	import Dialog from './Dialog.svelte';
+	import PrimaryButton from './PrimaryButton.svelte';
+	import SecondaryButton from './SecondaryButton.svelte';
+	import { albumActions, albums, deleteAlbum, keepName, newAlbum, rename } from '#lib/albums.svelte.js';
 	import { ejectCard, folderOf, type Card } from '#lib/api.js';
 	import { app, cards as cardList, lookCards, say, watchCards } from '#lib/app.svelte.js';
 	import { Opener } from '#lib/menu.svelte.js';
-	import { reveal } from '#lib/motion.js';
+	import { blend, reveal, swap } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
 	import { FOLD, albumGroups, samePlace, type Place, type Sidebar } from '#lib/library.js';
 
@@ -53,12 +57,15 @@
 	// Right-click on a person, a year or an album: open its folder, or copy
 	// where it is; a person is renamed there too (Y1).
 	const opener = new Opener<{ path: string; key: string }>();
-	function context(e: MouseEvent, key: string, where: { profile?: string; account?: string; year?: string; album?: string; noDate?: boolean }) {
+	// where: of no folder, an album no import made: none to open.
+	function context(e: MouseEvent, key: string, where: { profile?: string; account?: string; year?: string; album?: string; noDate?: boolean } | null) {
 		if (rail) return;
-		opener.open(e, async () => ({ path: (await folderOf(where)).path, key }));
+		opener.open(e, async () => ({ path: where ? (await folderOf(where)).path : '', key }));
 	}
 	let renaming = $state<string | null>(null);
 	function items(key: string, path: string): MenuItem[] {
+		// An album's: Rename and Delete (AL6), an import's folder between them.
+		if (key.startsWith('al:')) return albumActions(key.slice(3), path ? folderItems(path) : []);
 		const profile = key.startsWith('p:') ? key.slice(2) : null;
 		const rename: MenuItem[] = profile ? [{ icon: 'pencil', label: text.renameMenu, run: () => { renaming = profile; } }] : [];
 		return [...rename, ...folderItems(path)];
@@ -70,6 +77,33 @@
 	const many = $derived(data.people.length > 1);
 	const people = $derived(allPeople ? data.people : data.people.slice(0, FOLD.people));
 	const groups = $derived(albumGroups(data.albums, data.accounts));
+	// The album being renamed is shown, however far down its group it is.
+	const naming = $derived(albums.naming?.id ?? null);
+	const shownIn = (g: { albums: { id: string }[] }) => g.albums.findIndex((a) => a.id === naming) >= FOLD.albums;
+	// A name's field: on the row's own shape, the name selected (AL1, AL7).
+	// Return keeps it, so does a click elsewhere, not another window; Esc drops it.
+	// Its keys are its own.
+	function named(input: HTMLInputElement) {
+		input.focus();
+		input.select();
+	}
+	function nameKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+		e.stopPropagation();
+		if (e.key === 'Enter') keepName(e.currentTarget.value);
+		else if (e.key === 'Escape') albums.naming = null;
+	}
+	async function removeAlbum(id: string) {
+		try {
+			await deleteAlbum(id);
+		} catch {
+			return say(text.markFailed);
+		}
+		if (is({ kind: 'album', id })) go({ kind: 'all' });
+	}
+	// A name asked for while the sidebar is a rail: it opens, the field in it.
+	$effect(() => {
+		if (albums.naming && rail) onexpand?.();
+	});
 	const is = (p: Place) => samePlace(p, place);
 	// On the rail a row opens the sidebar and its page; a person only opens
 	// the sidebar, where their checkbox is.
@@ -188,14 +222,17 @@
 				{/if}
 			</div>
 
-			{#if groups.length > 0}
-				<hr />
-				<div class="group">
+			<hr />
+			<div class="group">
+				<div class="albumhead">
 					<h2>{text.albums}</h2>
+					<button class="add" aria-label={text.newAlbum} title={text.newAlbum} onclick={() => newAlbum()}><Icon name="plus-lg" size={14} /></button>
+				</div>
+				{#if albums.naming?.id === '' && groups[0]?.account !== null}{@render field(text.newAlbum, true)}{/if}
 					{#each groups as g (g.account?.id ?? '')}
 						{@const key = g.account?.id ?? ''}
-						{@const open = !folded[key]}
-						{@const list = allAlbums[key] ? g.albums : g.albums.slice(0, FOLD.albums)}
+						{@const open = !folded[key] || shownIn(g)}
+						{@const list = allAlbums[key] || shownIn(g) ? g.albums : g.albums.slice(0, FOLD.albums)}
 						{#if g.account}
 							<button
 								class="owner"
@@ -208,6 +245,11 @@
 						{/if}
 						{#if open}
 							{#each list as album (album.id)}
+								<!-- Coming and going it opens and closes (AL1, AL4c); renamed, it turns into the field at once (AL7). -->
+								<div class="slot" in:reveal out:reveal>
+								{#if naming === album.id}
+									{@render field(album.name, false)}
+								{:else}
 								<button
 									class="row"
 									class:indent={!!g.account}
@@ -215,12 +257,18 @@
 									class:target={opener.menu?.key === 'al:' + album.id}
 									title={album.name}
 									onclick={() => go({ kind: 'album', id: album.id })}
-									oncontextmenu={(e) => album.folder && context(e, 'al:' + album.id, { account: album.account, album: album.folder })}
+									ondblclick={() => rename(album.id)}
+									onkeydown={(e) => e.key === 'F2' && (e.preventDefault(), rename(album.id))}
+									oncontextmenu={(e) => context(e, 'al:' + album.id, album.folder ? { account: album.account, album: album.folder } : null)}
 								>
-									<span class="label">{album.name}</span>
-									<span class="count">{album.count.toLocaleString('en')}</span>
+									<!-- A name or a count changed here or on a phone cross-fades (AL4g, AL5). -->
+									<span class="label stack">{#key album.name}<span in:swap out:swap>{album.name}</span>{/key}</span>
+									<span class="count stack">{#key album.count}<span in:blend out:blend>{album.count.toLocaleString('en')}</span>{/key}</span>
 								</button>
+								{/if}
+								</div>
 							{/each}
+							{#if !g.account && albums.naming?.id === ''}{@render field(text.newAlbum, true)}{/if}
 							{#if g.albums.length > FOLD.albums && !allAlbums[key]}
 								<button
 									class="row more"
@@ -232,8 +280,7 @@
 							{/if}
 						{/if}
 					{/each}
-				</div>
-			{/if}
+			</div>
 		{/if}
 	</div>
 
@@ -309,8 +356,23 @@
 	</div>
 </nav>
 
-{#if opener.menu}<Menu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
+{#if opener.menu}<Menu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} grow={opener.menu.key.startsWith('al:')} onclose={opener.close} />{/if}
 {#if renaming}<RenamePerson profile={renaming} onclose={() => (renaming = null)} />{/if}
+{#if albums.deleting}
+	<!-- AL4c, AL4d: asked first, Cancel the default; the second line only when a phone has it. -->
+	{@const d = albums.deleting}
+	<Dialog title={text.deleteAlbumAsk(d.album.name)} oncancel={() => (albums.deleting = null)}>
+		<p class="lead">{d.phone ? text.deleteAlbumPhoneLead : text.deleteAlbumLead}</p>
+		{#snippet actions()}
+			<SecondaryButton onclick={() => (albums.deleting = null)}>{text.cancel}</SecondaryButton>
+			<PrimaryButton danger onclick={() => removeAlbum(d.album.id)}>{text.deleteAlbum}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{/if}
+
+{#snippet field(value: string, slide: boolean)}
+	<input class="field name" in:reveal={{ still: !slide }} aria-label={text.albumName} {value} use:named onkeydown={nameKey} onblur={(e) => document.hasFocus() && keepName(e.currentTarget.value)} />
+{/snippet}
 
 <style>
 	nav {
@@ -418,6 +480,50 @@
 	.row.folded,
 	.row.folded .count {
 		color: var(--faint);
+	}
+	/* ALBUMS and its +, which makes one (AL1). */
+	.albumhead {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.add {
+		width: var(--size-control-sm);
+		height: var(--size-control-sm);
+		margin: calc(-1 * var(--space-4)) var(--space-4) 0 0;
+		display: grid;
+		place-items: center;
+		border-radius: var(--radius-6);
+		color: var(--muted);
+	}
+	.add:hover {
+		background: var(--surface);
+		color: var(--fg);
+	}
+	/* Two names or counts in one place while one gives way to the other. */
+	.stack {
+		display: grid;
+	}
+	.stack > span {
+		grid-area: 1 / 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.slot {
+		display: flex;
+		flex-direction: column;
+	}
+	/* A row being named: a field on the row's shape, the name selected. */
+	.name {
+		flex-shrink: 0;
+		margin: calc((var(--size-sidebar-row) - var(--size-control)) / 2) 0;
+	}
+	.name::selection {
+		background: var(--secondary-container);
+		color: var(--on-secondary-container);
+	}
+	.lead {
+		color: var(--muted);
 	}
 	.row.indent {
 		padding-left: 32px;

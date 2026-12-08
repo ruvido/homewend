@@ -215,6 +215,23 @@ export type MarkAct = { icon: IconName; label: string; state: MarkState; on: boo
 export const mark = (photos: PhotoKey[], state: MarkState, on: boolean) =>
 	call<{ marked: number }>('POST', '/api/mark', { photos: photos.map(keyOf), state, on });
 
+/** What the window does to an album: no id makes one, named name; on one
+ *  there is, name renames it and gone deletes it; in and out are photos put
+ *  in it and taken out. A copy is in an album through its file. */
+export interface AlbumChange {
+	id?: string;
+	name?: string;
+	gone?: boolean;
+	in?: PhotoKey[];
+	out?: PhotoKey[];
+}
+const fileOf = ({ hash, profile }: PhotoKey) => ({ hash, profile });
+/** Album changes, in one write: each album's id, those made too. */
+export const changeAlbums = (changes: AlbumChange[]) =>
+	call<{ ids: string[] }>('POST', '/api/albums', { changes: changes.map((c) => ({ ...c, in: c.in?.map(fileOf), out: c.out?.map(fileOf) })) });
+/** Whether deleting the album takes it off a phone too. */
+export const albumOnPhone = (id: string) => call<{ phone: boolean }>('GET', `/api/albums/${encodeURIComponent(id)}/phone`);
+
 /** Photos shown in the Trash deleted for good; those that could not be are left in it. */
 export const emptyTrash = (photos: PhotoKey[]) => call<{ left: PhotoKey[] }>('POST', '/api/trash/empty', { photos: photos.map(keyOf) });
 

@@ -44,6 +44,7 @@
 		withYear = true,
 		view,
 		settled = true,
+		leaving,
 		menu
 	}: {
 		photos: GridPhoto[];
@@ -59,6 +60,8 @@
 		view?: unknown;
 		/** The list is whole: what comes after has arrived, what comes before is still being read. */
 		settled?: boolean;
+		/** Tiles fading out before they leave the list: taken out of an album (AL4b). */
+		leaving?: Set<string>;
 		/** The right-click's menu for these tiles: the selection, or the one tile. */
 		menu?: (tiles: GridPhoto[]) => MenuItem[];
 	} = $props();
@@ -294,6 +297,7 @@
 							class="tile"
 							class:on={selected?.has(p.id) || menuOn === p.id}
 							class:arrived={arrived.has(p.id)}
+							class:leaving={leaving?.has(p.id)}
 							data-id={p.id}
 							draggable={!!window.shell}
 						>
@@ -379,6 +383,10 @@
 		border-radius: var(--radius-6);
 		overflow: hidden;
 		background: var(--line);
+	}
+	.tile.leaving {
+		opacity: 0;
+		transition: opacity var(--motion-fast) var(--ease-in);
 	}
 	/* Its ring inside: the tile clips whatever is drawn outside it. */
 	.tile:focus-visible {

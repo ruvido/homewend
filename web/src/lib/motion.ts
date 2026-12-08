@@ -56,8 +56,8 @@ function opening(node: Element, leaving: boolean, axis: 'x' | 'y'): TransitionCo
 
 /** A block coming or going: it opens in height as it fades, and what is
  *  below moves with it. Leaving is shorter. Use as in:reveal and
- *  out:reveal={{ leaving: true }}. */
-export const reveal = (node: Element, { leaving = false } = {}) => opening(node, leaving, 'y');
+ *  out:reveal={{ leaving: true }}; still, it comes at once. */
+export const reveal = (node: Element, { leaving = false, still = false } = {}): TransitionConfig => (still ? {} : opening(node, leaving, 'y'));
 
 /** A panel at the side: it opens in width as it fades, and what is beside
  *  it gives way. */
@@ -66,9 +66,10 @@ export const pane = (node: Element, { leaving = false } = {}) => opening(node, l
 /** One content giving way to another in the same place. */
 export const swap = (node: Element, { leaving = false } = {}) => fade(node, timing(leaving));
 
-/** A dialog's panel: fades and grows to its size from a little smaller. */
-export const pop = (node: Element, { leaving = false } = {}) =>
-	scale(node, { start: 0.96, ...timing(leaving) });
+/** A dialog's panel: fades and grows to its size from a little smaller; a
+ *  menu, fast, from where it was asked; still, at once. */
+export const pop = (node: Element, { leaving = false, fast = false, still = false } = {}): TransitionConfig =>
+	still ? {} : scale(node, { start: 0.96, ...timing(leaving), ...(fast && { duration: ms('motion-fast') }) });
 
 /** A list's rows moving to their new places (animate:flip). */
 export const moving = () => timing(false);
