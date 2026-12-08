@@ -97,6 +97,19 @@ func walked(t *testing.T, rest time.Duration) {
 	t.Cleanup(func() { held(t, 0); settle(); listRest = was })
 }
 
+// rested is how long until the next list may be worked out, once the one
+// being worked out is.
+func rested() time.Duration {
+	for ; ; time.Sleep(5 * time.Millisecond) {
+		walking.Lock()
+		running, next := walking.running, walking.next
+		walking.Unlock()
+		if !running {
+			return time.Until(next)
+		}
+	}
+}
+
 // A phone waiting with its list is told when it is another, whatever made it
 // so, and by nothing else.
 func TestAQuestionIsHeldUntilTheListIsAnother(t *testing.T) {
@@ -244,24 +257,30 @@ func TestAnImportDoesNotWorkTheListOutAtEachPhoto(t *testing.T) {
 	walks, last := 0, listOfProfile("ron").Load().began
 	r := rons.waits()
 	held(t, 1)
-	began := time.Now()
-	for time.Since(began) < 2*time.Second {
+	// The rest is twenty times what a list took, when longer: how many fit in
+	// a while is the machine's.
+	for end := time.Now().Add(20 * time.Second); walks < 3 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if _, err := Turn(library.Key{Hash: hash, Profile: "ron"}, "", false); err != nil {
 			t.Fatal(err)
 		}
 		// A heart of another beside it has the list looked at as often.
 		lookNow()
 		if now := listOfProfile("ron").Load().began; now != last {
+			if walks > 0 && now.Sub(last) < listRest {
+				t.Errorf("worked out again after %v", now.Sub(last))
+			}
 			walks, last = walks+1, now
-			// Asked of with the last, it waits on: never read by the phone.
-			rons.tag = listOfProfile("ron").Load().tag
-			rons.told("as it changes", r, 5*time.Second)
-			r = rons.waits()
+			// Turned four times round, it is the list the phone has.
+			if tag := listOfProfile("ron").Load().tag; tag != rons.tag {
+				// Asked of with the last, it waits on: never read by the phone.
+				rons.tag = tag
+				rons.told("as it changes", r, 5*time.Second)
+				r = rons.waits()
+			}
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	if walks < 2 || walks > 4 {
-		t.Errorf("worked out %d times in 2 s", walks)
+	if walks < 3 {
+		t.Errorf("worked out %d times", walks)
 	}
 	stopWaiting(ron.ID)
 	<-r
@@ -273,7 +292,7 @@ func TestAnImportDoesNotWorkTheListOutAtEachPhoto(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rons.told("the last change", r, 3*time.Second)
+	rons.told("the last change", r, rested()+3*time.Second)
 	rons.reads()
 	quiet(t, "read", rons.waits())
 	stopWaiting(ron.ID)
