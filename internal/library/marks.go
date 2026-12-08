@@ -647,6 +647,9 @@ func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, reco
 		})
 	}
 	if phone != "" && (len(folders) > 0 || slices.ContainsFunc(marks, func(m MarkAction) bool { return IsFolderMember(m.State) })) {
+		if err := c.moveBackups(tx); err != nil {
+			return err
+		}
 		known, err := a.applyFolders(tx, profile, phone, install, folders, then)
 		if err != nil {
 			return err

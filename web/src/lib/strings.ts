@@ -570,6 +570,10 @@ export const text = {
 	closeSearch: 'Close the search',
 	searchFrom: 'From',
 	searchTo: 'To',
+	// Its rows' labels (PF3).
+	searchDate: 'Date',
+	searchPerson: 'Person',
+	searchBadge: 'Badge',
 	chooseDay: 'Choose',
 	dropDate: (label: string) => `Remove ${label}`,
 	searchDay: (label: string, day: string) => `${label}: ${day}`,

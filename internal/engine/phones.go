@@ -639,8 +639,13 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		return Received{}, err
 	}
 	defer rw.Close()
+	// Its first backup with a source of its own: those before become the phones'.
+	rw.Phones = phoneSetOf(now)
+	if err := rw.MoveBackups(); err != nil {
+		return Received{}, err
+	}
 	folder := library.Folder{Root: dir, Items: []library.Item{{Path: file, Hash: known, Capture: library.Capture{Source: library.NoDate}}}}
-	opt := library.Options{Profile: phone.Profile, SeparateMessaging: true, Account: library.LocalSource + phone.Name}
+	opt := library.Options{Profile: phone.Profile, SeparateMessaging: true, Account: library.PhoneSource + phone.Name}
 	// Picked: a phone's every photo comes in, a screenshot too, which a
 	// card's look would set apart.
 	how := library.ImportOptions{Link: canLink(dir), Fits: func(n int64) error { return fits(root, n) },

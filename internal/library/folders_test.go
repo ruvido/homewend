@@ -68,13 +68,13 @@ func broughtBy(t *testing.T, c *Catalog, account string, photos ...int) {
 // hiddenOf are the photos All photos leaves out, by number.
 func hiddenOf(t *testing.T, c *Catalog) []int {
 	t.Helper()
-	keys, err := c.phoneHiddenShown(nil)
+	set, err := c.phoneHidden()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out []int
 	for i := range 10 {
-		if keys[Key{hashed(i), "ron"}] {
+		if set.keys[Key{hashed(i), "ron"}] {
 			out = append(out, i)
 		}
 	}
@@ -157,8 +157,8 @@ func TestFolderRecordsAreCounted(t *testing.T) {
 // again, a folder hides nothing.
 func TestPhotosOfHiddenFolders(t *testing.T) {
 	c, _ := marking(t, 5)
-	c.Phones = PhoneSet{IDs: []string{pixel, tablet}, Accounts: []string{LocalSource + "Pixel", LocalSource + "Tablet"}}
-	broughtBy(t, c, LocalSource+"Pixel", 0, 1, 2, 3, 4)
+	c.Phones = PhoneSet{IDs: []string{pixel, tablet}, Names: []string{"Pixel", "Tablet"}}
+	broughtBy(t, c, PhoneSource+"Pixel", 0, 1, 2, 3, 4)
 	broughtBy(t, c, "google/someone@example.com", 2)
 	addPhotos(t, c, "ann", 4) // ann has 0 to 3 too
 	if _, err := c.db.Exec(`UPDATE library_photos SET trashed = 1 WHERE profile = 'ann' AND hash IN (?, ?, ?)`, hashed(0), hashed(1), hashed(2)); err != nil {
@@ -248,8 +248,8 @@ func TestPhotosOfHiddenFolders(t *testing.T) {
 // asks; a folder shown from the window changes its tag.
 func TestTheListSaysHidden(t *testing.T) {
 	c, _ := marking(t, 2)
-	c.Phones = PhoneSet{IDs: []string{pixel, tablet}, Accounts: []string{LocalSource + "Pixel"}}
-	broughtBy(t, c, LocalSource+"Pixel", 0, 1)
+	c.Phones = PhoneSet{IDs: []string{pixel, tablet}, Names: []string{"Pixel"}}
+	broughtBy(t, c, PhoneSource+"Pixel", 0, 1)
 	foldersSay(t, c, pixel, "P", []FolderRecord{folderRecord(1, "1", called("Screenshots"), yes(), false, 0)}, filed(2, 0, "1", true, 0))
 	listOf := func() (string, []ListedFolder) {
 		l, _, err := c.Listing("ron")
@@ -300,4 +300,95 @@ func TestFoldersFollowARename(t *testing.T) {
 	if by, _ := c.PhoneFolders("ronald"); err != nil || len(folders) != 1 || folders[0].Count != 1 || len(by[pixel]) != 1 {
 		t.Fatalf("%+v %v %v", folders, by, err)
 	}
+}
+
+// A folder imported under a phone's name is an import: its photos show. The
+// backups older versions recorded so are the phone's once its first folder
+// is said, and an import after is not.
+func TestAnImportNamedLikeAPhone(t *testing.T) {
+	c, _ := marking(t, 3)
+	c.Phones = PhoneSet{IDs: []string{pixel}, Names: []string{"Pixel"}}
+	broughtBy(t, c, LocalSource+"Pixel", 0, 1) // backed up by an older version
+	foldersSay(t, c, pixel, "P", []FolderRecord{folderRecord(1, "1", called("WhatsApp Images"), yes(), false, 0)},
+		filed(2, 0, "1", true, 0), filed(3, 1, "1", true, 0), filed(4, 2, "1", true, 0))
+	if got := hiddenOf(t, c); !slices.Equal(got, []int{0, 1}) {
+		t.Fatalf("the older backups %v", got)
+	}
+	// A folder called Pixel imported now: its photos show, the phone's stay hidden;
+	// the move is not done again.
+	broughtBy(t, c, LocalSource+"Pixel", 1, 2)
+	broughtBy(t, c, PhoneSource+"Pixel", 2)
+	if err := c.MoveBackups(); err != nil {
+		t.Fatal(err)
+	}
+	if got := hiddenOf(t, c); !slices.Equal(got, []int{0}) {
+		t.Fatalf("after the import %v", got)
+	}
+}
+
+// A catalog whose phone said its folders before backups had their own
+// source moves them all the same, at the next backup or folder said.
+func TestBackupsMoveAfterFolders(t *testing.T) {
+	c, _ := marking(t, 2)
+	broughtBy(t, c, LocalSource+"Pixel", 0, 1)
+	foldersSay(t, c, pixel, "P", []FolderRecord{folderRecord(1, "1", called("Screenshots"), yes(), false, 0)}, filed(2, 0, "1", true, 0))
+	c.Phones = PhoneSet{IDs: []string{pixel}, Names: []string{"Pixel"}}
+	if got := hiddenOf(t, c); len(got) != 0 {
+		t.Fatalf("before the move %v", got)
+	}
+	if err := c.MoveBackups(); err != nil {
+		t.Fatal(err)
+	}
+	if got := hiddenOf(t, c); !slices.Equal(got, []int{0}) {
+		t.Fatalf("after the move %v", got)
+	}
+}
+
+// BenchmarkHiddenFolder is the window on a library of 100,000 photos whose
+// phone hides a folder of 10,000: the set worked out once after a write, the
+// overview's counts, a grid load and a month of the phone's list.
+func BenchmarkHiddenFolder(b *testing.B) {
+	c, _ := marking(b, 100_000)
+	c.Phones = PhoneSet{IDs: []string{pixel}, Names: []string{"Pixel"}}
+	for _, q := range []string{
+		`INSERT INTO owners (account, photo) SELECT '` + PhoneSource + `Pixel', id FROM library_photos`,
+		`INSERT INTO phone_folders (phone, id, profile, name, hidden, at, seq) VALUES ('` + pixel + `', '1', 'ron', 'WhatsApp Images', 1, 1, 1)`,
+		`INSERT INTO extra_marks (profile, hash, copy, state, value, at, seq) SELECT profile, hash, '', '` + folderState + pixel + `/1', 'true', 0, id FROM library_photos LIMIT 10000`,
+	} {
+		if _, err := c.db.Exec(q); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Run("worked out", func(b *testing.B) {
+		for b.Loop() {
+			if set, err := c.workOutHidden(`["` + pixel + `"]`); err != nil || len(set.keys) != 10_000 {
+				b.Fatal(len(set.keys), err)
+			}
+		}
+	})
+	b.Run("overview", func(b *testing.B) {
+		for b.Loop() {
+			years, err := c.CountsByYear(nil)
+			if err == nil {
+				_, err = c.CountedAgain(nil)
+			}
+			if err != nil || years[""] != 90_000 {
+				b.Fatal(years, err)
+			}
+		}
+	})
+	b.Run("grid", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := c.Page(Filter{Grid: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("month", func(b *testing.B) {
+		for b.Loop() {
+			if _, _, err := c.Month("ron", undatedMonth); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

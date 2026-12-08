@@ -72,6 +72,15 @@
 	const albumId = $derived(place.kind === 'album' ? place.id : '');
 	// A phone's folder (PF2): named as the sidebar names it, its one option in the ⋯.
 	const folder = $derived(place.kind === 'folder' ? phoneFolder(place.phone, place.id) : undefined);
+	// Counts the folder shown hidden or shown again, not a page changed: its
+	// line cross-fades on those alone.
+	const line = { at: '', hidden: false, flips: 0 };
+	const flips = $derived.by(() => {
+		const at = place.kind === 'folder' && folder ? `${place.phone}/${place.id}` : '';
+		if (at && at === line.at && folder?.hidden !== line.hidden) line.flips++;
+		[line.at, line.hidden] = [at, !!folder?.hidden];
+		return line.flips;
+	});
 	const inAlbum = $derived(!!albumId);
 	const emptyAlbum = $derived(inAlbum && loaded && list.length === 0);
 	// Add photos from an empty album (AL1b) holds while the photos are picked in All photos.
@@ -620,14 +629,17 @@
 					{/if}
 				</div>
 				<p aria-live={loaded ? 'polite' : 'off'} hidden={emptyAlbum}>
-					{subtitle}{loaded ? '' : '…'}
-					{#if where}
-						<span class="state {where.kind}">
-							·
-							{#if where.kind === 'ok'}<Icon name="check-circle" size={14} />{:else if where.kind === 'missing'}<Icon name="exclamation-circle" size={14} />{:else}<Icon name="hourglass-split" size={14} />{/if}
-							{where.label}
-						</span>
-					{/if}
+					<!-- The whole line cross-fades: nothing after it jumps as its width changes. -->
+					<span class="stack">{#key flips}<span in:swap out:swap={{ leaving: true }}>
+						{subtitle}{loaded ? '' : '…'}
+						{#if where}
+							<span class="state {where.kind}">
+								·
+								{#if where.kind === 'ok'}<Icon name="check-circle" size={14} />{:else if where.kind === 'missing'}<Icon name="exclamation-circle" size={14} />{:else}<Icon name="hourglass-split" size={14} />{/if}
+								{where.label}
+							</span>
+						{/if}
+					</span>{/key}</span>
 				</p>
 				{#if place.kind === 'missing' && list.length > 0}
 					<div class="out">
@@ -807,6 +819,12 @@
 		margin-top: var(--space-8);
 		font-size: var(--text-body);
 		color: var(--muted);
+	}
+	.stack {
+		display: inline-grid;
+	}
+	.stack > span {
+		grid-area: 1 / 1;
 	}
 	.out {
 		display: flex;

@@ -300,7 +300,7 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 	if err != nil {
 		return err
 	}
-	hidden, err := c.phoneHidden(func(p string) bool { return p == profile }, where, args...)
+	hidden, err := c.phoneHidden()
 	if err != nil {
 		return err
 	}
@@ -345,7 +345,7 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 			p.Live, _ = row[6].(string)
 			source, _ := row[7].(string)
 			p.Guessed = DateSource(source).Guessed()
-			p.Hidden = len(hidden) > 0 && hidden[Key{p.Hash, profile}]
+			p.Hidden = hidden.keys[Key{p.Hash, profile}]
 			each(p)
 			for _, copy := range copies[p.Hash] {
 				p.Copy = copy

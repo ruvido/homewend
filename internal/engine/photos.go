@@ -1131,6 +1131,10 @@ func About(k library.Key) (PhotoAbout, error) {
 	_, sources, err = c.About(k)
 	for _, s := range sources {
 		if name, ok := strings.CutPrefix(s, library.LocalSource); ok {
+			// A phone's backups are said by its name, as a card's.
+			if phone, ok := strings.CutPrefix(s, library.PhoneSource); ok {
+				name = phone
+			}
 			about.Local = append(about.Local, name)
 		} else {
 			about.Accounts = append(about.Accounts, s)

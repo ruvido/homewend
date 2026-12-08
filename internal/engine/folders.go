@@ -17,20 +17,25 @@ type PhoneFolders struct {
 	Folders []library.FolderCount `json:"folders"`
 }
 
-// phoneSet is who the paired phones are, as a catalog's hidden rule needs it;
+// phoneSet is who the phones are, as a catalog's hidden rule needs it;
 // none when phones.json cannot be read, and then nothing is hidden.
 func phoneSet() library.PhoneSet {
-	var s library.PhoneSet
 	p, err := LoadPhones()
 	if err != nil {
-		return s
+		return library.PhoneSet{}
 	}
+	return phoneSetOf(p)
+}
+
+// phoneSetOf is phoneSet of phones.json as read.
+func phoneSetOf(p Phones) library.PhoneSet {
+	var s library.PhoneSet
 	for _, ph := range p.Phones {
 		s.IDs = append(s.IDs, ph.ID)
-		s.Accounts = append(s.Accounts, library.LocalSource+ph.Name)
+		s.Names = append(s.Names, ph.Name)
 	}
 	for _, u := range p.Unpaired {
-		s.Accounts = append(s.Accounts, library.LocalSource+u.Name)
+		s.Names = append(s.Names, u.Name)
 	}
 	return s
 }

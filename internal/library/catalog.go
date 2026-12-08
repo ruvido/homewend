@@ -752,12 +752,12 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 		return nil, err
 	}
 	if f.Grid {
-		hidden, err := c.phoneHiddenShown(f.Hidden)
+		hidden, err := c.phoneHidden()
 		if err != nil {
 			return nil, err
 		}
 		for i := range photos {
-			photos[i].Hidden = len(hidden) > 0 && hidden[photos[i].Key()]
+			photos[i].Hidden = hidden.keys[photos[i].Key()]
 		}
 	}
 	// Before the edits: a copy with none shows its file's turn.
@@ -863,7 +863,7 @@ func (c *Catalog) gridStills(hidden []string) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	out, more, err := c.notPhoneHidden("library_photos", hidden)
+	out, more, err := c.notPhoneHidden("library_photos")
 	return clause + out, append(args, more...), err
 }
 

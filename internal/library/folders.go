@@ -4,13 +4,14 @@
 package library
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,11 +55,47 @@ type FolderRecord struct {
 	Ago    *int64
 }
 
-// PhoneSet is who the paired phones are, as the hidden rule needs them: their
-// ids, and the accounts the photos they backed up were brought in under,
-// those of the phones unpaired too.
+// PhoneSet is who the phones are, as the hidden rule needs them: the ids of
+// those paired, and the names of all, unpaired too, whose backups older
+// versions recorded as an import's, LocalSource and the name (moveBackups).
 type PhoneSet struct {
-	IDs, Accounts []string
+	IDs, Names []string
+}
+
+// PhoneSource begins the source of the photos a phone backed up, followed by
+// its name: under LocalSource, as a card's, but never an import's, whose
+// name is a folder's or a card's and has no "/".
+const PhoneSource = LocalSource + "phone/"
+
+// MoveBackups gives the phones' backups that older versions recorded as an
+// import's their own source. Done once, before this version records the first
+// backup or folder (no phone source yet): an import made after is told from
+// them, and none before is.
+// shortcut: a folder imported before under a phone's very name is taken as
+// its backups; nothing recorded tells them apart.
+func (c *Catalog) MoveBackups() error {
+	// Read first: a backup of thousands asks at every photo, and takes no write lock for it.
+	if moved, err := phoneSourced(c.db); err != nil || moved {
+		return err
+	}
+	return c.inTx(c.moveBackups)
+}
+
+// phoneSourced is whether any photo has a phone's own source yet.
+func phoneSourced(q querier) (moved bool, err error) {
+	err = q.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM owners WHERE account GLOB ?)`, PhoneSource+"*").Scan(&moved)
+	return moved, err
+}
+
+func (c *Catalog) moveBackups(tx *sql.Tx) error {
+	moved, err := phoneSourced(tx)
+	if err != nil || moved || len(c.Phones.Names) == 0 {
+		return err
+	}
+	names, _ := json.Marshal(c.Phones.Names)
+	_, err = tx.Exec(`UPDATE OR REPLACE owners SET account = ? || substr(account, ?)
+		WHERE account IN (SELECT ? || value FROM json_each(?))`, PhoneSource, len(LocalSource)+1, LocalSource, string(names))
+	return err
 }
 
 // isFolderID is whether id may name a folder: a MediaStore bucket id.
@@ -276,81 +313,93 @@ func (c *Catalog) InFolder(phone, id string) ([]Key, error) {
 		WHERE f.phone = ? AND f.id = ? AND NOT f.gone`, phone, id))
 }
 
-// phoneHidden are the photos of the libraries keep keeps that All photos
-// leaves out: each phone that says a folder for it says a hidden one, and
-// nothing else brought it, no import, no Takeout, no other library showing
-// it. Worked out over every library, so that the window and a phone agree;
-// few, read by the folders' members. where, of library_photos with its
-// arguments after, narrows the photos looked at: a month's.
-func (c *Catalog) phoneHidden(keep func(profile string) bool, where string, args ...any) (map[Key]bool, error) {
-	hidden := map[Key]bool{}
-	if kept, err := hasTable(c.db, "phone_folders"); err != nil || !kept || len(c.Phones.IDs) == 0 {
-		return hidden, err
-	}
-	ids, _ := json.Marshal(c.Phones.IDs)
-	if where != "" {
-		where = ` AND m.hash IN (SELECT hash FROM library_photos WHERE 1` + where + `)`
-	}
-	keys, err := keysOf(c.db.Query(`SELECT m.hash, m.profile FROM phone_folders f JOIN extra_marks m
-		ON `+inFolderRow+`
-		WHERE NOT f.gone AND f.phone IN (SELECT value FROM json_each(?))`+where+`
-		GROUP BY m.profile, m.hash HAVING MIN(f.hidden) = 1`, append([]any{string(ids)}, args...)...))
-	if err != nil || len(keys) == 0 {
-		return hidden, err
-	}
-	list, _ := json.Marshal(keys)
-	accounts, _ := json.Marshal(c.Phones.Accounts)
-	// Brought by something else than a phone: an account not a phone's, or
-	// none known (recorded before sources were kept).
-	others, err := keysOf(c.db.Query(`SELECT p.hash, p.profile FROM library_photos p
-		WHERE (p.hash, p.profile) IN (SELECT value ->> 'hash', value ->> 'profile' FROM json_each(?1))
-		AND (NOT EXISTS (SELECT 1 FROM owners o WHERE o.photo = p.id)
-		  OR EXISTS (SELECT 1 FROM owners o WHERE o.photo = p.id AND o.account NOT IN (SELECT value FROM json_each(?2))))`, string(list), string(accounts)))
-	if err != nil {
-		return nil, err
-	}
-	hashes := map[string]bool{}
-	for _, k := range keys {
-		hidden[k], hashes[k.Hash] = true, true
-	}
-	for _, k := range others {
-		delete(hidden, k)
-	}
-	// Another library showing it shows it.
-	all, _ := json.Marshal(slices.Collect(maps.Keys(hashes)))
-	copies, err := keysOf(c.db.Query(`SELECT hash, profile FROM library_photos p WHERE hash IN (SELECT value FROM json_each(?)) AND `+c.listed("p"), string(all)))
-	if err != nil {
-		return nil, err
-	}
-	shown := map[string]bool{}
-	for _, k := range copies {
-		if !hidden[k] {
-			shown[k.Hash] = true
-		}
-	}
-	for k := range hidden {
-		if shown[k.Hash] || !keep(k.Profile) {
-			delete(hidden, k)
-		}
-	}
-	return hidden, nil
+// hiddenSet is what phoneHidden works out: the photos All photos leaves out,
+// and their ids as a JSON array, for a count to leave them out by.
+type hiddenSet struct {
+	keys map[Key]bool
+	ids  string
 }
 
-// phoneHiddenShown are the photos of the libraries not hidden that All
-// photos leaves out (phoneHidden).
-func (c *Catalog) phoneHiddenShown(hidden []string) (map[Key]bool, error) {
-	return c.phoneHidden(func(p string) bool { return !slices.Contains(hidden, p) }, "")
+// hiddenKept is the last hiddenSet worked out, and of what: the catalog as
+// written and the phones paired. The overview, the grid, a search and the
+// phones' lists all ask it, again and again while nothing changes. Held while
+// one is worked out, so that two asking at once wait for one answer.
+var hiddenKept struct {
+	sync.Mutex
+	written Written
+	phones  string
+	set     hiddenSet
+}
+
+// phoneHidden are the photos All photos leaves out: each phone that says a
+// folder for one says a hidden one, and only phones brought it, no import,
+// no Takeout, no other library showing it. Worked out over every library,
+// so that the window and a phone agree, once for each write of the catalog.
+func (c *Catalog) phoneHidden() (hiddenSet, error) {
+	if kept, err := hasTable(c.db, "phone_folders"); err != nil || !kept || len(c.Phones.IDs) == 0 {
+		return hiddenSet{}, err
+	}
+	written, err := c.Written()
+	list, _ := json.Marshal(c.Phones.IDs)
+	phones := string(list)
+	hiddenKept.Lock()
+	defer hiddenKept.Unlock()
+	if err == nil && hiddenKept.written == written && hiddenKept.phones == phones {
+		return hiddenKept.set, nil
+	}
+	set, werr := c.workOutHidden(phones)
+	if werr != nil {
+		return hiddenSet{}, werr
+	}
+	// One whose state cannot be read is not kept: nothing would say it changed.
+	if err == nil {
+		hiddenKept.written, hiddenKept.phones, hiddenKept.set = written, phones, set
+	}
+	return set, nil
+}
+
+// workOutHidden is phoneHidden of the paired phones, a JSON array, read
+// from the catalog. Few photos, read by the folders' members.
+func (c *Catalog) workOutHidden(phones string) (hiddenSet, error) {
+	set := hiddenSet{keys: map[Key]bool{}}
+	rows, err := c.db.Query(`WITH said AS (
+		  SELECT p.id, p.hash FROM phone_folders f JOIN extra_marks m ON `+inFolderRow+`
+		  JOIN library_photos p ON p.hash = m.hash AND p.profile = m.profile
+		  WHERE NOT f.gone AND f.phone IN (SELECT value FROM json_each(?))
+		  GROUP BY p.id HAVING MIN(f.hidden) = 1),
+		-- Brought by phones alone; none known (recorded before sources were kept) is not.
+		alone AS (SELECT * FROM said s WHERE EXISTS (SELECT 1 FROM owners o WHERE o.photo = s.id)
+		  AND NOT EXISTS (SELECT 1 FROM owners o WHERE o.photo = s.id AND o.account NOT GLOB '`+PhoneSource+`*'))
+		SELECT p.id, p.hash, p.profile FROM alone a JOIN library_photos p ON p.id = a.id
+		-- Another library showing it shows it.
+		WHERE NOT EXISTS (SELECT 1 FROM library_photos q WHERE q.hash = a.hash AND q.id NOT IN (SELECT id FROM alone) AND `+c.listed("q")+`)`, phones)
+	if err != nil {
+		return set, err
+	}
+	defer rows.Close()
+	all := []int64{}
+	for rows.Next() {
+		var id int64
+		var k Key
+		if err := rows.Scan(&id, &k.Hash, &k.Profile); err != nil {
+			return set, err
+		}
+		set.keys[k] = true
+		all = append(all, id)
+	}
+	list, _ := json.Marshal(all)
+	set.ids = string(list)
+	return set, rows.Err()
 }
 
 // notPhoneHidden is the SQL a count of All photos adds to its WHERE, of the
-// table t, and its arguments: the photos phoneHiddenShown leaves out.
-func (c *Catalog) notPhoneHidden(t string, hidden []string) (string, []any, error) {
-	keys, err := c.phoneHiddenShown(hidden)
-	if err != nil || len(keys) == 0 {
+// table t, and its arguments: the photos phoneHidden leaves out.
+func (c *Catalog) notPhoneHidden(t string) (string, []any, error) {
+	set, err := c.phoneHidden()
+	if err != nil || len(set.keys) == 0 {
 		return "", nil, err
 	}
-	list, _ := json.Marshal(slices.Collect(maps.Keys(keys)))
-	return ` AND (` + t + `.hash, ` + t + `.profile) NOT IN (SELECT value ->> 'hash', value ->> 'profile' FROM json_each(?))`, []any{string(list)}, nil
+	return ` AND ` + t + `.id NOT IN (SELECT value FROM json_each(?))`, []any{set.ids}, nil
 }
 
 // keysOf reads rows of a hash and a profile.
