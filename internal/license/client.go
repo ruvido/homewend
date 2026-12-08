@@ -16,8 +16,9 @@ import (
 	"net/http"
 )
 
-// BaseURL is the license server's; tests alone point it at a fake one.
-var BaseURL = "https://license.homewend.app"
+// BaseURL is the license server's, a plugin of the homewend.app site; tests
+// alone point it at a fake one.
+var BaseURL = "https://homewend.app/api/plugins/license"
 
 // ErrNoAnswer is the server not reached, or failing on its side: the caller
 // keeps what it had and asks again later.
