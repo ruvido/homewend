@@ -413,7 +413,7 @@ export const text = {
 	importCopyingFolder: 'Copying.',
 	importLinking: 'Linking.',
 	importFinishing: 'Finishing.',
-	importFinishingFiles: (n: string, of: string) => `${n} of ${of} files`,
+	importFinishingFiles: (of: string) => `of ${of} files`,
 	ofN: (n: string) => `of ${n}`,
 	importUnpacking: 'Unpacking.',
 	ofDownloaded: (n: string) => `of ${n} downloaded files`,

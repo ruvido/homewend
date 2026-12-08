@@ -538,7 +538,7 @@
 				<div class="track"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">
-					{#if finishing}<div><span>{text.importFinishingFiles(im.n.toLocaleString('en'), im.of.toLocaleString('en'))}</span></div>
+					{#if finishing}<div><b>{im.n.toLocaleString('en')}</b><span>{text.importFinishingFiles(im.of.toLocaleString('en'))}</span></div>
 					{:else if im.of > 0}<div><b>{im.n.toLocaleString('en')}</b><span>{(takeout ? text.ofDownloaded : text.ofN)(im.of.toLocaleString('en'))}</span></div>{/if}
 					{#if im.bytes > 0}<div><b>{bytes(im.moved)}</b><span>{text.ofN(bytes(im.bytes))}</span></div>{/if}
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
