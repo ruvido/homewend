@@ -234,7 +234,7 @@ func TestANegativesPicturesAreItsPrint(t *testing.T) {
 	}
 	s, _ := LoadSettings()
 	list, err := Photos(s, "", "", false, "", 0)
-	if err != nil || len(list.Photos) != 1 || list.Photos[0].Positive != positive || list.Photos[0].Edit == "" || list.Photos[0].Film {
+	if err != nil || len(list.Photos) != 1 || list.Photos[0].Positive != positive || list.Photos[0].Edit == "" || list.Photos[0].Film || !list.Photos[0].Raw {
 		t.Fatalf("listed %+v %v", list, err)
 	}
 	// A raw file developed here only where the helper is.

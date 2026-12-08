@@ -27,9 +27,10 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { askAgain } from '#lib/retry.js';
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { pathOf, pictureOf, turned, type GridPhoto } from '#lib/api.js';
-	import Menu, { folderItems } from './Menu.svelte';
+	import { pictureOf, turned, type GridPhoto } from '#lib/api.js';
+	import Menu, { type MenuItem } from './Menu.svelte';
 	import { Opener } from '#lib/menu.svelte.js';
+	import { dragOut } from '#lib/photos.js';
 	import { colourOf, initials } from '#lib/library.js';
 	import { swap } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
@@ -42,7 +43,8 @@
 		onselect,
 		withYear = true,
 		view,
-		settled = true
+		settled = true,
+		menu
 	}: {
 		photos: GridPhoto[];
 		header?: Snippet;
@@ -57,6 +59,8 @@
 		view?: unknown;
 		/** The list is whole: what comes after has arrived, what comes before is still being read. */
 		settled?: boolean;
+		/** The right-click's menu for these tiles: the selection, or the one tile. */
+		menu?: (tiles: GridPhoto[]) => MenuItem[];
 	} = $props();
 
 	// The design's tile: at least 104px, as many columns as fit, gap 8.
@@ -74,18 +78,16 @@
 	let down = $state(true);
 	let headerHeight = $state(0);
 
-	// A photo's menu, at the end of its tile: its folder, its path.
-	const opener = new Opener<{ path: string }>();
+	// A photo's menu, at the pointer (GV3, GV4): on a tile picked, for all
+	// those picked; on another, for it alone, marked while the menu is open.
+	const opener = new Opener<{ items: MenuItem[]; at: { x: number; y: number } }>();
+	const menuOn = $derived(opener.menu?.anchor.dataset.id);
 	function context(e: MouseEvent) {
 		const on = (e.target as Element).closest<HTMLElement>('.tile');
 		const p = photoAt(e);
-		if (on && p) opener.open(e, () => pathOf(p), on);
-	}
-	// Dragged out of the window, a photo is its file, handed to the system's
-	// drag as the file manager hands one: the original goes where it is dropped.
-	function drag(e: DragEvent, p: GridPhoto) {
-		e.preventDefault();
-		pathOf(p).then(({ path }) => window.shell?.dragFile(path), () => {});
+		if (!on || !p || !menu) return;
+		const items = menu(selected?.has(p.id) ? photos.filter((x) => selected.has(x.id)) : [p]);
+		if (items.length) opener.open(e, async () => ({ items, at: { x: e.clientX, y: e.clientY } }), on);
 	}
 
 	// The tile under the pointer.
@@ -267,7 +269,7 @@
 		oncontextmenu={context}
 		ondragstart={(e) => {
 			const p = photoAt(e);
-			if (p) drag(e, p);
+			if (p) dragOut(e, p);
 		}}
 		onloadcapture={(e) => {
 			const img = e.target as HTMLImageElement;
@@ -290,7 +292,7 @@
 					{#each row.items as p (p.id)}
 						<button
 							class="tile"
-							class:on={selected?.has(p.id)}
+							class:on={selected?.has(p.id) || menuOn === p.id}
 							class:arrived={arrived.has(p.id)}
 							data-id={p.id}
 							draggable={!!window.shell}
@@ -301,10 +303,11 @@
 								style:transform={turned(p)}
 								use:shown
 							/>
-							{#if p.video || p.copies}
-								<!-- Few have either: one thing to ask of every tile. -->
+							{#if p.video || p.raw || p.copies}
+								<!-- Few have any: one thing to ask of every tile. -->
 								<span class="corner">
 									{#if p.video}<span class="video"><Icon name="play-fill" size={14} /></span>{/if}
+									{#if p.raw}<span class="raw">{text.raw}</span>{/if}
 									<!-- W2: whose copies it stands for, overlapped. -->
 									{#if p.copies}<span class="owners">{#each p.copies as c (c.id)}<span class="avatar" style:background={colourOf(c.of ?? 0)} title={c.profile}>{letterOf(c.profile)}</span>{/each}</span>{/if}
 								</span>
@@ -312,6 +315,10 @@
 							<!-- A copy, and an edited photo: icon only, top right (canvas CP1). -->
 							{#if p.copy || p.edit || p.newer}
 								<span class="marks" in:swap>{#if p.copy}<Icon name="copy" size={14} />{/if}{#if p.edit || p.newer}<Icon name="sliders" size={14} />{/if}</span>
+							{/if}
+							<!-- A heart, bottom left (GV1); where a missing file's badge is, none. -->
+							{#if p.favorite && !p.missing}
+								<span class="heart" in:swap out:swap={{ leaving: true }}><Icon name="heart-fill" size={14} /></span>
 							{/if}
 							{#if p.missing}<span class="gone" title={text.notOnDisk}><Icon name="file-earmark-x" size={14} /></span>{/if}
 							<!-- Only where it can be seen: a tile is as little as it can be. -->
@@ -325,7 +332,7 @@
 		{/each}
 	</div>
 </div>
-{#if opener.menu}<Menu items={folderItems(opener.menu.path, true)} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
+{#if opener.menu}<Menu items={opener.menu.items} at={opener.menu.at} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
 
 <style>
 	/* Its own ground: one the compositor scrolls by itself. */
@@ -413,6 +420,25 @@
 	}
 	.owners {
 		display: flex;
+	}
+	/* The design system's tile marks (GV1): a heart in its shadow, RAW on its scrim. */
+	.heart {
+		position: absolute;
+		left: var(--space-6);
+		bottom: var(--space-6);
+		display: grid;
+		color: var(--on-photo);
+		filter: drop-shadow(0 0 var(--space-2) var(--scrim)) drop-shadow(0 var(--size-hairline) var(--space-2) var(--scrim));
+	}
+	.raw {
+		padding: 0 var(--space-4);
+		border-radius: var(--radius-4);
+		background: var(--scrim-photo-mid);
+		color: var(--on-photo);
+		font-size: var(--text-footnote);
+		line-height: var(--lh-footnote);
+		font-weight: var(--weight-bold);
+		letter-spacing: var(--tracking-caps);
 	}
 	.marks {
 		position: absolute;

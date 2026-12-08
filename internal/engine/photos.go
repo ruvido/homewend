@@ -21,6 +21,7 @@ import (
 
 	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/library"
+	"github.com/ruvido/homewend/internal/raw"
 	"github.com/ruvido/homewend/internal/thumb"
 )
 
@@ -40,6 +41,8 @@ type GridPhoto struct {
 	// empty when the date is known.
 	Guessed string `json:"guessed,omitempty"`
 	Video   bool   `json:"video,omitempty"`
+	// Raw: a camera's raw file, told by its name as raw.Is tells it.
+	Raw bool `json:"raw,omitempty"`
 	// Missing: its file is gone from the library, deleted or moved by hand.
 	Missing bool `json:"missing,omitempty"`
 	// Turn: quarter turns anticlockwise the person gave it, of one with no Edit.
@@ -303,7 +306,7 @@ func Photos(s Settings, year, album string, noDate bool, view string, limit int)
 		if p.Edit != "" || p.Newer || isGone[library.Key{Hash: p.Live, Profile: p.Profile}] {
 			p.Live = ""
 		}
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live}
+		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live}
 		if p.Origin != library.OriginCamera && p.Origin != library.OriginOther {
 			out[i].Origin = p.Origin
 		}
@@ -1047,7 +1050,7 @@ func Latest(n int, after int64, source string) (PhotoList, error) {
 	out := make([]GridPhoto, len(list))
 	prints := printsHere()
 	for i, p := range list {
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Video: library.IsVideo(p.Name), Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Positive: library.PositiveName(p.Negative), Film: prints(p.Name)}
+		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Positive: library.PositiveName(p.Negative), Film: prints(p.Name)}
 	}
 	return listOf(out, profiles), err
 }

@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- The window's one menu, as macOS draws one: a right click's, whose arrow
      touches the end of the row it is for, its first item on the row's centre
-     line, or a toolbar button's pull-down, under it. -->
+     line, or a toolbar button's pull-down, under it; a photo's opens at the
+     pointer. -->
 <script module lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
 	import type { IconName } from '#lib/icons.js';
@@ -18,33 +19,28 @@
 				/** Said after the label, in grey: "not saved". */
 				detail?: string;
 				danger?: boolean;
+				/** Its key, at the row's end: "⌘C". */
+				trailing?: string;
+				/** Shown, greyed: what this screen offers, not for what it is on. */
+				disabled?: boolean;
 				run: () => void | Promise<void>;
 		  }
 		| { separator: true };
 
-	/** A folder's two items, or a photo's: open it, copy its path. The path
-	 *  may be asked of the engine only when an item is chosen. */
-	export function folderItems(path: string | (() => Promise<string>), file = false): MenuItem[] {
+	/** A folder's two items: open it, copy its path. The path may be asked
+	 *  of the engine only when an item is chosen. */
+	export function folderItems(path: string | (() => Promise<string>)): MenuItem[] {
 		const where = async () => (typeof path === 'string' ? path : path());
 		return [
 			{
 				icon: 'folder2-open',
 				label: text.openInFolder,
-				// A photo's folder opens with the photo picked in it.
-				run: async () => {
-					const p = await where();
-					if (file) window.shell?.showInFolder(p);
-					else window.shell?.openFolder(p);
-				}
+				run: async () => window.shell?.openFolder(await where())
 			},
 			{
 				icon: 'copy',
 				label: text.copyFolderPath,
-				// The folder's path, as the item says, also for a photo.
-				run: async () => {
-					const p = await where();
-					await navigator.clipboard.writeText(file ? p.replace(/[\\/][^\\/]*$/, '') : p);
-				}
+				run: async () => navigator.clipboard.writeText(await where())
 			}
 		];
 	}
@@ -57,6 +53,7 @@
 		items,
 		anchor,
 		pulldown = false,
+		at,
 		onclose
 	}: {
 		items: MenuItem[];
@@ -67,6 +64,9 @@
 		/** A toolbar button's pull-down: under the button, its left edge on
 		 *  the button's, with no arrow. */
 		pulldown?: boolean;
+		/** Opened at the pointer, as a photo's: its corner there, no arrow,
+		 *  kept inside the window. */
+		at?: { x: number; y: number };
 		onclose: () => void;
 	} = $props();
 
@@ -75,15 +75,16 @@
 	$effect.pre(() => {
 		opener = anchor;
 	});
-	const at = $derived(opener.getBoundingClientRect());
+	const box = $derived(opener.getBoundingClientRect());
 	let innerWidth = $state(Infinity);
 	let width = $state(0);
+	let height = $state(0);
 	// The first row's centre from the menu's top, measured: the arrow points
 	// from there, and that is the line put on the row's centre.
 	let first = $state(0);
 	// Where the window ends, the menu opens to the left of its row instead.
 	let arrow = $state(0);
-	const flip = $derived(at.right + arrow + width > innerWidth);
+	const flip = $derived(box.right + arrow + width > innerWidth);
 	const checks = $derived(items.some((i) => 'check' in i && i.check !== undefined));
 
 	let bubble = $state<HTMLElement>();
@@ -111,7 +112,7 @@
 		return () => gone.disconnect();
 	});
 
-	const rows = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+	const rows = () => [...(bubble?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
 	// The arrows walk the rows, round from the last to the first.
 	function step(by: number) {
 		const all = rows();
@@ -176,14 +177,15 @@
 <div
 	bind:this={bubble}
 	bind:offsetWidth={width}
+	bind:offsetHeight={height}
 	out:swap={{ leaving: true }}
 	class="menu"
-	class:arrow={!pulldown}
-	class:flip={!pulldown && flip}
+	class:arrow={!pulldown && !at}
+	class:flip={!pulldown && !at && flip}
 	style:--tip="{first}px"
-	style:left={pulldown ? `min(${at.left}px, calc(100vw - ${width}px - var(--space-8)))` : `${flip ? at.left - arrow - width : at.right + arrow}px`}
-	style:top={pulldown ? `calc(${at.bottom}px + var(--space-4))` : `${at.top + at.height / 2 - first}px`}
-	style:max-height={pulldown ? `calc(100vh - ${at.bottom}px - var(--space-4) - var(--space-8))` : undefined}
+	style:left={at ? `min(${at.x}px, calc(100vw - ${width}px - var(--space-8)))` : pulldown ? `min(${box.left}px, calc(100vw - ${width}px - var(--space-8)))` : `${flip ? box.left - arrow - width : box.right + arrow}px`}
+	style:top={at ? `max(var(--space-8), min(${at.y}px, calc(100vh - ${height}px - var(--space-8))))` : pulldown ? `calc(${box.bottom}px + var(--space-4))` : `${box.top + box.height / 2 - first}px`}
+	style:max-height={pulldown ? `calc(100vh - ${box.bottom}px - var(--space-4) - var(--space-8))` : undefined}
 	role="menu"
 	tabindex="-1"
 	onpointerleave={() => picked < 0 && bubble?.focus({ preventScroll: true })}
@@ -197,12 +199,14 @@
 				aria-checked={checks ? !!item.check : undefined}
 				class:danger={item.danger}
 				class:flash={picked === i}
+				disabled={item.disabled}
 				onpointermove={(e) => picked < 0 && e.currentTarget.focus({ preventScroll: true })}
 				onclick={() => pick(item, i)}
 			>
 				{#if checks}<span class="check">{#if item.check}<Icon name="check-lg" />{/if}</span>{/if}
 				{#if item.icon}<Icon name={item.icon} />{/if}
 				<span class="label">{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>
+				{#if item.trailing}<span class="trailing">{item.trailing}</span>{/if}
 			</button>
 		{/if}
 	{/each}
@@ -284,6 +288,18 @@
 		align-items: baseline;
 		gap: var(--space-8);
 		white-space: nowrap;
+	}
+	.trailing {
+		margin-left: auto;
+		padding-left: var(--space-24);
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	button:disabled,
+	button:disabled :global(svg),
+	button:disabled .trailing {
+		color: var(--faint);
 	}
 	small {
 		color: var(--muted);

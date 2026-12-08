@@ -227,8 +227,8 @@ func TestASmallFrameIsDrawnFromEnough(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := Photos(Settings{}, "", "", false, "", 0)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(list.Photos) == 0 || list.Photos[0].Raw {
+		t.Fatalf("listed %+v %v", list, err)
 	}
 	k := library.Key{Hash: hash, Profile: "ron"}
 	small, _, err := Thumbnail(context.Background(), k, list.Photos[0].Edit, "")

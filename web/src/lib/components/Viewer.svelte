@@ -16,10 +16,15 @@
 	import { bytes, takenAt } from '#lib/format.js';
 	import { app } from '#lib/app.svelte.js';
 	import Avatar from './Avatar.svelte';
+	import Menu, { type MenuItem } from './Menu.svelte';
+	import { Opener } from '#lib/menu.svelte.js';
+	import { copyPhotos, dragOut, isDelete, photoItems } from '#lib/photos.js';
 
 	let {
 		photos,
 		index = $bindable(),
+		info = $bindable(false),
+		editing = $bindable(false),
 		actsOf = () => [],
 		editable = true,
 		held = false,
@@ -33,6 +38,10 @@
 	}: {
 		photos: GridPhoto[];
 		index: number | null;
+		/** Info, open on the right (V2): it stays open from photo to photo. */
+		info?: boolean;
+		/** ED1: the editor open on the photo shown; the keys are its. */
+		editing?: boolean;
 		/** Archive, Delete, Restore…: the page's for a photo, beside Rotate and Change date… (Q6). */
 		actsOf?: (ps: GridPhoto[]) => MarkAct[];
 		/** Rotate and Change date… offered. */
@@ -56,8 +65,6 @@
 	let beat = $state('');
 	// K3: this one photo given a date, as the library's selection is (K2).
 	let dating = $state(false);
-	// ED1: the editor open on the photo shown; the keys are its.
-	let editing = $state(false);
 
 	const tile = $derived(index === null ? null : photos[index]);
 	// W3: a photo two people have opens on the first one's copy; the other's
@@ -278,8 +285,6 @@
 	const email = (id: string) => app.overview?.accounts.find((x) => x.id === id)?.email ?? id;
 	const from = $derived(about ? [...about.accounts.map(email), ...about.local] : []);
 	const beside = $derived(about ? [...about.albums, ...from].map((x) => ` · ${x}`).join('') : '');
-	// Info, open on the right (V2): it stays open from photo to photo.
-	let info = $state(false);
 	// What its file says: read only while Info shows it, of this photo alone.
 	let file = $state<PhotoFile | null>(null);
 	$effect(() => {
@@ -311,13 +316,14 @@
 	});
 
 	// Delete, of the page's acts for this photo: its key and its tooltip.
-	const del = $derived(p ? actsOf([p]).find((a) => a.state === 'trashed' && a.on) : undefined);
+	const del = $derived(p ? actsOf([p]).find(isDelete) : undefined);
 	const move = (d: number) => {
 		if (index !== null) index = Math.max(0, Math.min(photos.length - 1, index + d));
 	};
 	function key(e: KeyboardEvent) {
 		// A key the page's dialog took is not the viewer's, its dialog closed by it.
-		if (held || editing || e.defaultPrevented) return;
+		// Nor one the menu open takes.
+		if (held || editing || e.defaultPrevented || (e.target as Element).closest?.('[role=menu]')) return;
 		if (index === null) return;
 		// A dialog over it takes the keys; Esc closes it.
 		if (dating || takingOut) {
@@ -343,6 +349,8 @@
 		const turnable = can && !video && !p.newer;
 		const run: (() => void) | false =
 			mod && e.key.toLowerCase() === 'i' ? () => (info = !info)
+			// Text chosen in Info is the text's to copy.
+			: mod && e.key.toLowerCase() === 'c' ? !p.missing && !!window.shell && !getSelection()?.toString() && (() => copyPhotos([p]))
 			// By the key's place, not its letter: [ needs AltGr on some layouts.
 			: mod && e.code === 'BracketLeft' ? turnable && (() => turnIt(false))
 			: mod && e.code === 'BracketRight' ? turnable && (() => turnIt(true))
@@ -356,6 +364,24 @@
 		if (!run) return;
 		e.preventDefault();
 		run();
+	}
+
+	// The photo's menu, the grid's (GV2), at the pointer: what the header offers.
+	const opener = new Opener<{ items: MenuItem[]; at: { x: number; y: number } }>();
+	function context(e: MouseEvent) {
+		if (!p) return;
+		const photo = p;
+		const items = photoItems([photo], photo.missing ? {} : {
+			info: () => (info = true),
+			favorite: editable ? (on) => ((beat = photo.id), onfavorite?.(photo, on)) : undefined,
+			edit: editable ? () => (editing = true) : undefined,
+			rotate: editable ? () => turnIt(false) : undefined,
+			makeCopy: editable && oncopy ? () => oncopy(photo) : undefined,
+			date: editable ? () => (dating = true) : undefined,
+			acts: actsOf([photo]),
+			act: (a) => onact?.(a, photo)
+		});
+		opener.open(e, async () => ({ items, at: { x: e.clientX, y: e.clientY } }), e.currentTarget as HTMLElement);
 	}
 </script>
 
@@ -415,7 +441,8 @@
 		</header>
 		<div class="body">
 			<div class="main">
-				<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH}>
+				<!-- Dragged out, as a tile is: the original goes where it is dropped. -->
+				<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH} oncontextmenu={context} ondragstart={(e) => p && !p.missing && window.shell && dragOut(e, p)} role="presentation">
 					{#key p.id}
 						{#if p.missing}
 							<!-- Its file is gone: what is left is its thumbnail, faded. -->
@@ -500,6 +527,7 @@
 			{/if}
 		</div>
 	</div>
+	{#if opener.menu}<Menu items={opener.menu.items} at={opener.menu.at} anchor={opener.menu.anchor} onclose={opener.close} />{/if}
 	{#if editing}
 		<Editor
 			photo={p}

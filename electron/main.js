@@ -4,7 +4,7 @@
 // The desktop app is a window on the page "homewend ui" serves. It has no
 // interface and no logic of its own: it starts the engine, shows its address,
 // and stops it when the app quits.
-const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, Notification, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, screen, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -242,6 +242,17 @@ async function open() {
 		// The app's icon under the pointer: decoding the photo itself, which
 		// may be a 50 MB original, would hold the window up.
 		event.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON).resize({ width: 64 }) });
+	});
+	// A photo copied is its picture, as the engine serves it to the viewer:
+	// pasted in a chat or a mail, the picture goes. Only the engine's.
+	ipcMain.handle('copy-image', async (_event, picture) => {
+		if (typeof picture !== 'string' || !URL.canParse(picture) || new URL(picture).origin !== new URL(url).origin) return false;
+		const r = await fetch(picture);
+		if (!r.ok) return false;
+		const image = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer()));
+		if (image.isEmpty()) return false;
+		clipboard.writeImage(image);
+		return true;
 	});
 	ipcMain.handle('choose-folder', async (_event, start) => {
 		const r = await dialog.showOpenDialog(win, {

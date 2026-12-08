@@ -492,6 +492,7 @@ export const text = {
 		rotateRight: `${mod}]`,
 		favorite: '.',
 		info: `${mod}I`,
+		copy: `${mod}C`,
 		del: mac ? '⌫' : 'Del',
 		undo: `${mod}Z`,
 		redo: mac ? '⇧⌘Z' : 'Ctrl+Y',
@@ -548,6 +549,12 @@ export const text = {
 	infoNoCamera: 'The file does not say',
 	infoFrom: 'From',
 	favorite: 'Favorite',
+	unfavorite: 'Remove from favorites',
+	/** What Copy puts on the clipboard: a photo's picture. */
+	copyPhotos: (n: number, video: boolean) => (n > 1 ? `Copy ${count(n, 'photo')}` : video ? 'Copy video' : 'Copy photo'),
+	copied: 'Copied',
+	/** A camera's raw file, on its tile. */
+	raw: 'RAW',
 	favorites: 'Favorites',
 	videos: 'Videos',
 	backToLibrary: 'Back to the library',

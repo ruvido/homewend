@@ -33,8 +33,8 @@ for (const group of tokens.type.groups)
 		light.push(`\t--${s.name}: ${s.fontSize};`);
 		if (s.lineHeight) light.push(`\t--${s.name.replace(/^text-/, 'lh-')}: ${s.lineHeight};`);
 	}
-// Spaces, radii, sizes, weights, shadows and motion: one value, or one per theme.
-for (const family of ['spacing', 'radius', 'size', 'weight', 'shadow', 'motion'])
+// Spaces, radii, sizes, weights, letter spacings, shadows and motion: one value, or one per theme.
+for (const family of ['spacing', 'radius', 'size', 'weight', 'tracking', 'shadow', 'motion'])
 	for (const t of tokens[family]?.tokens ?? []) {
 		if (typeof t.value === 'object') {
 			light.push(`\t--${t.name}: ${t.value.light};`);

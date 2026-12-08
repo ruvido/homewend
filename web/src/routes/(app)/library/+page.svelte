@@ -23,8 +23,12 @@
 	import LibraryFilter from '#lib/components/LibraryFilter.svelte';
 	import { finder } from '#lib/finder.svelte.js';
 	import { badgesOf, countBadges, isFiltering, noFilter, search } from '#lib/filter.js';
+	import { copyPhotos, photoItems } from '#lib/photos.js';
 
 	let open = $state<number | null>(null);
+	// The viewer opened by a tile's menu on its Info, or its editor.
+	let info = $state(false);
+	let editing = $state(false);
 
 	const place = $derived(placeOf(page.url));
 	// The place's photos, and those the search keeps of them: the grid, the
@@ -83,7 +87,8 @@
 	// The photos picked (K1), by id; the last one picked, for Shift.
 	let selected = $state(new Set<string>());
 	let anchor = -1;
-	let dating = $state(false);
+	// The photos being given a date: those picked, or the tile right-clicked.
+	let dating = $state.raw<GridPhoto[] | null>(null);
 	// ED9: a preset on the photos picked, and what they were, for Undo.
 	let presetting = $state(false);
 	let applied = $state<{ line: string; undo: Undo } | null>(null);
@@ -140,12 +145,12 @@
 	const picked = $derived(photos.filter((p) => selected.has(p.id)));
 	// What the bar acts on: a tile of two people is both their copies.
 	const pickedCopies = $derived(copiesOf(picked));
-	async function turnPicked(right: boolean) {
+	async function turnAll(ps: GridPhoto[], right: boolean) {
 		// Shown a few times a second: each showing lays the whole grid out.
 		const turns = new Map<string, Shown>();
 		let shownAt = 0;
 		try {
-			for (const p of pickedCopies) {
+			for (const p of ps) {
 				turns.set(p.id, await turn(p, right));
 				if (performance.now() - shownAt < 200) continue;
 				turned(turns);
@@ -188,21 +193,23 @@
 	// A heart shows at once, and is taken back if it could not be kept. One
 	// after another: two quick clicks end as the last.
 	let hearts: Promise<unknown> = Promise.resolve();
-	function favorite(photo: GridPhoto, on: boolean) {
-		const show = (favorite: boolean) => (list = patched(list, (p) => (p.id === photo.id ? { ...p, favorite } : p)));
+	function favorite(given: GridPhoto[], on: boolean) {
+		const ids = new Set(given.map((p) => p.id));
+		const show = (favorite: boolean) => (list = patched(list, (p) => (ids.has(p.id) ? { ...p, favorite } : p)));
+		const shown = () => open !== null && given.some((p) => holds(photos[open!], p.id));
 		markFailed = '';
 		show(on);
 		hearts = hearts
-			.then(() => mark([photo], 'favorite', on))
+			.then(() => mark(given, 'favorite', on))
 			.then(() => {
 				// Its heart off, it leaves the Favorites, as one unarchived the Archive.
 				if (on || place.kind !== 'favorites') return;
-				if (open !== null && holds(photos[open], photo.id)) open = null;
+				if (shown()) open = null;
 				reload++;
 			})
 			.catch(() => {
 				show(!on);
-				if (open !== null && holds(photos[open], photo.id)) markFailed = text.markFailed;
+				if (shown()) markFailed = text.markFailed;
 			});
 	}
 	// Archive and Delete (Q1, Q6), Unarchive for photos all archived (Q4,
@@ -216,6 +223,27 @@
 	const actsOf = (ps: GridPhoto[]) =>
 		place.kind === 'trash' ? [restore] : place.kind === 'missing' ? [] : [ps.every((p) => p.archived) ? unarchive : archive, del];
 	const editable = $derived(place.kind !== 'archive' && place.kind !== 'trash');
+	// A tile's menu, or the selection's (GV3, GV4): what the bar and the viewer do.
+	function menuOf(tiles: GridPhoto[]) {
+		// A photo not on the disk has only its folder here, Take out in the viewer.
+		if (tiles.some((p) => p.missing)) return photoItems(tiles, {});
+		const all = copiesOf(tiles);
+		// Found when chosen: the list may have come again meanwhile.
+		const view = (then: () => void) => () => {
+			const at = photos.findIndex((p) => p.id === tiles[0].id);
+			if (at >= 0) ((open = at), then());
+		};
+		return photoItems(tiles, {
+			info: view(() => (info = true)),
+			favorite: editable ? (on) => favorite(all, on) : undefined,
+			edit: editable ? view(() => (editing = true)) : undefined,
+			rotate: editable ? () => turnAll(all, false) : undefined,
+			makeCopy: editable ? () => copy(tiles, false) : undefined,
+			date: editable ? () => (dating = all) : undefined,
+			acts: actsOf(all),
+			act: (a) => act(a, all)
+		});
+	}
 	// A photo archived, deleted or back leaves this list (an album and
 	// the Favorites keep the archived): the list is loaded again, the viewer closed.
 	let asking = $state.raw<{ act: MarkAct; photos: GridPhoto[] } | null>(null);
@@ -253,7 +281,11 @@
 		}
 		if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && ctrl && free && selected.size > 0 && editable) {
 			e.preventDefault();
-			return turnPicked(e.code === 'BracketRight');
+			return turnAll(pickedCopies, e.code === 'BracketRight');
+		}
+		if (e.key.toLowerCase() === 'c' && ctrl && free && selected.size > 0 && window.shell && !picked.some((p) => p.missing) && !getSelection()?.toString() && !(e.target instanceof HTMLInputElement)) {
+			e.preventDefault();
+			return copyPhotos(picked);
 		}
 		if ((e.key === 'Delete' || e.key === 'Backspace') && free && selected.size > 0 && !(e.target instanceof HTMLInputElement) && actsOf(pickedCopies).includes(del)) {
 			e.preventDefault();
@@ -267,7 +299,7 @@
 		}
 		if (emptying) return void (emptyBusy || (emptying = null));
 		if (open !== null) return;
-		if (dating) dating = false;
+		if (dating) dating = null;
 		else if (finder.open && (selected.size === 0 || e.target === finder.input)) finder.close();
 		else if (selected.size > 0) selected = new Set();
 	}
@@ -425,9 +457,9 @@
 			{/if}
 			{#if markFailed && !asking}<span class="failed">{markFailed}</span>{/if}
 			{#if editable}
-				<SecondaryButton small title={text.withKey(text.rotateLeft, text.keys.rotateLeft)} onclick={() => turnPicked(false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
-				<SecondaryButton small title={text.withKey(text.rotateRight, text.keys.rotateRight)} onclick={() => turnPicked(true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
-				<SecondaryButton small onclick={() => (dating = true)}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</SecondaryButton>
+				<SecondaryButton small title={text.withKey(text.rotateLeft, text.keys.rotateLeft)} onclick={() => turnAll(pickedCopies, false)}><Icon name="arrow-counterclockwise" size={14} />{text.rotateLeft}</SecondaryButton>
+				<SecondaryButton small title={text.withKey(text.rotateRight, text.keys.rotateRight)} onclick={() => turnAll(pickedCopies, true)}><Icon name="arrow-clockwise" size={14} />{text.rotateRight}</SecondaryButton>
+				<SecondaryButton small onclick={() => (dating = pickedCopies)}><Icon name="calendar" size={14} />{text.changeDateEllipsis}</SecondaryButton>
 				<SecondaryButton small onclick={() => (presetting = true)}><Icon name="palette" size={14} />{text.applyPreset}</SecondaryButton>
 				{#if copyable.length > 0}
 					<SecondaryButton small onclick={() => copy(copyable, false)}><Icon name="copy" size={14} />{text.makeCopy}</SecondaryButton>
@@ -443,7 +475,7 @@
 	{/if}
 	<!-- Under the viewer, out of reach of the keys; once closed, the photo seen last has them. -->
 	<div class="fill" inert={open !== null}>
-	<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded}>
+	<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded} menu={menuOf}>
 		{#snippet header()}
 			<div class="head">
 				<div class="top">
@@ -473,7 +505,7 @@
 	</Grid>
 	</div>
 	</div>
-	<Viewer {photos} bind:index={open} {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={favorite} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} />
+	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,
 		     counted as the grid shows them: each shown person's copy goes. -->
@@ -504,9 +536,9 @@
 	{/if}
 	{#if dating}
 		<GiveDate
-			photos={pickedCopies}
+			photos={dating}
 			onclose={(moved) => {
-				dating = false;
+				dating = null;
 				if (moved) reload++;
 			}}
 		/>

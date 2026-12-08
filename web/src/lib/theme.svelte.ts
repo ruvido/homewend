@@ -16,6 +16,8 @@ declare global {
 			savePdf(name: string): Promise<boolean>;
 			showInFolder(path: string): void;
 			dragFile(path: string): void;
+			/** The picture at url, the engine's, on the system's clipboard; false when it could not be. */
+			copyImage(url: string): Promise<boolean>;
 			openFolder(path: string): void;
 			onToggleSidebar(fn: () => void): void;
 			notify(title: string, body: string): void;

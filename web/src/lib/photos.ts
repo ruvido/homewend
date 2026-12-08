@@ -1,0 +1,76 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What is done to photos alike from a tile, a selection and the viewer: the
+// right-click menu (canvas GV2-GV4), Copy, the drag out of the window.
+import type { MenuItem } from '#lib/components/Menu.svelte';
+import { pathOf, pictureOf, type GridPhoto, type MarkAct } from '#lib/api.js';
+import { say } from '#lib/app.svelte.js';
+import { text } from '#lib/strings.js';
+
+/** What a screen can do to the photos right-clicked: an action it has not
+ *  is not offered. */
+export interface PhotoActions {
+	info?: () => void;
+	favorite?: (on: boolean) => void;
+	edit?: () => void;
+	rotate?: () => void;
+	makeCopy?: () => void;
+	date?: () => void;
+	/** Archive, Unarchive, Delete, Restore: the page's for these photos. */
+	acts?: MarkAct[];
+	act?: (a: MarkAct) => void;
+}
+
+/** Delete, of a page's acts: the one that asks first, last in the menu. */
+export const isDelete = (a: MarkAct) => a.state === 'trashed' && a.on;
+
+/** The one menu of photos, in its groups; an edit greyed where it cannot be
+ *  made, on several photos or on a video, as the phone does. */
+export function photoItems(ps: GridPhoto[], on: PhotoActions): MenuItem[] {
+	const one = ps.length === 1 ? ps[0] : undefined;
+	const still = !!one && !one.video && !one.newer;
+	const acts = on.act ? (on.acts ?? []) : [];
+	const run = (a: MarkAct) => () => on.act!(a);
+	const hearts = ps.every((p) => p.favorite);
+	const groups: (MenuItem | false | undefined)[][] = [
+		[
+			!!window.shell && !ps.some((p) => p.missing) && { label: text.copyPhotos(ps.length, ps.every((p) => p.video)), trailing: text.keys.copy, run: () => copyPhotos(ps) },
+			// Its folder, opened with the photo picked in it; of a missing one, where it was.
+			one && { label: text.openInFolder, run: () => pathOf(one).then(({ path }) => window.shell?.showInFolder(path), () => {}) }
+		],
+		[
+			one && on.info && { label: text.info, run: on.info },
+			on.favorite && { label: hearts ? text.unfavorite : text.favorite, trailing: text.keys.favorite, run: () => on.favorite!(!hearts) }
+		],
+		[
+			on.edit && { label: text.edit, disabled: !still, run: on.edit },
+			on.rotate && { label: text.rotate, disabled: ps.every((p) => p.video || p.newer), run: on.rotate },
+			on.makeCopy && { label: text.makeCopy, disabled: !one || one.video, run: on.makeCopy },
+			on.date && { label: text.changeDateEllipsis, run: on.date }
+		],
+		acts.filter((a) => !isDelete(a)).map((a) => ({ label: a.label, run: run(a) })),
+		acts.filter(isDelete).map((a) => ({ label: a.label, trailing: text.keys.del, danger: true, run: run(a) }))
+	];
+	return groups
+		.map((g) => g.filter((i): i is MenuItem => !!i))
+		.filter((g) => g.length > 0)
+		.flatMap((g, i) => (i ? [{ separator: true } as const, ...g] : g));
+}
+
+/** Copy: the picture as the viewer shows it, its edit made, on the system's
+ *  clipboard, to paste in a chat or a mail. */
+// shortcut: Electron puts no files on the clipboard, so of several photos the
+// first is copied, of a video its picture; files once the shell can.
+export async function copyPhotos(ps: GridPhoto[]) {
+	const copied = await window.shell?.copyImage(new URL(pictureOf(ps[0], 'preview'), location.href).href).catch(() => false);
+	// The Toast says what is done; a picture not copied leaves the clipboard as it was.
+	if (copied) say(text.copied);
+}
+
+/** Dragged out of the window, a photo is its file, handed to the system's
+ *  drag as the file manager hands one: the original goes where it is dropped. */
+export function dragOut(e: DragEvent, p: GridPhoto) {
+	e.preventDefault();
+	pathOf(p).then(({ path }) => window.shell?.dragFile(path), () => {});
+}
