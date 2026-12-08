@@ -30,12 +30,15 @@ func Marks(phone Phone, q library.MarkQuestion) (MarksAnswer, error) {
 	}
 	defer c.Close()
 	var a library.MarkAnswer
+	q.Phone = phone.ID
 	answer := func() error {
 		a, err = c.Marks(phone.Profile, q, then)
 		return err
 	}
 	// A copy's mark may be a copy new to the list, and an album's changes it.
-	if len(q.Marks) > 0 && len(q.Albums) == 0 && !slices.ContainsFunc(q.Marks, func(m library.MarkAction) bool { return m.Copy != "" || library.IsMember(m.State) }) {
+	if len(q.Marks) > 0 && len(q.Albums)+len(q.Folders) == 0 && !slices.ContainsFunc(q.Marks, func(m library.MarkAction) bool {
+		return m.Copy != "" || library.IsMember(m.State) || library.IsFolderMember(m.State)
+	}) {
 		err = heartsSet(c, answer)
 	} else {
 		err = answer()
@@ -45,7 +48,8 @@ func Marks(phone Phone, q library.MarkQuestion) (MarksAnswer, error) {
 	if root, here := LibraryHere(); len(a.Dated) > 0 && here == nil {
 		giveDates(root)
 	}
-	if len(a.Said) > 0 {
+	// A folder hidden moves every list of the library: the other phones' too.
+	if len(a.Said) > 0 || len(q.Folders) > 0 {
 		lookNow()
 	}
 	return MarksAnswer{a, phone.Profile, phone.OwnerID}, err
@@ -95,11 +99,11 @@ var waiting = struct {
 
 // waiter is one phone's question, and where its answer goes.
 type waiter struct {
-	profile, shelf string
-	after          int64
-	states         []library.State
-	list           *string // the tag of the list it has; nil, it does not ask
-	told           chan told
+	phone, profile, shelf string
+	after                 int64
+	states                []library.State
+	list                  *string // the tag of the list it has; nil, it does not ask
+	told                  chan told
 }
 
 type told struct {
@@ -123,7 +127,7 @@ func (w *waiter) tell(t told) {
 func WaitForMarks(ctx context.Context, phone Phone, shelf string, after int64, states []library.State, list *string) (changed, listed bool, err error) {
 	timer := time.NewTimer(marksHeld)
 	defer timer.Stop()
-	w := &waiter{profile: phone.Profile, shelf: shelf, after: after, states: states, list: list, told: make(chan told, 1)}
+	w := &waiter{phone: phone.ID, profile: phone.Profile, shelf: shelf, after: after, states: states, list: list, told: make(chan told, 1)}
 	waiting.Lock()
 	if old := waiting.phones[phone.ID]; old != nil {
 		old.tell(told{})
@@ -212,7 +216,11 @@ func lookFor(waiters []*waiter) (stale []string) {
 			// while it is the library's: as it changes, each would have the
 			// others ask, one after the other, without end.
 			known := here && (kept.state == now || slices.Contains(fresh, w.profile))
-			t.list = !library.IsTag(*w.list) || known && kept.tag != *w.list
+			t.list = !library.IsTag(*w.list)
+			if known && !t.list {
+				tag, _ := kept.of(w.phone)
+				t.list = tag != *w.list
+			}
 			if !t.list && (!here || kept.state != now) && !slices.Contains(stale, w.profile) {
 				stale = append(stale, w.profile)
 			}

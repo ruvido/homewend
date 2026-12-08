@@ -1,7 +1,7 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- X2, X3: the search's dates and badges, in a row under the title bar; the
-     grid moves down. The name is typed in the title bar. -->
+<!-- X2, X3, PF3: the search's dates, people and badges, in a row under the
+     title bar; the grid moves down. The name is typed in the title bar. -->
 <script lang="ts">
 	import type { Badge, Filter } from '#lib/filter.js';
 	import { day } from '#lib/format.js';
@@ -16,11 +16,14 @@
 
 	let {
 		filter = $bindable(),
+		people,
 		badges,
 		dated,
 		bounds
 	}: {
 		filter: Filter;
+		/** Each library's owner, with their photos here: two or more, or none. */
+		people: Badge[];
 		badges: Badge[];
 		/** The page's photos have dates to search by. */
 		dated: boolean;
@@ -39,9 +42,9 @@
 	};
 	const label = { start: text.searchFrom, end: text.searchTo };
 
-	function flip(id: string) {
-		const on = filter.badges.includes(id);
-		filter = { ...filter, badges: on ? filter.badges.filter((b) => b !== id) : [...filter.badges, id] };
+	function flip(key: 'badges' | 'people', id: string) {
+		const on = filter[key].includes(id);
+		filter = { ...filter, [key]: on ? filter[key].filter((b) => b !== id) : [...filter[key], id] };
 	}
 	function ask(which: 'start' | 'end') {
 		value = (filter[which] || bounds()[which]) + 'T00:00';
@@ -83,11 +86,16 @@
 <div class="bar" in:reveal out:reveal={{ leaving: true }}>
 	{#if dated}
 		{#if filter.start && filter.end}{@render chip(['start', 'end'])}{:else}{@render side('start')}<em>–</em>{@render side('end')}{/if}
-		{#if badges.length > 0}<i></i>{/if}
+		{#if people.length + badges.length > 0}<i></i>{/if}
 	{/if}
+	{#each people as p (p.id)}
+		{@const on = filter.people.includes(p.id)}
+		<AppBadge id="person" label={p.label} icon="person" count={on ? undefined : p.count} {on} onclick={() => flip('people', p.id)} />
+	{/each}
+	{#if people.length > 0 && badges.length > 0}<i></i>{/if}
 	{#each badges as b (b.id)}
 		{@const on = filter.badges.includes(b.id)}
-		<AppBadge id={b.id} label={b.label} icon={b.icon} count={on ? undefined : b.count} {on} onclick={() => flip(b.id)} />
+		<AppBadge id={b.id} label={b.label} icon={b.icon} count={on ? undefined : b.count} {on} onclick={() => flip('badges', b.id)} />
 	{/each}
 </div>
 {#if asking}

@@ -4,6 +4,15 @@
 // Where the window is, as an address: the back button and a reload keep it.
 import { VIEWS, type Place } from './library.js';
 
+/** A phone's folder as the engine names it, "<phone>/<id>", and back; as a
+ *  list of photos is asked for it, "folder:<phone>/<id>". */
+export const folderPath = (phone: string, id: string) => `${phone}/${id}`;
+export const folderPlace = (phone: string, id: string) => 'folder:' + folderPath(phone, id);
+export function folderAt(path: string) {
+	const at = path.indexOf('/');
+	return { phone: path.slice(0, at), id: path.slice(at + 1) };
+}
+
 export function urlOf(p: Place): string {
 	switch (p.kind) {
 		case 'all':
@@ -12,6 +21,8 @@ export function urlOf(p: Place): string {
 			return `/library?year=${encodeURIComponent(p.label)}`;
 		case 'album':
 			return `/library?album=${encodeURIComponent(p.id)}`;
+		case 'folder':
+			return `/library?folder=${encodeURIComponent(folderPath(p.phone, p.id))}`;
 		case 'missing':
 		case 'archive':
 		case 'trash':
@@ -43,6 +54,7 @@ export function placeOf(url: { pathname: string; searchParams: { has(k: string):
 	if (url.pathname.startsWith('/takeouts')) return { kind: 'takeouts' };
 	if (!url.pathname.startsWith('/library')) return { kind: 'none' };
 	if (q.has('album')) return { kind: 'album', id: q.get('album') ?? '' };
+	if (q.has('folder')) return { kind: 'folder', ...folderAt(q.get('folder') ?? '') };
 	const view = VIEWS.find((v) => q.has(v));
 	if (view) return { kind: view };
 	if (q.has('year')) return { kind: 'year', label: q.get('year') ?? '' };

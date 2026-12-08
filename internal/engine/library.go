@@ -20,7 +20,9 @@ type Overview struct {
 	Total    int           `json:"total"`
 	Years    []YearCount   `json:"years"`
 	Albums   []AlbumCount  `json:"albums"`
-	Takeouts int           `json:"takeouts"`
+	// Folders are the paired phones' folders, by phone.
+	Folders  []PhoneFolders `json:"folders"`
+	Takeouts int            `json:"takeouts"`
 	// Archived, Trashed, Favorites and Videos count the photos of the
 	// profiles shown in the Archive, in the Trash, with a heart, and videos.
 	Archived  int `json:"archived"`
@@ -133,7 +135,7 @@ func LibraryOverview(s Settings) (Overview, error) {
 }
 
 func overview(root string, accounts []AccountInfo, hidden []string, filled string) (Overview, error) {
-	o := Overview{Profiles: []string{}, Years: []YearCount{}, Albums: []AlbumCount{}, Accounts: []AccountInfo{}, Missing: map[string]int{}}
+	o := Overview{Profiles: []string{}, Years: []YearCount{}, Albums: []AlbumCount{}, Folders: []PhoneFolders{}, Accounts: []AccountInfo{}, Missing: map[string]int{}}
 	idOf := map[string]string{}
 	for _, a := range accounts {
 		// A profile that is signed out is nobody yet.
@@ -168,6 +170,11 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 	if err != nil {
 		return o, err
 	}
+	folders, err := c.FoldersShown(hidden)
+	if err != nil {
+		return o, err
+	}
+	o.Folders = foldersByPhone(folders)
 	if o.Archived, o.Trashed, o.Favorites, o.Videos, err = c.CountsByState(hidden); err != nil {
 		return o, err
 	}

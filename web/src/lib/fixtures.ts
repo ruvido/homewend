@@ -29,6 +29,16 @@ export const twoPeople: Sidebar = {
 		{ id: 'lisbon', account: 'a', name: 'Lisbon', folder: 'Lisbon', count: 96 },
 		{ id: 'kids', account: 'b', name: 'Kids', folder: 'Kids', count: 6530 }
 	],
+	folders: [
+		{
+			phone: 'p1',
+			name: 'Pixel 8',
+			folders: [
+				{ phone: 'p1', id: '-1739773001', name: 'Camera', hidden: false, count: 3210 },
+				{ phone: 'p1', id: '1028075469', name: 'WhatsApp Images', hidden: true, count: 1804 }
+			]
+		}
+	],
 	takeouts: 5,
 	archived: 12,
 	trashed: 3,

@@ -204,6 +204,19 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		ids, err := engine.ChangeAlbums(s.Hidden, body.Changes)
 		reply(w, map[string][]string{"ids": ids}, err)
 	})
+	// A phone's folder shown in All photos again, or hidden from it.
+	mux.HandleFunc("POST /api/folders", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Phone string `json:"phone"`
+			ID    string `json:"id"`
+			Shown bool   `json:"shown"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Phone == "" || body.ID == "" {
+			http.Error(w, "a phone and a folder are needed", http.StatusBadRequest)
+			return
+		}
+		reply(w, struct{}{}, engine.ShowFolder(body.Phone, body.ID, body.Shown))
+	})
 	// Whether deleting the album takes it off a phone too.
 	mux.HandleFunc("GET /api/albums/{id}/phone", func(w http.ResponseWriter, r *http.Request) {
 		s, err := engine.LoadSettings()
@@ -674,7 +687,7 @@ func askOf(w http.ResponseWriter, r *http.Request) (engine.ImportAsk, bool) {
 // caller's, anything else is ours.
 func reply(w http.ResponseWriter, v any, err error) {
 	switch {
-	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile), errors.Is(err, license.ErrBadWords), errors.Is(err, library.ErrBadAlbum):
+	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile), errors.Is(err, license.ErrBadWords), errors.Is(err, library.ErrBadAlbum), errors.Is(err, library.ErrNoFolder):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, engine.ErrProfileCase):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)

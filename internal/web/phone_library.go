@@ -39,7 +39,7 @@ func libraryRoutes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		sendJSON(w, r, list)
+		sendJSON(w, r, list...)
 	}))
 	mux.Handle("GET /v1/library/{month}", paired(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
 		month := r.PathValue("month")

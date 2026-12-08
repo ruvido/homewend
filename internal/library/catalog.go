@@ -101,6 +101,9 @@ type Photo struct {
 	Negative string
 	// Live: in a list, the video of the Live Photo it is the still of.
 	Live string
+	// Hidden: in the grid's list, out of All photos, its phones' folders
+	// hidden (phoneHidden); search still finds it.
+	Hidden bool
 }
 
 // Key is the photo's.
@@ -123,6 +126,9 @@ const (
 type Catalog struct {
 	db   *sql.DB
 	path string
+	// Phones are the paired phones, which the engine tells it: only their
+	// folders hide photos (phoneHidden).
+	Phones PhoneSet
 	// lives: it keeps Live Photos' pairs (liveSchema).
 	lives bool
 	// held is Holds's query, prepared once: a phone asks about hundreds.
@@ -745,6 +751,15 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 	if err := c.giveNegatives(photos); err != nil {
 		return nil, err
 	}
+	if f.Grid {
+		hidden, err := c.phoneHiddenShown(f.Hidden)
+		if err != nil {
+			return nil, err
+		}
+		for i := range photos {
+			photos[i].Hidden = len(hidden) > 0 && hidden[photos[i].Key()]
+		}
+	}
 	// Before the edits: a copy with none shows its file's turn.
 	if f.Copies && !f.Trashed && f.Only == nil {
 		if photos, err = c.withCopies(photos, f.Favorite); err != nil {
@@ -839,6 +854,17 @@ func (c *Catalog) shownStills(t string, hidden []string) (string, []any, error) 
 		args = more
 	}
 	return clause, args, nil
+}
+
+// gridStills is shownStills of library_photos for a count of All photos:
+// those its phones' folders hide left out too.
+func (c *Catalog) gridStills(hidden []string) (string, []any, error) {
+	clause, args, err := c.shownStills("library_photos", hidden)
+	if err != nil {
+		return "", nil, err
+	}
+	out, more, err := c.notPhoneHidden("library_photos", hidden)
+	return clause + out, append(args, more...), err
 }
 
 // aVideo is the SQL that says a photo is a video, by its name as IsVideo.
@@ -949,10 +975,11 @@ func scanPhotos(rows *sql.Rows) ([]Photo, error) {
 }
 
 // CountsByYear is how many photos each year holds, and under "" those whose
-// date nobody knows: a photo two libraries have, once.
+// date nobody knows: a photo two libraries have, once; one its phones' folders
+// hide, not at all.
 func (c *Catalog) CountsByYear(hidden []string) (map[string]int, error) {
 	query := `SELECT COALESCE(strftime('%Y', taken, 'unixepoch'), ''), COUNT(DISTINCT hash) FROM library_photos WHERE NOT ` + away + ` AND archived = 0`
-	clause, args, err := c.shownStills("library_photos", hidden)
+	clause, args, err := c.gridStills(hidden)
 	if err != nil {
 		return nil, err
 	}
@@ -980,7 +1007,7 @@ func (c *Catalog) CountsByYear(hidden []string) (map[string]int, error) {
 func (c *Catalog) CountedAgain(hidden []string) (int, error) {
 	query := `SELECT COALESCE(SUM(n - 1), 0) FROM (SELECT COUNT(DISTINCT COALESCE(strftime('%Y', taken, 'unixepoch'), '')) AS n
 		FROM library_photos WHERE hash IN (SELECT hash FROM library_photos GROUP BY hash HAVING COUNT(*) > 1) AND NOT ` + away + ` AND archived = 0`
-	clause, args, err := c.shownStills("library_photos", hidden)
+	clause, args, err := c.gridStills(hidden)
 	if err != nil {
 		return 0, err
 	}

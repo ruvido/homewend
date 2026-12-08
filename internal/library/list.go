@@ -66,6 +66,9 @@ type listed struct {
 	// Guessed is how much of its date is a guess (DateSource.Guessed); none
 	// when it is not one.
 	Guessed string `json:"guessed,omitempty"`
+	// Hidden: out of the Photos grid, its phones' folders hidden; search
+	// still finds it.
+	Hidden bool `json:"hidden,omitempty"`
 	// As the catalog has them.
 	id, taken    int64
 	dated        bool
@@ -191,6 +194,9 @@ func (m *monthSum) add(p listed) {
 	if p.Guessed != "" {
 		b = append(append(b, 3), p.Guessed...)
 	}
+	if p.Hidden {
+		b = append(b, 4)
+	}
 	for _, n := range []int64{p.taken, int64(p.turnArchived), p.Bytes, int64(len(p.albums)), int64(len(p.Type))} {
 		b = binary.BigEndian.AppendUint64(b, uint64(n))
 	}
@@ -262,6 +268,18 @@ func (l Listing) Tag() (tag string, answer []byte, err error) {
 	return tagOf(answer), answer, err
 }
 
+// WithFolders is what ends a listing's answer, whose tag is tag, for the
+// phone that asks: its own folders; and the tag of the two. Two phones of one
+// library share one listing, which is not copied for each.
+func WithFolders(tag string, folders []ListedFolder) (string, []byte) {
+	if folders == nil {
+		folders = []ListedFolder{}
+	}
+	its, _ := json.Marshal(folders)
+	end := append(append([]byte(`,"folders":`), its...), '}')
+	return tagOf(append([]byte(tag), end...)), end
+}
+
 // tagOf is a digest of an answer.
 func tagOf(answer []byte) string {
 	sum := sha256.Sum256(answer)
@@ -279,6 +297,10 @@ func IsTag(tag string) bool {
 // long again (100,000, 24/11).
 func (c *Catalog) eachListed(profile, where string, args []any, each func(listed)) error {
 	copies, err := c.copiesOf(profile)
+	if err != nil {
+		return err
+	}
+	hidden, err := c.phoneHidden(func(p string) bool { return p == profile }, where, args...)
 	if err != nil {
 		return err
 	}
@@ -323,6 +345,7 @@ func (c *Catalog) eachListed(profile, where string, args []any, each func(listed
 			p.Live, _ = row[6].(string)
 			source, _ := row[7].(string)
 			p.Guessed = DateSource(source).Guessed()
+			p.Hidden = len(hidden) > 0 && hidden[Key{p.Hash, profile}]
 			each(p)
 			for _, copy := range copies[p.Hash] {
 				p.Copy = copy

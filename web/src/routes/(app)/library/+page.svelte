@@ -9,7 +9,7 @@
 	import { convertNegatives, copiesOf, getPhotos, undoEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown, type Undo } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import { placeOf, urlOf } from '#lib/places.js';
+	import { folderPlace, placeOf, urlOf } from '#lib/places.js';
 	import { text } from '#lib/strings.js';
 	import Grid from '#lib/components/Grid.svelte';
 	import EmptyLibrary from '#lib/screens/EmptyLibrary.svelte';
@@ -27,6 +27,7 @@
 	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
 	import AlbumMenu from '#lib/components/AlbumMenu.svelte';
 	import { addTo, albumActions, albums, removeFrom, rename } from '#lib/albums.svelte.js';
+	import { folderActions, phoneFolder } from '#lib/folders.js';
 	import type { IconName } from '#lib/icons.js';
 	import { ms, swap } from '#lib/motion.js';
 
@@ -45,6 +46,11 @@
 	// Counted once the list is whole.
 	const counts = $derived(loaded ? countBadges(list) : {});
 	const badges = $derived(badgesOf(counts, filter.badges));
+	// PF3: each library's owner shown, with two or more; one picked stays.
+	const people = $derived.by(() => {
+		const shown = (app.overview?.profiles ?? []).filter((p) => !app.settings.hidden?.includes(p));
+		return shown.length < 2 ? [] : shown.filter((p) => counts['@' + p] || filter.people.includes(p)).map((p) => ({ id: p, label: p, count: counts['@' + p] ?? 0 }));
+	});
 	const photos = $derived(search(list, filter, badges));
 	const dated = $derived(!(place.kind === 'year' && place.label === text.noDate));
 	// Every person unchecked shows nothing, as the checkboxes say: not an empty library.
@@ -64,6 +70,8 @@
 	}
 	// Named as the sidebar names it: a rename on a phone shows here too.
 	const albumId = $derived(place.kind === 'album' ? place.id : '');
+	// A phone's folder (PF2): named as the sidebar names it, its one option in the ⋯.
+	const folder = $derived(place.kind === 'folder' ? phoneFolder(place.phone, place.id) : undefined);
 	const inAlbum = $derived(!!albumId);
 	const emptyAlbum = $derived(inAlbum && loaded && list.length === 0);
 	// Add photos from an empty album (AL1b) holds while the photos are picked in All photos.
@@ -79,6 +87,8 @@
 			? place.label
 			: place.kind === 'album'
 				? (app.overview?.albums.find((al) => al.id === albumId)?.name ?? '')
+				: place.kind === 'folder'
+					? (folder?.name ?? '')
 				: place.kind === 'missing'
 					? loaded ? text.missingTitle(list.length) : text.notOnDisk
 					: place.kind === 'archive'
@@ -444,7 +454,10 @@
 		if (place.kind === 'trash') return text.trashSub(photos.length);
 		if (place.kind === 'year' && place.label === text.noDate) return text.noDateSub(n);
 		const videos = photos.filter((p) => p.video).length;
-		return text.photosAndVideos(photos.length - videos, videos);
+		const both = text.photosAndVideos(photos.length - videos, videos);
+		// PF2: whose phone it is on and, hidden, that it is a state.
+		if (folder) return [...(folder.hidden ? [text.hiddenFromAllPhotos] : []), folder.phoneName, both].join(' · ');
+		return both;
 	});
 
 	// The library changed under the page (a phone's backup, a download): the
@@ -503,6 +516,8 @@
 						: { year: p.label }
 					: p.kind === 'album'
 						? { album: p.id }
+						: p.kind === 'folder'
+							? { album: folderPlace(p.phone, p.id) }
 						: isView(p.kind)
 							? { view: p.kind }
 							: {};
@@ -555,8 +570,8 @@
 {:else}
 	<!-- The bar over the grid, the grid in what is left. -->
 	<div class="lib">
-	{#if finder.open && (dated || badges.length > 0)}
-		<LibraryFilter bind:filter={finder.filter} {badges} {bounds} {dated} />
+	{#if finder.open && (dated || people.length + badges.length > 0)}
+		<LibraryFilter bind:filter={finder.filter} {people} {badges} {bounds} {dated} />
 	{/if}
 	{#if selected.size > 0}
 		<div class="selbar">
@@ -595,8 +610,9 @@
 			<div class="head">
 				<div class="top">
 					<h1>{title}</h1>
-					{#if inAlbum}
-						<button class="icon" class:open={!!head} aria-haspopup="menu" aria-label={text.album} title={text.album} onclick={(e) => (head = e.currentTarget)}><Icon name="three-dots" size={16} /></button>
+					{#if inAlbum || folder}
+						{@const what = folder ? text.folder : text.album}
+						<button class="icon" class:open={!!head} aria-haspopup="menu" aria-label={what} title={what} onclick={(e) => (head = e.currentTarget)}><Icon name="three-dots" size={16} /></button>
 						<span class="push"></span>
 					{/if}
 					{#if place.kind === 'trash' && loaded && photos.length > 0}
@@ -637,7 +653,7 @@
 	</div>
 	<AlbumMenu />
 	{#if more}<Menu items={moreItems} anchor={more} pulldown grow onclose={() => (more = null)} />{/if}
-	{#if head}<Menu items={albumActions(albumId)} anchor={head} pulldown grow onclose={() => (head = null)} />{/if}
+	{#if head}<Menu items={place.kind === 'folder' ? folderActions(place.phone, place.id) : albumActions(albumId)} anchor={head} pulldown grow onclose={() => (head = null)} />{/if}
 	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} {leaving} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,

@@ -304,6 +304,10 @@ func (c *Catalog) renameProfile(root string, r Renaming) error {
 	if err != nil {
 		return err
 	}
+	folders, err := hasTable(c.db, "phone_folders")
+	if err != nil {
+		return err
+	}
 	return c.inTx(func(tx *sql.Tx) error {
 		var steps []string
 		if marked {
@@ -325,6 +329,10 @@ func (c *Catalog) renameProfile(root string, r Renaming) error {
 		if named {
 			// An album, gone or not, is of the library: it follows unless the new name has its own.
 			steps = append(steps, `UPDATE OR IGNORE albums SET profile = ?2 WHERE profile = ?1`, `DELETE FROM albums WHERE profile = ?1`)
+		}
+		// A phone's folders follow its library: their photos' rows went with the triggers.
+		if folders {
+			steps = append(steps, `UPDATE phone_folders SET profile = ?2 WHERE profile = ?1`)
 		}
 		steps = append(steps, `INSERT OR IGNORE INTO album_owners SELECT account, album, ?2 FROM album_owners WHERE profile = ?1`,
 			`DELETE FROM album_owners WHERE profile = ?1 AND NOT EXISTS (SELECT 1 FROM library_photos WHERE profile = ?1)`)

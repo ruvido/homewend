@@ -362,6 +362,10 @@ func Unpair(id, by string) error {
 	})
 	if found {
 		releaseLater(id)
+		// Its folders hide nothing once it is no longer paired (phoneSet):
+		// a library away now keeps the rows, inert.
+		_ = withCatalog(func(c *library.Catalog) error { return c.DropPhone(id) })
+		lookNow()
 	}
 	return err
 }

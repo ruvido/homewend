@@ -68,6 +68,9 @@ type GridPhoto struct {
 	// Origin: the app it came through, or a screenshot; empty when it came
 	// from a camera or nothing says.
 	Origin library.Origin `json:"origin,omitempty"`
+	// Hidden: in All photos' list, out of it but for a search: its phones'
+	// folders are hidden.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // Key is the photo's.
@@ -224,7 +227,11 @@ func openAt(root string, open func(string) (*library.Catalog, error)) (*library.
 	if _, err := os.Stat(catalogPath(root)); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	return open(catalogPath(root))
+	c, err := open(catalogPath(root))
+	if c != nil {
+		c.Phones = phoneSet()
+	}
+	return c, err
 }
 
 // openHere is openAt of the chosen library, which is there (LibraryHere): one
@@ -280,7 +287,11 @@ func Photos(s Settings, year, album string, noDate bool, view string, limit int)
 		isGone[g.Key] = true
 	}
 	f := library.Filter{Year: year, NoDate: noDate, Limit: limit, Hidden: s.Hidden, Copies: true}
-	if album != "" {
+	if phone, id, folder := library.FolderPlace(album); folder {
+		if f.Only, err = c.InFolder(phone, id); err != nil {
+			return PhotoList{}, err
+		}
+	} else if album != "" {
 		if f.Only, err = c.InAlbum(album, s.Hidden); err != nil {
 			return PhotoList{}, err
 		}
@@ -306,7 +317,7 @@ func Photos(s Settings, year, album string, noDate bool, view string, limit int)
 		if p.Edit != "" || p.Newer || isGone[library.Key{Hash: p.Live, Profile: p.Profile}] {
 			p.Live = ""
 		}
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live}
+		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live, Hidden: p.Hidden}
 		if p.Origin != library.OriginCamera && p.Origin != library.OriginOther {
 			out[i].Origin = p.Origin
 		}

@@ -150,16 +150,16 @@ const (
 
 // extra is whether the mark of state on copy is kept in extra_marks.
 func extra(state State, copy string) bool {
-	return copy != "" || state == Date || state == Copy || IsMember(state)
+	return copy != "" || state == Date || state == Copy || IsMember(state) || IsFolderMember(state)
 }
 
 // noMark is the value of a state with no mark: a copy is there until its
 // tombstone.
 func noMark(state State) string {
-	switch state {
-	case Favorite:
+	switch {
+	case state == Favorite, IsFolderMember(state):
 		return "false"
-	case Copy:
+	case state == Copy:
 		return "true"
 	}
 	return "null"
@@ -419,7 +419,10 @@ type MarkQuestion struct {
 	Install string
 	States  []State // it speaks of no other
 	Albums  []AlbumRecord
+	Folders []FolderRecord
 	Marks   []MarkAction
+	// Phone is who asks: its folders are its own.
+	Phone string `json:"-"`
 }
 
 // MarkAction is what a person did on the phone Ago ms before it was said; with
@@ -449,6 +452,9 @@ type MarkAnswer struct {
 	// are gone or were never made.
 	BadAlbums  []string `json:"badAlbums"`
 	GoneAlbums []string `json:"goneAlbums"`
+	// BadFolders and GoneFolders are the same of a phone's folders.
+	BadFolders  []string `json:"badFolders"`
+	GoneFolders []string `json:"goneFolders"`
 	// Dated are the photos whose date mark won: due, to be given in the
 	// library's turn (GiveDueDates).
 	Dated []Key `json:"-"`
@@ -464,7 +470,7 @@ type Mark struct {
 
 // check is whether the question is one.
 func (q MarkQuestion) check() error {
-	said := len(q.Marks) + len(q.Albums)
+	said := len(q.Marks) + len(q.Albums) + len(q.Folders)
 	if q.After < 0 || said > maxMarks || len(q.Install) > maxInstall || said > 0 && q.Install == "" {
 		return ErrNotMarks
 	}
@@ -473,10 +479,15 @@ func (q MarkQuestion) check() error {
 			return ErrNotMarks
 		}
 	}
+	for _, r := range q.Folders {
+		if r.N < 0 {
+			return ErrNotMarks
+		}
+	}
 	for _, m := range q.Marks {
 		sum, err := hex.DecodeString(m.Hash)
 		if err != nil || len(sum) != sha256.Size || m.Hash != strings.ToLower(m.Hash) || m.N < 0 || m.State == "" || len(m.Copy) > maxInstall ||
-			(m.State == Favorite || m.State == Copy || IsMember(m.State)) && string(m.Value) != "true" && string(m.Value) != "false" {
+			(m.State == Favorite || m.State == Copy || IsMember(m.State) || IsFolderMember(m.State)) && string(m.Value) != "true" && string(m.Value) != "false" {
 			return ErrNotMarks
 		}
 	}
@@ -487,7 +498,7 @@ func (q MarkQuestion) check() error {
 // computer's time then: each mark said applied by when it was made, then what
 // changed. A plain question takes no lock to write.
 func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAnswer, error) {
-	a := MarkAnswer{Said: []Mark{}, Marks: []Mark{}, Unknown: []string{}, Refused: []int64{}, BadAlbums: []string{}, GoneAlbums: []string{}}
+	a := MarkAnswer{Said: []Mark{}, Marks: []Mark{}, Unknown: []string{}, Refused: []int64{}, BadAlbums: []string{}, GoneAlbums: []string{}, BadFolders: []string{}, GoneFolders: []string{}}
 	if err := q.check(); err != nil {
 		return a, err
 	}
@@ -495,14 +506,14 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	if a.Shelf, err = c.Shelf(profile); err != nil {
 		return a, err
 	}
-	a.Other = q.Shelf != a.ID && (q.Shelf != "" || len(q.Marks)+len(q.Albums) > 0) || q.After > a.Cursor
+	a.Other = q.Shelf != a.ID && (q.Shelf != "" || len(q.Marks)+len(q.Albums)+len(q.Folders) > 0) || q.After > a.Cursor
 	if a.Other {
 		a.Cursor = 0
 		return a, nil
 	}
 	var known []MarkAction
 	for _, m := range q.Marks {
-		if !asks(q.States, m.State) && !IsMember(m.State) {
+		if !asks(q.States, m.State) && !IsMember(m.State) && !IsFolderMember(m.State) {
 			continue
 		}
 		switch m.State {
@@ -529,6 +540,18 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 			}
 		case Favorite:
 		default:
+			// A folder's photo is the asking phone's; a copy is in none.
+			if id, folder := strings.CutPrefix(string(m.State), folderState); folder {
+				switch {
+				case q.Phone == "" || m.Copy != "":
+					continue
+				case !isFolderID(id):
+					a.badFolder(id)
+					continue
+				}
+				m.State = folderMember(q.Phone, id)
+				break
+			}
 			// A copy is in no album.
 			if !IsMember(m.State) || m.Copy != "" {
 				continue
@@ -536,7 +559,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 		}
 		known = append(known, m)
 	}
-	if len(known) > 0 || len(q.Albums) > 0 {
+	if len(known) > 0 || len(q.Albums) > 0 || len(q.Folders) > 0 {
 		// A Live Photo's video takes its still's date: a phone knows only the still.
 		var dated []Key
 		for _, m := range known {
@@ -548,11 +571,13 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 		if err != nil {
 			return a, err
 		}
-		if err := c.inTx(func(tx *sql.Tx) error { return a.apply(c, tx, profile, q.Install, q.Albums, known, then, videos) }); unwritable(err) {
+		if err := c.inTx(func(tx *sql.Tx) error {
+			return a.apply(c, tx, profile, q.Install, q.Albums, known, then, videos, q.Phone, q.Folders)
+		}); unwritable(err) {
 			return a, ErrNoMarks
 		} else if err != nil {
 			// No table for them: it could not be given one.
-			for _, table := range []string{"edits", "extra_marks", "albums"} {
+			for _, table := range []string{"edits", "extra_marks", "albums", "phone_folders"} {
 				if kept, has := hasTable(c.db, table); has == nil && !kept {
 					err = ErrNoMarks
 				}
@@ -593,11 +618,12 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	return a, rows.Err()
 }
 
-// apply applies the records of albums an install says, then its marks, those
-// without a time first, and says what the library then holds of each photo;
-// a date given to a still is its video's too, of videos. A photo is put in, or
-// taken out of, only an album there is.
-func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, records []AlbumRecord, marks []MarkAction, then time.Time, videos map[Key]string) error {
+// apply applies the records of albums an install says, and of phone's
+// folders, then its marks, those without a time first, and says what the
+// library then holds of each photo; a date given to a still is its video's
+// too, of videos. A photo is put in, or taken out of, only an album or a
+// folder there is.
+func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, records []AlbumRecord, marks []MarkAction, then time.Time, videos map[Key]string, phone string, folders []FolderRecord) error {
 	var shelf shelfAlbums
 	var members []string
 	for _, m := range marks {
@@ -618,6 +644,20 @@ func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, reco
 				return true
 			}
 			return false
+		})
+	}
+	if phone != "" && (len(folders) > 0 || slices.ContainsFunc(marks, func(m MarkAction) bool { return IsFolderMember(m.State) })) {
+		known, err := a.applyFolders(tx, profile, phone, install, folders, then)
+		if err != nil {
+			return err
+		}
+		scope := folderState + phone + "/"
+		marks = slices.DeleteFunc(slices.Clone(marks), func(m MarkAction) bool {
+			id, folder := strings.CutPrefix(string(m.State), scope)
+			if folder && !known[id] {
+				a.goneFolder(id)
+			}
+			return folder && !known[id]
 		})
 	}
 	in := map[markerOf]marker{}
@@ -693,7 +733,7 @@ func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, reco
 			return err
 		}
 		if is.in {
-			a.Said = append(a.Said, Mark{m.Hash, m.Copy, m.State, json.RawMessage(is.value)})
+			a.Said = append(a.Said, Mark{m.Hash, m.Copy, spoken(m.State), json.RawMessage(is.value)})
 		} else {
 			unknown[m.Hash] = true
 			a.Unknown = append(a.Unknown, m.Hash)
@@ -720,6 +760,21 @@ type mark struct {
 	at      int64
 	install string
 	n       int64
+}
+
+// over is is, a record of an album or a folder (at 0 for one with no time),
+// as it is written over was, and whether it is, by rules 2 and 4: said
+// before by its install, or later than it, it is not; with no time it only
+// makes one not known. One with no time, or the window's, keeps was's
+// install and counter, as its marks do (give).
+func (is mark) over(was mark, known bool) (mark, bool) {
+	applies := !(is.install != "" && is.install == was.install && is.n <= was.n) &&
+		!(is.at == 0 && known) &&
+		!(is.at != 0 && is.at < was.at && was.at <= time.Now().UnixMilli())
+	if is.at == 0 || is.install == "" {
+		is.install, is.n = was.install, was.n
+	}
+	return is, applies
 }
 
 // on is whether there is a heart, an edit, a date, a copy.

@@ -271,7 +271,7 @@ func TestAnImportDoesNotWorkTheListOutAtEachPhoto(t *testing.T) {
 			}
 			walks, last = walks+1, now
 			// Turned four times round, it is the list the phone has.
-			if tag := listOfProfile("ron").Load().tag; tag != rons.tag {
+			if tag, _ := listOfProfile("ron").Load().of(rons.phone.ID); tag != rons.tag {
 				// Asked of with the last, it waits on: never read by the phone.
 				rons.tag = tag
 				rons.told("as it changes", r, 5*time.Second)

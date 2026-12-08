@@ -32,6 +32,23 @@ export interface Album {
 	count: number;
 }
 
+/** A paired phone's folder (docs/marks.md, "Phone folders"); hidden: its
+ *  photos are out of All photos, on the phone too. */
+export interface Folder {
+	phone: string;
+	id: string;
+	name: string;
+	hidden: boolean;
+	count: number;
+}
+
+/** A phone's folders, under its name. */
+export interface PhoneFolders {
+	phone: string;
+	name: string;
+	folders: Folder[];
+}
+
 export interface Sidebar {
 	/** The people, each a profile: a folder of the library. */
 	people: Account[];
@@ -39,6 +56,7 @@ export interface Sidebar {
 	total: number;
 	years: Year[];
 	albums: Album[];
+	folders: PhoneFolders[];
 	takeouts: number;
 	archived: number;
 	trashed: number;
@@ -61,6 +79,7 @@ export type Place =
 	| { kind: 'all' }
 	| { kind: 'year'; label: string }
 	| { kind: 'album'; id: string }
+	| { kind: 'folder'; phone: string; id: string }
 	| { kind: View }
 	| { kind: 'phones' }
 	| { kind: 'takeouts' }

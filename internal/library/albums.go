@@ -661,21 +661,13 @@ func (a *MarkAnswer) applyAlbums(c *Catalog, tx *sql.Tx, profile, install string
 			if timed {
 				is.at = max(1, then.UnixMilli()-max(0, *r.Ago))
 			}
-			switch {
-			case gone, !r.Gone && r.Name == nil:
-				continue
-			case r.Gone:
-				// Over everything, whenever it was.
-			case install != "" && install == by && r.N <= n:
-				continue
-			case !timed && known:
-				continue
-			case timed && is.at < at && at <= time.Now().UnixMilli():
+			if gone || !r.Gone && r.Name == nil {
 				continue
 			}
-			// The window's leave them, as its marks do (give).
-			if !timed || install == "" {
-				is.install, is.n = by, n
+			// Gone is over everything, whenever it was.
+			is, later := is.over(mark{at: at, install: by, n: n}, known)
+			if !later && !r.Gone {
+				continue
 			}
 			if _, err := tx.Exec(`INSERT INTO mark_seqs VALUES (?, 1) ON CONFLICT DO UPDATE SET last = last + 1`, profile); err != nil {
 				return shelf, nil, err
@@ -793,7 +785,7 @@ func (c *Catalog) ChangeAlbums(changes []AlbumChange, hidden []string) ([]string
 		}
 		for _, p := range shown {
 			var a MarkAnswer
-			if err := a.apply(c, tx, p, "", records[p], marks[p], now, nil); err != nil {
+			if err := a.apply(c, tx, p, "", records[p], marks[p], now, nil, "", nil); err != nil {
 				return err
 			}
 			if len(a.BadAlbums) > 0 {

@@ -4,7 +4,7 @@
 // The engine, as the page reaches it: one function per call of internal/web.
 
 import type { IconName } from './icons.js';
-import type { View } from './library.js';
+import type { PhoneFolders, View } from './library.js';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -39,6 +39,8 @@ export interface Overview {
 	years: { year: string; count: number }[];
 	/** Each by its id; folder is the one an import made, none for a phone's. */
 	albums: { id: string; account: string; name: string; folder: string; count: number }[];
+	/** The paired phones' folders, by phone. */
+	folders: PhoneFolders[];
 	takeouts: number;
 	/** The photos of the people shown in the Archive, in the Trash, with a heart, and the videos. */
 	archived: number;
@@ -161,6 +163,8 @@ export interface GridPhoto extends PhotoKey, Shown {
 	favorite?: boolean;
 	/** The app it came through (app: one with no badge of its own), or a screenshot. */
 	origin?: 'whatsapp' | 'telegram' | 'signal' | 'instagram' | 'app' | 'screenshot';
+	/** In All photos' list: out of it but for a search, its phones' folders hidden. */
+	hidden?: boolean;
 }
 
 // Whose each photo is and its id, once as the list comes. The id names the
@@ -182,7 +186,8 @@ export const asPhotos = ({ profiles, photos }: { profiles: string[]; photos: Gri
 };
 
 /** The copies a tile stands for: its own, or each person's. */
-export const copiesOf = (tiles: GridPhoto[]) => tiles.flatMap((t) => t.copies ?? [t]);
+export const copiesOfTile = (t: GridPhoto) => t.copies ?? [t];
+export const copiesOf = (tiles: GridPhoto[]) => tiles.flatMap(copiesOfTile);
 /** How many photos copies are: a photo of two people is one. */
 export const photosIn = (copies: PhotoKey[]) => new Set(copies.map((p) => p.hash)).size;
 /** The tile is this copy, or holds it. */
@@ -196,7 +201,7 @@ export const patched = (tiles: GridPhoto[], change: (p: GridPhoto) => GridPhoto)
 		return copies.every((c, i) => c === t.copies![i]) ? t : { ...copies[0], copies };
 	});
 
-export function getPhotos(q: { year?: string; /** Its id. */ album?: string; noDate?: boolean; view?: View; /** The first of them; all when not given. */ limit?: number }) {
+export function getPhotos(q: { year?: string; /** Its id, or a phone's folder (folderPlace). */ album?: string; noDate?: boolean; view?: View; /** The first of them; all when not given. */ limit?: number }) {
 	const p = new URLSearchParams();
 	if (q.limit) p.set('limit', String(q.limit));
 	if (q.year) p.set('year', q.year);
@@ -227,6 +232,9 @@ export interface AlbumChange {
 }
 const fileOf = ({ hash, profile }: PhotoKey) => ({ hash, profile });
 /** Album changes, in one write: each album's id, those made too. */
+/** A phone's folder shown in All photos again, or hidden from it: on the phone too. */
+export const showFolder = (phone: string, id: string, shown: boolean) => call<object>('POST', '/api/folders', { phone, id, shown });
+
 export const changeAlbums = (changes: AlbumChange[]) =>
 	call<{ ids: string[] }>('POST', '/api/albums', { changes: changes.map((c) => ({ ...c, in: c.in?.map(fileOf), out: c.out?.map(fileOf) })) });
 /** Whether deleting the album takes it off a phone too. */

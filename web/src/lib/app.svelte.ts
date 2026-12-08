@@ -244,6 +244,7 @@ export function sidebarOf(o: Overview): Sidebar {
 			state: yearState(y.year)
 		})),
 		albums: o.albums,
+		folders: o.folders,
 		takeouts: o.takeouts,
 		archived: o.archived,
 		trashed: o.trashed,

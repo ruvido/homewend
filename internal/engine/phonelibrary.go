@@ -67,6 +67,15 @@ type phoneList struct {
 	tag    string
 	answer []byte
 	hashes map[library.Hash]string // each with its negative's bounds
+	// folders are each phone's own, by its id: its answer has them.
+	folders map[string][]library.ListedFolder
+}
+
+// of is the list as phone is answered, its tag and its pieces: with its own
+// folders.
+func (l *phoneList) of(phone string) (tag string, answer [][]byte) {
+	tag, end := library.WithFolders(l.tag, l.folders[phone])
+	return tag, [][]byte{l.answer[:len(l.answer)-1], end}
 }
 
 func listOfProfile(profile string) *atomic.Pointer[phoneList] {
@@ -135,7 +144,7 @@ func orAway(err error) error {
 // PhoneList is the listing of phone's library and its tag, worked out once
 // for each state of the library, whoever asks; those who asked before it began
 // to be, share one.
-func PhoneList(ctx context.Context, phone Phone) (tag string, answer []byte, err error) {
+func PhoneList(ctx context.Context, phone Phone) (tag string, answer [][]byte, err error) {
 	asked := time.Now()
 	end, err := listing.take(ctx, phone.Profile)
 	if err != nil {
@@ -154,17 +163,26 @@ func PhoneList(ctx context.Context, phone Phone) (tag string, answer []byte, err
 	}
 	kept := listOfProfile(phone.Profile)
 	if l := kept.Load(); l != nil && (l.state == state || l.state.Path == state.Path && l.began.After(asked)) {
-		return l.tag, l.answer, nil
+		tag, answer = l.of(phone.ID)
+		return tag, answer, nil
 	}
 	began := time.Now()
 	list, hashes, err := c.Listing(phone.Profile)
 	if err != nil {
 		return "", nil, orAway(err)
 	}
-	if tag, answer, err = list.Tag(); err == nil {
-		kept.Store(&phoneList{state, began, tag, answer, hashes})
+	folders, err := c.PhoneFolders(phone.Profile)
+	if err != nil {
+		return "", nil, orAway(err)
 	}
-	return tag, answer, err
+	base, all, err := list.Tag()
+	if err != nil {
+		return "", nil, err
+	}
+	l := &phoneList{state, began, base, all, hashes, folders}
+	kept.Store(l)
+	tag, answer = l.of(phone.ID)
+	return tag, answer, nil
 }
 
 // listedHere is whether the photo is in the last listing of phone's library,

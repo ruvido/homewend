@@ -574,7 +574,7 @@ export const text = {
 	dropDate: (label: string) => `Remove ${label}`,
 	searchDay: (label: string, day: string) => `${label}: ${day}`,
 	searchNone: 'No photos match.',
-	badgeNames: { whatsapp: 'WhatsApp', telegram: 'Telegram', signal: 'Signal', instagram: 'Instagram', screenshot: 'Screenshot', screenshots: 'Screenshots', other: 'Other' },
+	badgeNames: { whatsapp: 'WhatsApp', telegram: 'Telegram', signal: 'Signal', instagram: 'Instagram', screenshot: 'Screenshot', screenshots: 'Screenshots', other: 'Other', hidden: 'Hidden on phones' },
 	previousYear: 'Previous year',
 	nextYear: 'Next year',
 	// Where a photo's date comes from, by its source in the catalog.
@@ -616,6 +616,10 @@ export const text = {
 	markFailed: 'That could not be done. Try again.',
 	selected: (n: number) => `${n.toLocaleString('en')} selected`,
 	clearSelection: 'Clear the selection',
+	// A phone's folders under Albums (canvas PF1-PF3).
+	folder: 'Folder',
+	showInAllPhotos: 'Show in All photos',
+	hiddenFromAllPhotos: 'Hidden from All photos',
 	// Albums made, filled and changed in the window (canvas AL1-AL8).
 	album: 'Album',
 	newAlbum: 'New album',

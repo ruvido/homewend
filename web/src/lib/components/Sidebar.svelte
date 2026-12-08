@@ -11,6 +11,8 @@
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
 	import { albumActions, albums, deleteAlbum, droppable, keepName, newAlbum, rename } from '#lib/albums.svelte.js';
+	import { folderActions } from '#lib/folders.js';
+	import { folderAt, folderPath } from '#lib/places.js';
 	import { ejectCard, folderOf, type Card } from '#lib/api.js';
 	import { app, cards as cardList, lookCards, say, watchCards } from '#lib/app.svelte.js';
 	import { Opener } from '#lib/menu.svelte.js';
@@ -66,6 +68,11 @@
 	function items(key: string, path: string): MenuItem[] {
 		// An album's: Rename and Delete (AL6), an import's folder between them.
 		if (key.startsWith('al:')) return albumActions(key.slice(3), path ? folderItems(path) : []);
+		// A phone's folder's: Show in All photos (PF2b).
+		if (key.startsWith('pf:')) {
+			const f = folderAt(key.slice(3));
+			return folderActions(f.phone, f.id);
+		}
 		const profile = key.startsWith('p:') ? key.slice(2) : null;
 		const rename: MenuItem[] = profile ? [{ icon: 'pencil', label: text.renameMenu, run: () => { renaming = profile; } }] : [];
 		return [...rename, ...folderItems(path)];
@@ -281,6 +288,30 @@
 							{/if}
 						{/if}
 					{/each}
+				<!-- PF1: each phone's folders under its name; one hidden on the phone has the closed eye, fading in and out. -->
+				{#each data.folders as p (p.phone)}
+					<h3 in:reveal out:reveal>{p.name}</h3>
+					{#each p.folders as f (f.id)}
+						{@const key = 'pf:' + folderPath(p.phone, f.id)}
+						<!-- Made, gone or renamed on the phone, a row opens, closes or cross-fades as an album's. -->
+						<div class="slot" in:reveal out:reveal>
+						<button
+							class="row"
+							class:selected={is({ kind: 'folder', phone: p.phone, id: f.id })}
+							class:target={opener.menu?.key === key}
+							title={f.name}
+							onclick={() => go({ kind: 'folder', phone: p.phone, id: f.id })}
+							oncontextmenu={(e) => context(e, key, null)}
+						>
+							<span class="label folder">
+								<span class="stack">{#key f.name}<span in:swap out:swap>{f.name}</span>{/key}</span>
+								{#if f.hidden}<span class="eye" title={text.hiddenFromAllPhotos} in:blend out:blend><Icon name="eye-slash" size={12} /></span>{/if}
+							</span>
+							<span class="count stack">{#key f.count}<span in:blend out:blend>{f.count.toLocaleString('en')}</span>{/key}</span>
+						</button>
+						</div>
+					{/each}
+				{/each}
 			</div>
 		{/if}
 	</div>
@@ -357,7 +388,7 @@
 	</div>
 </nav>
 
-{#if opener.menu}<Menu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} grow={opener.menu.key.startsWith('al:')} onclose={opener.close} />{/if}
+{#if opener.menu}<Menu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} grow={opener.menu.key.startsWith('al:') || opener.menu.key.startsWith('pf:')} onclose={opener.close} />{/if}
 {#if renaming}<RenamePerson profile={renaming} onclose={() => (renaming = null)} />{/if}
 {#if albums.deleting}
 	<!-- AL4c, AL4d: asked first, Cancel the default; the second line only when a phone has it. -->
@@ -502,6 +533,33 @@
 	.add:hover {
 		background: var(--surface);
 		color: var(--fg);
+	}
+	/* A phone's name over its folders, a step below ALBUMS (PF1). */
+	h3 {
+		margin: 0;
+		padding: var(--space-12) var(--space-12) var(--space-4);
+		font-size: var(--text-subheadline);
+		font-weight: var(--weight-semibold);
+		color: var(--muted);
+	}
+	.folder {
+		display: flex;
+		align-items: center;
+		gap: var(--space-6);
+		min-width: 0;
+	}
+	.folder > span:first-child {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.eye {
+		display: grid;
+		flex-shrink: 0;
+		color: var(--muted);
+	}
+	.selected .eye {
+		color: var(--text);
 	}
 	/* Two names or counts in one place while one gives way to the other. */
 	.stack {
