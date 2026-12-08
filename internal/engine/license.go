@@ -326,7 +326,7 @@ func releaseLater(phone string) {
 		p.Minted = slices.DeleteFunc(p.Minted, func(m string) bool { return m == phone })
 		return nil
 	})
-	go releaseSeats()
+	background.Go(releaseSeats)
 }
 
 // releaseSeats gives back the seats of the phones removed: those the
@@ -488,6 +488,6 @@ func Restore(words []string) error {
 	}); err != nil {
 		return err
 	}
-	go keepPermits()
+	background.Go(keepPermits)
 	return nil
 }

@@ -23,10 +23,7 @@ import (
 // A phone pairs with the code, then asks and sends as docs/phone.md says,
 // each answer the status the contract names.
 func TestAPhoneTalksAsTheContractSays(t *testing.T) {
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", cfg)
+	config(t)
 	lib := t.TempDir()
 	if err := engine.SetDefaultLibrary(lib); err != nil {
 		t.Fatal(err)
@@ -163,10 +160,7 @@ func hasDisk(out map[string]any) bool {
 // The library's id and the phone's permit are handed over at pairing, at
 // hello and with have; a trial used pairs with the reason instead.
 func TestThePermitIsHandedOver(t *testing.T) {
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", cfg)
+	config(t)
 	if err := engine.SetDefaultLibrary(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

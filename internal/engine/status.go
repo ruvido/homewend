@@ -99,6 +99,14 @@ func Now(sess *session.Session) (State, error) {
 	return st, nil
 }
 
+// background is the work begun beside the requests that ends by itself:
+// a seat given back, a library's dates and links found.
+var background sync.WaitGroup
+
+// Settle waits for the work begun in the background that ends by itself:
+// a folder it writes in is not taken away under it.
+func Settle() { background.Wait() }
+
 // datedByName are the libraries whose photos with no date were given the
 // one their name says, in this run. Once is enough: every way in reads the
 // name since.
@@ -132,13 +140,13 @@ func dateByName(root string) error {
 	if len(photos) == 0 {
 		return catalog.Close()
 	}
-	go func() {
+	background.Go(func() {
 		defer catalog.Close()
 		if err := library.DateByName(root, catalog, photos, func() (func(), error) { return yieldingTurn(root) }); err != nil {
 			// Tried again at the next start.
 			log.Printf("dates from names: %v", err)
 		}
-	}()
+	})
 	return nil
 }
 
@@ -155,12 +163,12 @@ func findLinks(root string, accounts []AccountInfo, s Settings) {
 	if _, begun := linksFound.LoadOrStore(root, true); begun {
 		return
 	}
-	go func() {
+	background.Go(func() {
 		if err := findLinksNow(root, accounts, s); err != nil {
 			// Tried again at the next start.
 			log.Printf("photos of a second profile: %v", err)
 		}
-	}()
+	})
 }
 
 func findLinksNow(root string, accounts []AccountInfo, s Settings) error {

@@ -19,6 +19,8 @@ func config(t *testing.T) string {
 	t.Setenv("XDG_CONFIG_HOME", root)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AppData", root)
+	// Runs before the TempDirs go: their removal was set first.
+	t.Cleanup(Settle)
 	dir, err := configDir()
 	if err != nil {
 		t.Fatal(err)

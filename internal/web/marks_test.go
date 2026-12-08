@@ -113,10 +113,7 @@ func (p *testPhone) ends(what string, held <-chan answered, changed bool) answer
 // newLibrary is a library with nothing in it, chosen.
 func newLibrary(t *testing.T) string {
 	t.Helper()
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", cfg)
+	config(t)
 	lib := t.TempDir()
 	if err := engine.SetDefaultLibrary(lib); err != nil {
 		t.Fatal(err)

@@ -20,6 +20,17 @@ import (
 	"github.com/ruvido/homewend/internal/session"
 )
 
+// config has the engine keep its files in a folder of the test's own, and
+// waits for its work in the background before the folder goes.
+func config(t *testing.T) {
+	t.Helper()
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", cfg)
+	t.Cleanup(engine.Settle)
+}
+
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	s, err := Listen()
@@ -118,9 +129,7 @@ func TestNotBuilt(t *testing.T) {
 }
 
 func TestSettingsThroughTheAPI(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	s := newTestServer(t)
 	cookie := &http.Cookie{Name: cookieName, Value: s.token}
 
@@ -162,10 +171,7 @@ func TestSettingsThroughTheAPI(t *testing.T) {
 }
 
 func TestProfileSurvivesTheWindowsSettings(t *testing.T) {
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", cfg)
+	config(t)
 	// The account is signed in: its folder is there.
 	dir, err := engine.AccountDir("google/ann@example.com")
 	if err != nil {
@@ -207,10 +213,7 @@ func TestProfileSurvivesTheWindowsSettings(t *testing.T) {
 // A takeout's folder is asked by the profile it went in, which may no longer
 // be its account's.
 func TestFolderOfAProfile(t *testing.T) {
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", cfg)
+	config(t)
 	s := newTestServer(t)
 	cookie := &http.Cookie{Name: cookieName, Value: s.token}
 
@@ -286,9 +289,7 @@ func TestEmptyThroughTheAPI(t *testing.T) {
 
 // The history is said newest first, a list even when empty.
 func TestUnpairedPhonesThroughTheAPI(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", t.TempDir())
+	config(t)
 	s := newTestServer(t)
 	cookie := &http.Cookie{Name: cookieName, Value: s.token}
 	if got := get(s, "/api/phones", cookie); !strings.Contains(got.Body.String(), `"unpaired":[]`) {
