@@ -494,6 +494,8 @@ export const text = {
 		info: `${mod}I`,
 		copy: `${mod}C`,
 		del: mac ? '⌫' : 'Del',
+		/** Delete where Delete alone does something else: in an album. */
+		trash: mac ? '⌘⌫' : 'Ctrl+Del',
 		undo: `${mod}Z`,
 		redo: mac ? '⇧⌘Z' : 'Ctrl+Y',
 		presets: mac ? '⌥P' : 'Alt+P',

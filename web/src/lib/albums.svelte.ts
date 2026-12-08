@@ -10,6 +10,7 @@ import { albumOnPhone, changeAlbums, photosIn, type PhotoKey } from '#lib/api.js
 import type { Album } from '#lib/library.js';
 import type { MenuItem } from '#lib/components/Menu.svelte';
 import { urlOf } from '#lib/places.js';
+import { carriedBy } from '#lib/photos.js';
 import { text } from '#lib/strings.js';
 
 /** A row of the sidebar being named: id '' a new album, made with photos
@@ -22,15 +23,18 @@ export interface Naming {
 
 /** The albums' menu open (AL2, AL3, AL4f): under anchor, or at the pointer;
  *  a pick puts photos in, or moves them out of from. here: the album shown,
- *  left out of the menu. done: they left from. */
+ *  left out of the menu. done: they left from; what it gives back puts them
+ *  back on the page, for Undo. */
 export interface Picking {
 	anchor: HTMLElement;
 	at?: { x: number; y: number };
 	photos: PhotoKey[];
 	here?: string;
 	from?: string;
-	done?: () => void;
+	done?: Leaving;
 }
+/** Photos gone from the page shown, at once; what it gives back brings them back. */
+type Leaving = (photos: PhotoKey[]) => () => void;
 
 const RECENT = 'recentAlbums';
 function remembered(): string[] {
@@ -119,19 +123,24 @@ async function move(photos: PhotoKey[], from: string, to: string) {
 	const n = photosIn(photos);
 	shown((list) => counted(to, n)(counted(from, -n)(list)));
 }
-const undo = (run: () => Promise<void>) => () => run().catch(() => say(text.markFailed));
+// Undo: the photos back on the page at once, then where they were.
+const undo = (back: (() => void) | undefined, run: () => Promise<void>) => () => {
+	back?.();
+	run().catch(() => say(text.markFailed));
+};
 
-/** Photos taken out of the album id, at once, with Undo (AL4e). */
-export async function removeFrom(id: string, photos: PhotoKey[]) {
+/** Photos taken out of the album id, at once, with Undo (AL4e); done: they
+ *  leave the page. */
+export async function removeFrom(id: string, photos: PhotoKey[], done?: Leaving) {
 	await move(photos, id, '');
-	say(text.removedFromAlbum, undo(() => move(photos, '', id)));
+	say(text.removedFromAlbum, undo(done?.(photos), () => move(photos, '', id)));
 }
 
 /** Photos moved out of the album from into to, with Undo (AL4g). */
-export async function moveTo(from: string, to: string, photos: PhotoKey[]) {
+export async function moveTo(from: string, to: string, photos: PhotoKey[], done?: Leaving) {
 	await move(photos, from, to);
 	used(to);
-	say(text.movedTo(albumOf(to)?.name ?? ''), undo(() => move(photos, to, from)));
+	say(text.movedTo(albumOf(to)?.name ?? ''), undo(done?.(photos), () => move(photos, to, from)));
 }
 
 /** Delete asked: whether a phone has it is known before the question. */
@@ -170,7 +179,7 @@ export function albumItems(p: Picking, query = ''): MenuItem[] {
 		label: a.name,
 		trailing: a.count.toLocaleString('en'),
 		run: () => {
-			const go = p.from ? moveTo(p.from, a.id, p.photos).then(p.done) : addTo(a.id, p.photos);
+			const go = p.from ? moveTo(p.from, a.id, p.photos, p.done) : addTo(a.id, p.photos);
 			go.catch(() => say(text.markFailed));
 		}
 	});
@@ -189,3 +198,37 @@ export function albumItems(p: Picking, query = ''): MenuItem[] {
 
 /** The menu searches past twelve albums. */
 export const searched = (p: Picking) => choices(p).length >= SEARCHED;
+
+/** A sidebar album that takes photos dragged onto it from the grid (AL1b),
+ *  marked .drop while they are over it. */
+export function droppable(node: HTMLElement, id: string) {
+	// Entered and left once for each thing inside it: the mark goes with the last.
+	let inside = 0;
+	const mark = (on: boolean) => node.classList.toggle('drop', on);
+	const enter = (e: DragEvent) => {
+		if (!carriedBy(e)) return;
+		inside++;
+		mark(true);
+		over(e);
+	};
+	const over = (e: DragEvent) => {
+		if (!carriedBy(e)) return;
+		e.preventDefault();
+		e.dataTransfer!.dropEffect = 'copy';
+	};
+	const leave = () => inside > 0 && --inside === 0 && mark(false);
+	const drop = (e: DragEvent) => {
+		inside = 0;
+		mark(false);
+		const photos = carriedBy(e);
+		if (!photos) return;
+		e.preventDefault();
+		addTo(id, photos).catch(() => say(text.markFailed));
+	};
+	const on: [string, (e: DragEvent) => void][] = [['dragenter', enter], ['dragover', over], ['dragleave', leave], ['drop', drop]];
+	for (const [k, f] of on) node.addEventListener(k, f as EventListener);
+	return {
+		update: (next: string) => void (id = next),
+		destroy: () => on.forEach(([k, f]) => node.removeEventListener(k, f as EventListener))
+	};
+}

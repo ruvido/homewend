@@ -515,6 +515,11 @@ func TestTheWindowChangesAnImportsAlbum(t *testing.T) {
 	if keys, _ := c.InAlbum(both, nil); len(keys) != 2 {
 		t.Errorf("applied with a bad name: %v", keys)
 	}
+	// One person's copy taken out leaves the other's in (W3).
+	changed(t, c, AlbumChange{ID: both, Out: []Key{ron(0)}})
+	if keys, _ := c.InAlbum(both, nil); !slices.Equal(keys, []Key{{hashed(0), "ann"}}) {
+		t.Errorf("ron's copy out: %v", keys)
+	}
 	if ids, err := c.ChangeAlbums([]AlbumChange{{Name: called("Ron's")}}, []string{"ann"}); err != nil {
 		t.Fatal(err)
 	} else if there, _ := c.HasAlbum("ann", ids[0]); there {

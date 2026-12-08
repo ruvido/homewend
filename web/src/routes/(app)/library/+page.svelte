@@ -23,7 +23,7 @@
 	import LibraryFilter from '#lib/components/LibraryFilter.svelte';
 	import { finder } from '#lib/finder.svelte.js';
 	import { badgesOf, countBadges, isFiltering, noFilter, search } from '#lib/filter.js';
-	import { copyPhotos, isDelete, photoItems } from '#lib/photos.js';
+	import { copyPhotos, deleteKey, isDelete, photoItems } from '#lib/photos.js';
 	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
 	import AlbumMenu from '#lib/components/AlbumMenu.svelte';
 	import { addTo, albumActions, albums, removeFrom, rename } from '#lib/albums.svelte.js';
@@ -251,8 +251,8 @@
 		return photoItems(tiles, {
 			info: view(() => (info = true)),
 			favorite: editable ? (on) => favorite(all, on) : undefined,
-			album: editable && fill ? () => pickAlbum(tiles, fill!, point) : undefined,
-			remove: inAlbum ? () => removePicked(tiles) : undefined,
+			album: editable && fill ? () => pickAlbum(all, fill!, point) : undefined,
+			remove: inAlbum ? () => removePicked(all) : undefined,
 			edit: editable ? view(() => (editing = true)) : undefined,
 			rotate: editable ? () => turnAll(all, false) : undefined,
 			makeCopy: editable ? () => copy(tiles, false) : undefined,
@@ -261,40 +261,60 @@
 			act: (a) => act(a, all)
 		});
 	}
-	// Photos taken out of this album: their tiles fade, then leave the list
-	// (AL4b); the engine's list, read again as the library moves, follows.
+	// Copies taken out of this album: they fade, then leave the list and the
+	// grid closes up (AL4b); a tile of two people keeps the other's copy, as
+	// what is done in the viewer is done to the copy shown (W3). leaving: the
+	// copies, for the viewer; fading: the tiles left with none, for the grid.
+	// What it gives back puts them where they were at once, for Undo; the
+	// engine's list, read again, follows.
 	let leaving = $state(new Set<string>());
-	function gone(ps: GridPhoto[]) {
-		const ids = ps.map((p) => p.id);
-		leaving = new Set(ids);
-		setTimeout(() => {
-			list = list.filter((t) => !ids.some((id) => holds(t, id)));
-			leaving = new Set();
+	let fading = $state(new Set<string>());
+	function gone(copies: PhotoKey[]) {
+		const ids = new Set(copies.map(idOf));
+		const was = list;
+		const here = shown;
+		const without = (s: Set<string>, out: Set<string>) => new Set([...s].filter((id) => !out.has(id)));
+		const tiles = new Set(list.filter((t) => copiesOf([t]).every((c) => ids.has(c.id))).map((t) => t.id));
+		leaving = new Set([...leaving, ...ids]);
+		fading = new Set([...fading, ...tiles]);
+		const out = setTimeout(() => {
+			list = list.flatMap((t) => {
+				const left = copiesOf([t]).filter((c) => !ids.has(c.id));
+				if (!t.copies || left.length === t.copies.length) return left.length ? [t] : [];
+				return left.length > 1 ? [{ ...left[0], copies: left }] : left;
+			});
+			leaving = without(leaving, ids);
+			fading = without(fading, tiles);
 			selected = new Set();
 			// The viewer on the last of them: on the one before, or closed.
 			if (open !== null && open >= photos.length) open = photos.length ? photos.length - 1 : null;
 		}, ms('motion-fast'));
+		return () => {
+			// Another page by now: the engine's list of this one is enough.
+			if (shown !== here) return;
+			clearTimeout(out);
+			leaving = without(leaving, ids);
+			fading = without(fading, tiles);
+			list = was;
+		};
 	}
-	async function removePicked(ps: GridPhoto[]) {
+	async function removePicked(copies: PhotoKey[]) {
 		markFailed = '';
 		try {
-			await removeFrom(albumId, copiesOf(ps));
+			await removeFrom(albumId, copies, () => gone(copies));
 		} catch {
 			markFailed = text.markFailed;
-			return;
 		}
-		gone(ps);
 	}
 	// Add to album: its menu, under the button or at the pointer; aimed from
 	// an empty album, they go there at once and it opens.
-	function pickAlbum(ps: GridPhoto[], anchor: HTMLElement, at?: { x: number; y: number }) {
-		const photos = copiesOf(ps);
+	function pickAlbum(photos: PhotoKey[], anchor: HTMLElement, at?: { x: number; y: number }) {
 		const id = albums.aimed;
 		if (!id) return void (albums.picking = { anchor, at, photos, here: albumId });
 		albums.aimed = '';
 		addTo(id, photos).then(() => goto(urlOf({ kind: 'album', id })), () => (markFailed = text.markFailed));
 	}
-	const movePicked = (ps: GridPhoto[], anchor: HTMLElement) => (albums.picking = { anchor, photos: copiesOf(ps), here: albumId, from: albumId, done: () => gone(ps) });
+	const movePicked = (anchor: HTMLElement) => (albums.picking = { anchor, photos: pickedCopies, here: albumId, from: albumId, done: gone });
 	// Where the last right-click was: Add to album's menu opens there.
 	let fill = $state<HTMLElement>();
 	let point = { x: 0, y: 0 };
@@ -368,7 +388,7 @@
 		// In an album, Delete or ⌫ alone takes the photos out of it, at once (AL4b); ⌘⌫ still deletes.
 		if ((e.key === 'Delete' || e.key === 'Backspace') && !ctrl && free && selected.size > 0 && !typing && inAlbum) {
 			e.preventDefault();
-			return removePicked(picked);
+			return removePicked(pickedCopies);
 		}
 		if ((e.key === 'Delete' || e.key === 'Backspace') && free && selected.size > 0 && !typing && actsOf(pickedCopies).includes(del)) {
 			e.preventDefault();
@@ -377,7 +397,7 @@
 		const adder = document.querySelector<HTMLElement>('.selbar [data-album]');
 		if (e.key === 'A' && e.shiftKey && !ctrl && free && !typing && adder) {
 			e.preventDefault();
-			return pickAlbum(picked, adder);
+			return pickAlbum(pickedCopies, adder);
 		}
 		if (e.key === 'F2' && free && !typing && inAlbum && !e.defaultPrevented) {
 			e.preventDefault();
@@ -551,10 +571,10 @@
 			{#if editable}
 				<!-- AL2, AL4b: the albums first; in an album the rest under More, Delete last. -->
 				{#if inAlbum}
-					<SecondaryButton small title={text.withKey(text.removeFromAlbum, text.keys.del)} onclick={() => removePicked(picked)}><Icon name="folder-minus" size={14} />{text.removeFromAlbum}</SecondaryButton>
-					<SecondaryButton small aria-haspopup="menu" onclick={(e) => movePicked(picked, e.currentTarget)}><Icon name="box-arrow-in-right" size={14} />{text.moveToAlbum}</SecondaryButton>
+					<SecondaryButton small title={text.withKey(text.removeFromAlbum, text.keys.del)} onclick={() => removePicked(pickedCopies)}><Icon name="folder-minus" size={14} />{text.removeFromAlbum}</SecondaryButton>
+					<SecondaryButton small aria-haspopup="menu" onclick={(e) => movePicked(e.currentTarget)}><Icon name="box-arrow-in-right" size={14} />{text.moveToAlbum}</SecondaryButton>
 				{/if}
-				<SecondaryButton small data-album aria-haspopup="menu" title={text.withKey(text.addToAlbum, text.keys.addToAlbum)} onclick={(e) => pickAlbum(picked, e.currentTarget)}><Icon name="bookmark-plus" size={14} />{text.addToAlbum}</SecondaryButton>
+				<SecondaryButton small data-album aria-haspopup="menu" title={text.withKey(text.addToAlbum, text.keys.addToAlbum)} onclick={(e) => pickAlbum(pickedCopies, e.currentTarget)}><Icon name="bookmark-plus" size={14} />{text.addToAlbum}</SecondaryButton>
 				{#if inAlbum}
 					<SecondaryButton small aria-haspopup="menu" aria-label={text.moreActions} title={text.moreActions} onclick={(e) => (more = e.currentTarget)}><Icon name="three-dots" size={14} /></SecondaryButton>
 					<i class="sep"></i>
@@ -565,7 +585,7 @@
 				{/if}
 			{/if}
 			{#each actsOf(pickedCopies).filter((a) => !inAlbum || !editable || isDelete(a)) as a (a.label)}
-				<SecondaryButton small title={a === del && !inAlbum ? text.withKey(a.label, text.keys.del) : undefined} onclick={() => act(a, pickedCopies)}><Icon name={a.icon} size={14} />{a.label}</SecondaryButton>
+				<SecondaryButton small title={a === del ? text.withKey(a.label, deleteKey(inAlbum)) : undefined} onclick={() => act(a, pickedCopies)}><Icon name={a.icon} size={14} />{a.label}</SecondaryButton>
 			{/each}
 		</div>
 	{/if}
@@ -611,14 +631,14 @@
 			</div>
 		</div>
 	{:else}
-		<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded} menu={menuOf} {leaving} {header} />
+		<Grid {photos} withYear={place.kind !== 'year'} onopen={(i) => (open = i)} {selected} onselect={select} view={filter} settled={loaded} menu={menuOf} leaving={fading} {header} />
 	{/if}
 	</div>
 	</div>
 	<AlbumMenu />
 	{#if more}<Menu items={moreItems} anchor={more} pulldown grow onclose={() => (more = null)} />{/if}
 	{#if head}<Menu items={albumActions(albumId)} anchor={head} pulldown grow onclose={() => (head = null)} />{/if}
-	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} />
+	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} {leaving} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,
 		     counted as the grid shows them: each shown person's copy goes. -->

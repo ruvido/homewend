@@ -18,7 +18,7 @@
 	import Avatar from './Avatar.svelte';
 	import Menu, { type MenuItem } from './Menu.svelte';
 	import { Opener } from '#lib/menu.svelte.js';
-	import { copyPhotos, dragOut, isDelete, photoItems } from '#lib/photos.js';
+	import { copyPhotos, deleteKey, dragOut, isDelete, photoItems } from '#lib/photos.js';
 
 	let {
 		photos,
@@ -36,7 +36,8 @@
 		ondated,
 		oncopy,
 		onalbum,
-		onremove
+		onremove,
+		leaving
 	}: {
 		photos: GridPhoto[];
 		index: number | null;
@@ -65,6 +66,8 @@
 		onalbum?: (p: GridPhoto, anchor: HTMLElement, at?: { x: number; y: number }) => void;
 		/** Remove from album, in an album (AL3b): the Delete key's there. */
 		onremove?: (p: GridPhoto) => void;
+		/** Copies fading out before they leave the list: the one shown gives way to the next. */
+		leaving?: Set<string>;
 	} = $props();
 	let albumPill = $state<HTMLElement>();
 	let takingOut = $state(false);
@@ -448,7 +451,7 @@
 					{/if}
 				{/if}
 				{#each actsOf([p]) as a (a.label)}
-					<button class="pill" title={a === del && !onremove ? text.withKey(a.label, text.keys.del) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
+					<button class="pill" title={a === del ? text.withKey(a.label, deleteKey(!!onremove)) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
 				{/each}
 			{/if}
 			{#if editable && !p.missing}
@@ -461,7 +464,7 @@
 		<div class="body">
 			<div class="main">
 				<!-- Dragged out, as a tile is: the original goes where it is dropped. -->
-				<div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH} oncontextmenu={context} ondragstart={(e) => p && !p.missing && window.shell && dragOut(e, p)} role="presentation">
+				<div class="stage" class:leaving={leaving?.has(p.id)} bind:clientWidth={stageW} bind:clientHeight={stageH} oncontextmenu={context} ondragstart={(e) => p && !p.missing && window.shell && dragOut(e, p)} role="presentation">
 					{#key p.id}
 						{#if p.missing}
 							<!-- Its file is gone: what is left is its thumbnail, faded. -->
@@ -712,6 +715,10 @@
 	}
 	.pill.live {
 		transition: background var(--motion-fast) var(--ease-out);
+	}
+	.stage.leaving {
+		opacity: 0;
+		transition: opacity var(--motion-fast) var(--ease-in);
 	}
 	.full {
 		opacity: 0;

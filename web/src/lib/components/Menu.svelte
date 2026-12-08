@@ -62,7 +62,8 @@
 	}: {
 		items: MenuItem[];
 		/** A search field on top, its placeholder: the rows are items(query),
-		 *  typing goes there, and Return picks the first row. */
+		 *  typing goes there, and Return picks the first row found; with
+		 *  nothing typed, none. */
 		find?: { placeholder: string; items: (query: string) => MenuItem[] };
 		/** What opened it, a row, a tile or a button: the arrow touches its
 		 *  end, the keyboard goes back to it when the menu closes, and a
@@ -172,6 +173,7 @@
 			step(e.key === 'ArrowDown' ? 1 : -1);
 		} else if (e.key === 'Enter' && document.activeElement === field) {
 			e.preventDefault();
+			if (!query.trim()) return;
 			const first = rows.findIndex((i) => 'run' in i && !i.disabled);
 			if (first >= 0) pick(rows[first] as Extract<MenuItem, { run: unknown }>, first);
 		} else if (field && e.key !== ' ') {

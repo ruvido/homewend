@@ -10,7 +10,7 @@
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
-	import { albumActions, albums, deleteAlbum, keepName, newAlbum, rename } from '#lib/albums.svelte.js';
+	import { albumActions, albums, deleteAlbum, droppable, keepName, newAlbum, rename } from '#lib/albums.svelte.js';
 	import { ejectCard, folderOf, type Card } from '#lib/api.js';
 	import { app, cards as cardList, lookCards, say, watchCards } from '#lib/app.svelte.js';
 	import { Opener } from '#lib/menu.svelte.js';
@@ -257,6 +257,7 @@
 									class:target={opener.menu?.key === 'al:' + album.id}
 									title={album.name}
 									onclick={() => go({ kind: 'album', id: album.id })}
+									use:droppable={album.id}
 									ondblclick={() => rename(album.id)}
 									onkeydown={(e) => e.key === 'F2' && (e.preventDefault(), rename(album.id))}
 									oncontextmenu={(e) => context(e, 'al:' + album.id, album.folder ? { account: album.account, album: album.folder } : null)}
@@ -474,7 +475,9 @@
 		color: var(--fg);
 		font-weight: 600;
 	}
-	.row.target {
+	/* A row right-clicked, or photos dragged over it (AL1b). */
+	.row.target,
+	.row:global(.drop) {
 		background: var(--accent-soft);
 	}
 	.row.folded,

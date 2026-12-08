@@ -16,6 +16,8 @@ declare global {
 			savePdf(name: string): Promise<boolean>;
 			showInFolder(path: string): void;
 			dragFile(path: string): void;
+			/** Where on disk a file dropped on the window is. */
+			pathOfFile(file: File): string;
 			/** The files at the engine's path urls on the system's clipboard, with
 			 *  the engine's picture when given; false when none could be. */
 			copyFiles(files: string[], picture?: string): Promise<boolean>;

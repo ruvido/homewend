@@ -27,12 +27,12 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { askAgain } from '#lib/retry.js';
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { pictureOf, turned, type GridPhoto } from '#lib/api.js';
+	import { copiesOf, pictureOf, turned, type GridPhoto } from '#lib/api.js';
 	import Menu, { type MenuItem } from './Menu.svelte';
 	import { Opener } from '#lib/menu.svelte.js';
 	import { dragOut } from '#lib/photos.js';
 	import { colourOf, initials } from '#lib/library.js';
-	import { swap } from '#lib/motion.js';
+	import { glide, swap } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
 
 	let {
@@ -85,11 +85,13 @@
 	// those picked; on another, for it alone, marked while the menu is open.
 	const opener = new Opener<{ items: MenuItem[]; at: { x: number; y: number } }>();
 	const menuOn = $derived(opener.menu?.anchor.dataset.id);
+	// A tile picked stands for all those picked; another, for itself.
+	const withPicked = (p: GridPhoto) => (selected?.has(p.id) ? photos.filter((x) => selected.has(x.id)) : [p]);
 	function context(e: MouseEvent) {
 		const on = (e.target as Element).closest<HTMLElement>('.tile');
 		const p = photoAt(e);
 		if (!on || !p || !menu) return;
-		const items = menu(selected?.has(p.id) ? photos.filter((x) => selected.has(x.id)) : [p]);
+		const items = menu(withPicked(p));
 		if (items.length) opener.open(e, async () => ({ items, at: { x: e.clientX, y: e.clientY } }), on);
 	}
 
@@ -208,6 +210,27 @@
 	$effect(() => {
 		drawn = layout;
 	});
+	// Where each tile and month heading drawn is, as seen, by its id or its
+	// label; one still sliding is then put in its place. All are read before
+	// any moves: one layout, not one a tile.
+	function places() {
+		const at = new Map<string, { el: HTMLElement; r: DOMRect }>();
+		for (const el of scroller.querySelectorAll<HTMLElement>('.tile, h3')) {
+			at.set(el.dataset.id ?? el.dataset.month!, { el, r: el.getBoundingClientRect() });
+			// Its glide only: the CSS's own fades (a tile arriving) go on.
+			for (const a of el.getAnimations()) if (!(a instanceof CSSTransition || a instanceof CSSAnimation)) a.cancel();
+		}
+		return at;
+	}
+	// Each of them on screen, before or now, slides from where it was.
+	function closeUp(from: ReturnType<typeof places>) {
+		const box = scroller.getBoundingClientRect();
+		const seen = (r: DOMRect) => r.bottom > box.top && r.top < box.bottom;
+		for (const [key, { el, r }] of places()) {
+			const was = from.get(key)?.r;
+			if (was && (seen(was) || seen(r))) glide(el, was.left - r.left, was.top - r.top);
+		}
+	}
 	let viewed: unknown = undefined;
 	let wasSettled = false;
 	$effect.pre(() => {
@@ -229,16 +252,25 @@
 			if (reading || was.length === 0 || now === was || was.every((p, i) => now[i] === p || now[i]?.id === p.id)) return;
 			const known = new Set(was.map((p) => p.id));
 			arrived = new Set(now.filter((p) => !known.has(p.id)).map((p) => p.id));
-			if (!scroller || scroller.scrollTop === 0) return;
-			const top = scroller.scrollTop - headerHeight;
-			const row = drawn.rows.find((r) => r.kind === 'photos' && r.top + tile > top);
-			if (row?.kind !== 'photos') return;
-			const id = row.items[0].id;
-			const offset = row.top - top;
-			tick().then(() => {
-				const moved = layout.rows.find((r) => r.kind === 'photos' && r.items.some((p) => p.id === id));
-				if (moved) scroller.scrollTop = moved.top - offset + headerHeight;
-			});
+			// Photos taken out or come back (Undo, a backup): what is on screen
+			// slides to its place, closing up or making room.
+			const from = scroller && now.length !== was.length ? places() : null;
+			let anchored: (() => void) | undefined;
+			const top = scroller ? scroller.scrollTop - headerHeight : 0;
+			const row = scroller?.scrollTop ? drawn.rows.find((r) => r.kind === 'photos' && r.top + tile > top) : undefined;
+			if (row?.kind === 'photos') {
+				const id = row.items[0].id;
+				const offset = row.top - top;
+				anchored = () => {
+					const moved = layout.rows.find((r) => r.kind === 'photos' && r.items.some((p) => p.id === id));
+					if (moved) scroller.scrollTop = moved.top - offset + headerHeight;
+				};
+			}
+			if (anchored || from)
+				tick().then(() => {
+					anchored?.();
+					if (from) closeUp(from);
+				});
 		});
 	});
 </script>
@@ -272,7 +304,8 @@
 		oncontextmenu={context}
 		ondragstart={(e) => {
 			const p = photoAt(e);
-			if (p) dragOut(e, p);
+			// A tile picked carries those picked with it, to an album.
+			if (p) dragOut(e, p, copiesOf(withPicked(p)));
 		}}
 		onloadcapture={(e) => {
 			const img = e.target as HTMLImageElement;
@@ -283,7 +316,7 @@
 	>
 		{#each visible as row (row.top)}
 			{#if row.kind === 'month'}
-				<h3 style:transform="translateY({row.top}px)">
+				<h3 data-month={row.label} style:transform="translateY({row.top}px)">
 					{row.label} <span>{row.count.toLocaleString('en')}</span>
 				</h3>
 			{/if}

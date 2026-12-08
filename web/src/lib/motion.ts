@@ -71,6 +71,13 @@ export const swap = (node: Element, { leaving = false } = {}) => fade(node, timi
 export const pop = (node: Element, { leaving = false, fast = false, still = false } = {}): TransitionConfig =>
 	still ? {} : scale(node, { start: 0.96, ...timing(leaving), ...(fast && { duration: ms('motion-fast') }) });
 
+/** A thing sliding to its new place from dx, dy away, as a grid closes up
+ *  (FLIP, where animate:flip cannot reach: a tile changing rows). */
+export function glide(node: Element, dx: number, dy: number) {
+	const duration = ms('motion-base');
+	if (duration && (dx || dy)) node.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration, easing: token('ease-out') });
+}
+
 /** A list's rows moving to their new places (animate:flip). */
 export const moving = () => timing(false);
 
