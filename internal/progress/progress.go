@@ -30,6 +30,7 @@ const (
 	Catalog       = "catalog"        // an app's library is read, its photos N of Of, before a look compares them
 	Read          = "read"           // a file of a folder to import is being read; N of Of
 	Copy          = "copy"           // a file of a folder is being brought into the library; N of Of, Name the file, Done of Total its bytes
+	Keep          = "keep"           // once a folder's photos are in, a file its app kept beside them is copied into the library; N of Of
 	Moved         = "moved"          // of a folder imported, the bytes gone through so far, Done of Total: for its pace and the time left
 	Filed         = "filed"          // a file of a folder is in the library, checked; Name is its year and N its month, or "" and 0 when it has no date; Note is "video" for a video, "raw" for a camera's raw file
 	Unassigned    = "unassigned"     // photos that have arrived and wait for their date, shown in the library's unassigned folder: N of them

@@ -256,7 +256,17 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		handled += sizes[len(items)-1]
 	}
 	// What the app kept beside the photos, once they are in.
-	if err := done.keep(ctx, kept, root, how.Fits, func(n int64) { handled += n; moved(handled) }); err != nil {
+	// Said before the first file, which may be a large one.
+	n := 0
+	if len(kept) > 0 {
+		emit.Emit(progress.Event{Stage: progress.Keep, Of: len(kept)})
+	}
+	if err := done.keep(ctx, kept, root, how.Fits, func(b int64) {
+		handled += b
+		moved(handled)
+		n++
+		emit.Emit(progress.Event{Stage: progress.Keep, N: n, Of: len(kept)})
+	}); err != nil {
 		return done, err
 	}
 	moved(all)

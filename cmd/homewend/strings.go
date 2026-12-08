@@ -329,6 +329,8 @@ Examples:
 	"library gone hint":      "connect the library's disk, then run: **%s**",
 	"reading":                "Reading the photos",
 	"copying":                "Bringing in",
+	"finishing":              "Finishing",
+	"finishing files":        "%d of %d files",
 	"imported undated":       "%d with no date the camera wrote: in undated/",
 	"result imported":        "%s brought in, %s, each read back, in %s's photos",
 	"result linked":          "%s linked into %s's photos: no space used",

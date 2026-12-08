@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // plistOf is an XML property list of a dictionary: its keys and values as
@@ -314,5 +316,44 @@ func TestReadingALibraryStops(t *testing.T) {
 	cancel()
 	if _, err := ReadFolder(ctx, apertureLibrary(t), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("read on after a stop: %v", err)
+	}
+}
+
+func TestTheKeptFilesAreCountedOnceThePhotosAreIn(t *testing.T) {
+	lib := apertureLibrary(t)
+	root := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	folder, err := ReadFolder(context.Background(), lib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []progress.Event
+	emit := func(e progress.Event) {
+		if e.Stage == progress.Copy || e.Stage == progress.Keep {
+			events = append(events, e)
+		}
+	}
+	done, err := Import(context.Background(), folder, root, catalog, Options{Profile: "ron"}, ImportOptions{Fits: func(int64) error { return nil }}, emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// After the last photo's copy, one before the kept files, then one for each.
+	first := slices.IndexFunc(events, func(e progress.Event) bool { return e.Stage == progress.Keep })
+	of := len(folder.Kept)
+	if first < 0 || of == 0 || done.Kept != of {
+		t.Fatalf("no kept file counted: %d of %d kept", done.Kept, of)
+	}
+	keep := events[first:]
+	if len(keep) != of+1 {
+		t.Fatalf("%d events after the photos, want %d", len(keep), of+1)
+	}
+	for i, e := range keep {
+		if e.Stage != progress.Keep || e.N != i || e.Of != of {
+			t.Fatalf("event %d is %+v, want %s %d of %d", i, e, progress.Keep, i, of)
+		}
 	}
 }

@@ -230,6 +230,8 @@ func (p *printer) event(e progress.Event) {
 			details += fmt.Sprintf(" · %s of %s", size(e.Done), size(e.Total))
 		}
 		p.now(going{said: text["copying"], bar: fraction(int64(e.N), int64(e.Of)), details: details})
+	case progress.Keep:
+		p.now(going{said: text["finishing"], bar: 1, details: fmt.Sprintf(text["finishing files"], e.N, e.Of)})
 	case progress.Read:
 		p.now(going{said: text["reading"], bar: fraction(int64(e.N), int64(e.Of)), details: fmt.Sprintf("%d of %d", e.N, e.Of)})
 	case progress.Busy:

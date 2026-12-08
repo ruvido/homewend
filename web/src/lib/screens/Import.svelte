@@ -315,8 +315,10 @@
 	const counted = $derived(im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
 	// A look at an app's library reads its records, then compares its files: one bar, each half.
 	const catalog = $derived(im?.stage === 'catalog');
+	// The photos are in; what their app kept beside them is copied last, its files counted apart.
+	const finishing = $derived(im?.stage === 'keep');
 	const share = $derived(
-		takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : im?.catalogued ? (catalog ? im.n / im.of : 1 + counted) / 2 : counted
+		finishing ? 1 : takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : im?.catalogued ? (catalog ? im.n / im.of : 1 + counted) / 2 : counted
 	);
 </script>
 
@@ -531,12 +533,13 @@
 		<div class="end">
 			<div class="main">
 				<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</span>
-				<h1 class="hero">{takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
+				<h1 class="hero">{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
 				{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
 				<div class="track"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">
-					{#if im.of > 0}<div><b>{im.n.toLocaleString('en')}</b><span>{(takeout ? text.ofDownloaded : text.ofN)(im.of.toLocaleString('en'))}</span></div>{/if}
+					{#if finishing}<div><span>{text.importFinishingFiles(im.n.toLocaleString('en'), im.of.toLocaleString('en'))}</span></div>
+					{:else if im.of > 0}<div><b>{im.n.toLocaleString('en')}</b><span>{(takeout ? text.ofDownloaded : text.ofN)(im.of.toLocaleString('en'))}</span></div>{/if}
 					{#if im.bytes > 0}<div><b>{bytes(im.moved)}</b><span>{text.ofN(bytes(im.bytes))}</span></div>{/if}
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
 				</div>

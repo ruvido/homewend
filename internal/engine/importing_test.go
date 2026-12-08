@@ -340,3 +340,12 @@ func TestAnAppsRecordsAreHalfOfALookOnly(t *testing.T) {
 		t.Errorf("a copy's records counted: %+v", copying)
 	}
 }
+
+func TestTheKeptFilesReplaceThePhotosCount(t *testing.T) {
+	s := ImportState{Kind: "import"}
+	s.record(progress.Event{Stage: progress.Copy, N: 1, Of: 1, Name: "B.JPG", Done: 5, Total: 5})
+	s.record(progress.Event{Stage: progress.Keep, N: 1, Of: 40})
+	if s.Stage != progress.Keep || s.N != 1 || s.Of != 40 || s.Name != "" || s.Done != 0 || s.Total != 0 {
+		t.Errorf("after the photos: %+v", s)
+	}
+}
