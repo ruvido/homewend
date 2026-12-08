@@ -4,7 +4,7 @@
 // What is done to photos alike from a tile, a selection and the viewer: the
 // right-click menu (canvas GV2-GV4), Copy, the drag out of the window.
 import type { MenuItem } from '#lib/components/Menu.svelte';
-import { pathOf, pictureOf, type GridPhoto, type MarkAct } from '#lib/api.js';
+import { pathOf, pathURL, pictureOf, type GridPhoto, type MarkAct } from '#lib/api.js';
 import { say } from '#lib/app.svelte.js';
 import { text } from '#lib/strings.js';
 
@@ -58,13 +58,14 @@ export function photoItems(ps: GridPhoto[], on: PhotoActions): MenuItem[] {
 		.flatMap((g, i) => (i ? [{ separator: true } as const, ...g] : g));
 }
 
-/** Copy: the picture as the viewer shows it, its edit made, on the system's
- *  clipboard, to paste in a chat or a mail. */
-// shortcut: Electron puts no files on the clipboard, so of several photos the
-// first is copied, of a video its picture; files once the shell can.
+/** Copy: the files, as the file manager copies them, on the system's
+ *  clipboard, to paste in a folder, a chat or a mail; of one photo its
+ *  picture as the viewer shows it too, its edit made, for what takes only a picture. */
 export async function copyPhotos(ps: GridPhoto[]) {
-	const copied = await window.shell?.copyImage(new URL(pictureOf(ps[0], 'preview'), location.href).href).catch(() => false);
-	// The Toast says what is done; a picture not copied leaves the clipboard as it was.
+	const abs = (u: string) => new URL(u, location.href).href;
+	const one = ps.length === 1 && !ps[0].video ? abs(pictureOf(ps[0], 'preview')) : undefined;
+	const copied = await window.shell?.copyFiles(ps.map((p) => abs(pathURL(p))), one).catch(() => false);
+	// The Toast says what is done; nothing copied leaves the clipboard as it was.
 	if (copied) say(text.copied);
 }
 

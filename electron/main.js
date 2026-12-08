@@ -4,11 +4,12 @@
 // The desktop app is a window on the page "homewend ui" serves. It has no
 // interface and no logic of its own: it starts the engine, shows its address,
 // and stops it when the app quits.
-const { app, BrowserWindow, Menu, clipboard, Notification, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, screen, shell } = require('electron');
+const { app, BrowserWindow, ClipboardItem, Menu, clipboard, Notification, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, screen, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 const readline = require('node:readline');
 const util = require('node:util');
 const { autoUpdater } = require('electron-updater');
@@ -243,15 +244,40 @@ async function open() {
 		// may be a 50 MB original, would hold the window up.
 		event.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON).resize({ width: 64 }) });
 	});
-	// A photo copied is its picture, as the engine serves it to the viewer:
-	// pasted in a chat or a mail, the picture goes. Only the engine's.
-	ipcMain.handle('copy-image', async (_event, picture) => {
-		if (typeof picture !== 'string' || !URL.canParse(picture) || new URL(picture).origin !== new URL(url).origin) return false;
-		const r = await fetch(picture);
-		if (!r.ok) return false;
-		const image = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer()));
-		if (image.isEmpty()) return false;
-		clipboard.writeImage(image);
+	// Photos copied are their files, as the file manager copies them: pasted
+	// in a folder, a mail or a chat, the originals go; one photo is its
+	// picture too, for what takes only a picture. Electron's text/uri-list is
+	// each system's copied files (CF_HDROP, file URLs on macOS, text/uri-list
+	// on Linux), and one write puts every entry on the clipboard at once.
+	// Only the engine's: its paths, and its picture.
+	ipcMain.handle('copy-files', async (_event, files, picture) => {
+		const ours = (u, route) =>
+			typeof u === 'string' && URL.canParse(u) && new URL(u).origin === new URL(url).origin && new URL(u).pathname.startsWith(route);
+		if (!Array.isArray(files) || !files.every((f) => ours(f, '/api/path/')) || (picture && !ours(picture, '/api/preview/'))) return false;
+		// Asked a few at a time: a whole library selected would open thousands
+		// of connections at once. A file gone from the disk is left out.
+		const uris = [];
+		for (let i = 0; i < files.length; i += 32) {
+			const some = await Promise.all(
+				files.slice(i, i + 32).map(async (f) => {
+					const r = await fetch(f);
+					const p = r.ok ? (await r.json())?.path : undefined;
+					return typeof p === 'string' && (await fs.promises.access(p).then(() => true, () => false)) ? pathToFileURL(p).href : '';
+				})
+			);
+			uris.push(...some.filter(Boolean));
+		}
+		if (!uris.length) return false;
+		const item = { 'text/uri-list': uris.join('\r\n') };
+		// GTK 3 file managers (Thunar, Nemo, Caja) paste only their own format.
+		if (process.platform === 'linux') item['x-special/gnome-copied-files'] = ['copy', ...uris].join('\n');
+		// On macOS the picture would be a pasteboard item of its own beside the
+		// file's, and a mail or a chat would take both: there the file alone.
+		if (picture && process.platform !== 'darwin') {
+			const r = await fetch(picture);
+			if (r.ok) item['image/jpeg'] = await r.blob();
+		}
+		await clipboard.write([new ClipboardItem(item)]);
 		return true;
 	});
 	ipcMain.handle('choose-folder', async (_event, start) => {

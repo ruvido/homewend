@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('shell', {
 	savePdf: (name) => ipcRenderer.invoke('save-pdf', name),
 	showInFolder: (path) => ipcRenderer.send('show-in-folder', path),
 	dragFile: (path) => ipcRenderer.send('drag-file', path),
-	copyImage: (url) => ipcRenderer.invoke('copy-image', url),
+	copyFiles: (files, picture) => ipcRenderer.invoke('copy-files', files, picture),
 	openFolder: (path) => ipcRenderer.send('open-folder', path),
 	onToggleSidebar: (fn) => ipcRenderer.on('toggle-sidebar', () => fn()),
 	notify: (title, body) => ipcRenderer.send('notify', title, body),

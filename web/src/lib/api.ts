@@ -330,7 +330,9 @@ export const getTakeouts = (account: string, local = false) =>
 export const logout = (account: string) => call<object>('POST', `/api/logout?${q({ account })}`);
 export const getVersion = () => call<{ version: string }>('GET', '/api/about');
 
-export const pathOf = (p: PhotoKey) => call<{ path: string }>('GET', `/api/path/${of(p)}`);
+/** Where a photo is on disk: asked by the page, or by the shell at this url. */
+export const pathURL = (p: PhotoKey) => `/api/path/${of(p)}`;
+export const pathOf = (p: PhotoKey) => call<{ path: string }>('GET', pathURL(p));
 
 export const folderOf = (o: { account?: string; profile?: string; year?: string; album?: string; noDate?: boolean }) =>
 	call<{ path: string }>(
