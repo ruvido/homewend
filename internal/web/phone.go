@@ -402,12 +402,8 @@ func phoneRoutes(l *phoneListener) http.Handler {
 			phoneError(w, http.StatusBadRequest, "a file's name and a Content-Length are needed")
 			return
 		}
-		// A kind of file the library does not take is said before its bytes
-		// are sent, not sent again at every backup.
-		if !library.IsMedia(name) {
-			phoneError(w, http.StatusUnsupportedMediaType, "not a photo or a video the library takes")
-			return
-		}
+		// Whatever the phone's gallery holds is kept, its extension known or
+		// not: a photo the library cannot show yet is still backed up.
 		got, err := engine.ReceivePhoto(r.Context(), phone, hash, name, r.ContentLength, r.Body)
 		if err == nil && got.New {
 			phoneJSON(w, http.StatusCreated, got)

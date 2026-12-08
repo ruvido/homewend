@@ -84,6 +84,12 @@ func TestAPhoneTalksAsTheContractSays(t *testing.T) {
 	if code, out := call("PUT", "/v1/photo/"+hash+"?name=IMG_1.JPG", token, photo); code != http.StatusOK || out["path"] == "" {
 		t.Errorf("sent again: %d %v, want 200 and its path", code, out)
 	}
+	// A file of a kind the library does not know is kept all the same.
+	odd := "a phone's file of a kind not known"
+	oddSum := sha256.Sum256([]byte(odd))
+	if code, out := call("PUT", "/v1/photo/"+hex.EncodeToString(oddSum[:])+"?name=IMG_2.XYZ", token, odd); code != http.StatusCreated || out["path"] == "" {
+		t.Errorf("an unknown kind: %d %v, want 201 and its path", code, out)
+	}
 	code, have := call("POST", "/v1/have", token, `{"hashes":["`+hash+`"]}`)
 	if list, _ := have["have"].([]any); code != http.StatusOK || len(list) != 1 {
 		t.Errorf("have: %d %v", code, have)
@@ -124,7 +130,7 @@ func TestAPhoneTalksAsTheContractSays(t *testing.T) {
 	if code, _ := call("PUT", "/v1/photo/"+strings.ToUpper(hash)+"?name=IMG_1.JPG", token, photo); code != http.StatusBadRequest {
 		t.Errorf("an uppercase hash: %d, want 400", code)
 	}
-	if code, out := call("GET", "/v1/hello", token, ""); code != http.StatusOK || out["computer"] == "" || out["owner"] != "ron" || out["ownerId"] != paired["ownerId"] || out["hosts"] == nil || out["photos"] != float64(1) || !hasDisk(out) {
+	if code, out := call("GET", "/v1/hello", token, ""); code != http.StatusOK || out["computer"] == "" || out["owner"] != "ron" || out["ownerId"] != paired["ownerId"] || out["hosts"] == nil || out["photos"] != float64(2) || !hasDisk(out) {
 		t.Errorf("hello: %d %v", code, out)
 	}
 	// The library's disk away: hello still answers, without the disk.
