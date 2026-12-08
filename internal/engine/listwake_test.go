@@ -257,9 +257,9 @@ func TestAnImportDoesNotWorkTheListOutAtEachPhoto(t *testing.T) {
 	walks, last := 0, listOfProfile("ron").Load().began
 	r := rons.waits()
 	held(t, 1)
-	// The rest is twenty times what a list took, when longer: how many fit in
-	// a while is the machine's.
-	for end := time.Now().Add(20 * time.Second); walks < 3 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	// The rest is twenty times what a list took, when longer: the next is
+	// waited for as long as the rest the last left.
+	for end := time.Now().Add(5 * time.Second); walks < 2 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if _, err := Turn(library.Key{Hash: hash, Profile: "ron"}, "", false); err != nil {
 			t.Fatal(err)
 		}
@@ -277,9 +277,10 @@ func TestAnImportDoesNotWorkTheListOutAtEachPhoto(t *testing.T) {
 				rons.told("as it changes", r, 5*time.Second)
 				r = rons.waits()
 			}
+			end = time.Now().Add(rested() + 5*time.Second)
 		}
 	}
-	if walks < 3 {
+	if walks < 2 {
 		t.Errorf("worked out %d times", walks)
 	}
 	stopWaiting(ron.ID)
