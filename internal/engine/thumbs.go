@@ -5,7 +5,6 @@ package engine
 
 import (
 	"context"
-	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -187,8 +186,8 @@ func makeThumbnails(ctx context.Context, changes string, profiles []string, fail
 	}
 	made := thumb.Kept(screens)
 	for _, p := range slices.Backward(newest) {
-		name := screensDir.name + "/" + shownName(p.Hash, "", p.Negative)
-		if made[path.Base(name)] || failed[name] {
+		name := shownName(p.Hash, "", p.Negative)
+		if made[name] || failed[screensDir.name+"/"+name] {
 			continue
 		}
 		if stop() {
@@ -196,7 +195,7 @@ func makeThumbnails(ctx context.Context, changes string, profiles []string, fail
 		}
 		// Ahead: a raw file still developed has the camera's picture, and
 		// waits for the library's development rather than going before it.
-		if _, _, err := phoneCopy(Ahead(ctx), screensDir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(name) {
+		if _, _, err := phoneCopy(Ahead(ctx), screensDir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(screensDir.name+"/"+name) {
 			return listing, false
 		}
 	}
