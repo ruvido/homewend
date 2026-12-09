@@ -53,7 +53,7 @@ var (
 	reading = turns{n: 4} // a phone's months: those an app asks at once, and some it left
 	sending = turns{n: 6} // a phone's originals: a player asks for two or three parts, and some it left
 	making  = turns{n: 2} // a phone's pictures
-	// Of those, its screen copies: asked many at once, they leave the other
+	// Of those, its screen copies: asked many at once, they leave the rest
 	// to what is looked at.
 	screening = turns{n: 1}
 	// All the phones' together, "": the window is left a slot, where there are two.
