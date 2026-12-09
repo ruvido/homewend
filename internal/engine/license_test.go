@@ -597,3 +597,25 @@ func TestPlansWithABadPriceLeftOut(t *testing.T) {
 		t.Errorf("plans: %+v %v", got, err)
 	}
 }
+
+// An offer's full price is kept only when the page can write it and it is
+// above the offer's: struck, it must say the offer costs less.
+func TestPlansKeepOnlyAFullPriceAboveTheOffer(t *testing.T) {
+	s := licensed(t)
+	prices.Lock()
+	prices.at = time.Time{}
+	prices.Unlock()
+	s.Lock()
+	s.Prices = []license.Price{{Plan: "monthly", Price: "4.99", Currency: "EUR", Was: "5.99"},
+		{Plan: "yearly", Price: "49.99", Currency: "EUR", Was: "49.99"},
+		{Plan: "lifetime", Price: "99.99", Currency: "EUR", Was: "lots"},
+		{Plan: "family", Price: "199.99", Currency: "EUR"}}
+	s.Unlock()
+	got, err := Plans()
+	if err != nil || len(got) != 4 {
+		t.Fatalf("plans: %+v %v", got, err)
+	}
+	if was := []string{got[0].Was, got[1].Was, got[2].Was, got[3].Was}; !slices.Equal(was, []string{"5.99", "", "", ""}) {
+		t.Errorf("full prices: %q", was)
+	}
+}

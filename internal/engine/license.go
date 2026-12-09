@@ -400,11 +400,24 @@ func Plans() ([]license.Price, error) {
 	}
 	// The answer is unsigned: a price the page cannot write is no price.
 	list = slices.DeleteFunc(list, func(p license.Price) bool {
-		n, err := strconv.ParseFloat(p.Price, 64)
-		return err != nil || math.IsInf(n, 0) || !(n > 0) || !currency.MatchString(p.Currency)
+		_, ok := amount(p.Price)
+		return !ok || !currency.MatchString(p.Currency)
 	})
+	// A full price that is no price, or not above the offer's, strikes nothing.
+	for i, p := range list {
+		n, _ := amount(p.Price)
+		if was, ok := amount(p.Was); !ok || was <= n {
+			list[i].Was = ""
+		}
+	}
 	prices.at, prices.list = time.Now(), list
 	return list, nil
+}
+
+// amount is a price the page can write: a number above zero.
+func amount(s string) (float64, bool) {
+	n, err := strconv.ParseFloat(s, 64)
+	return n, err == nil && !math.IsInf(n, 0) && n > 0
 }
 
 // currency is an ISO 4217 code, as Intl.NumberFormat takes it.

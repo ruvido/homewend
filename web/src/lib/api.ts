@@ -300,17 +300,18 @@ export const unpair = (id: string) => call<null>('DELETE', `/api/phones/${encode
 export type Plan = 'monthly' | 'yearly' | 'lifetime' | 'family';
 /** The library's license, as the license server keeps it (docs/license.md). */
 export type License = {
-	plan: Plan | 'none' | 'trial';
+	plan: Plan | 'none' | 'trial' | 'beta';
 	state: 'none' | 'active' | 'grace' | 'expired';
-	/** Unix seconds; none for a plan paid once. */
+	/** Unix seconds; none for a plan paid once. The beta's: the day it ends, once set. */
 	expires: number | null;
 	seats: number;
 	phones: { phone: string; expires: number }[] | null;
 	/** The seller's page to cancel or change a monthly or yearly plan. */
 	manage: string | null;
 };
-/** A plan's price as the server sells it now: price is a decimal string. */
-export type Price = { plan: Plan; price: string; currency: string };
+/** A plan's price as the server sells it now: price is a decimal string, was
+ *  the full price an offer is struck through from. */
+export type Price = { plan: Plan; price: string; currency: string; was?: string };
 /** 503: the license server did not answer. */
 export const getLicense = () => call<License>('GET', '/api/license');
 /** 503: the license server did not answer. */

@@ -733,9 +733,12 @@ export const text = {
 
 	// The plan (docs/license.md; boards LC1–LC7).
 	plan: 'PLAN',
-	planNames: { none: 'No plan', trial: 'Trial', monthly: 'Monthly', yearly: 'Yearly', lifetime: 'Lifetime', family: 'Family' },
+	planNames: { none: 'No plan', trial: 'Trial', beta: 'Beta', monthly: 'Monthly', yearly: 'Yearly', lifetime: 'Lifetime', family: 'Family' },
 	planPhones: (n: number, of: number) => `${n} of ${count(of, 'phone')}`,
 	daysLeft: (n: number) => `${count(n, 'day')} left`,
+	betaFree: 'Free during the beta',
+	betaStrip: (on: string) => `The beta ends on ${on}.`,
+	betaStripDesc: 'Then Sync is paid. Desktop and phone apps stay free.',
 	renews: (on: string) => `Renews ${on}`,
 	endedOn: (on: string) => `Ended ${on}`,
 	planUnreached: 'The license server is not answering. Try again later.',
@@ -756,6 +759,18 @@ export const text = {
 		{ plan: 'family', label: 'Family', detail: '4 phones · pay once', per: '' }
 	],
 	saves: (detail: string, pct: number) => `${detail} · save ${pct}%`,
+	// LC1g: the beta's offer, each plan from its full price.
+	betaOffer: 'Beta offer',
+	offerEnds: (on: string) => `Ends ${on}`,
+	offers: {
+		monthly: (was: string) => `Until the beta ends, then ${was}`,
+		yearly: (was: string) => `First year, then ${was}`,
+		lifetime: () => 'Pay once, keep it forever',
+		family: () => 'Lifetime, 4 phones'
+	},
+	bestValue: (pct: number) => `Best value · −${pct}%`,
+	pricesWithVat: 'Prices include VAT.',
+	buyNow: 'Buy now',
 	manage: 'Manage…',
 	finishInBrowser: 'Finish in your browser',
 	waitingPayment: 'Waiting for the payment',

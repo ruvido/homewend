@@ -1,7 +1,8 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- LC4, LC4b, LC7: over Phones, in the strip under the titlebar, a trial's
-     days left, or a plan or trial ended, with the way to buy. -->
+     days left, or a plan or trial ended, with the way to buy. LC1f: over
+     Phones and Settings, the day the beta ends. -->
 <script lang="ts">
 	import Icon from './Icon.svelte';
 	import Strip from './Strip.svelte';
@@ -16,12 +17,17 @@
 	let buying = $state(false);
 
 	const l = $derived(place.kind === 'phones' ? plan.license : null);
+	const beta = $derived(place.kind === 'phones' || place.kind === 'settings' ? plan.license : null);
 	const on = (unix: number) => dayIn(new Date(unix * 1000), new Date());
 	const days = $derived(l?.plan === 'trial' && l.state !== 'expired' && l.expires ? daysLeft(l.expires) : 0);
 	const ended = $derived(l?.state === 'expired' && l.plan !== 'none' ? (l.expires ?? 0) : 0);
 </script>
 
-{#if days}
+{#if beta?.plan === 'beta' && beta.expires}
+	<Strip tone="neutral" title={text.betaStrip(on(beta.expires))} detail={text.betaStripDesc}>
+		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
+	</Strip>
+{:else if days}
 	<Strip tone={days <= 2 ? 'warn' : 'neutral'} title={text.trialStrip(days)} detail={text.trialStripDesc} action={text.buy} onaction={() => (buying = true)}>
 		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
 	</Strip>

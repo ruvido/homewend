@@ -33,6 +33,7 @@ test('the plan row offers Manage… only when the seller has a page for the plan
 	assert.equal(module.planAction(license('lifetime', 'active')), null);
 	assert.equal(module.planAction(license('trial', 'active')), 'buy');
 	assert.equal(module.planAction(license('none', 'none')), 'buy');
+	assert.equal(module.planAction(license('beta', 'active')), 'buy');
 	assert.equal(module.planAction(license('monthly', 'expired', 'https://seller.example/manage')), 'renew');
 	assert.equal(module.planAction(null), null);
 });
@@ -48,4 +49,12 @@ test('prices are written in their currency, and the yearly saving from them', ()
 	// No answer, no prices: nothing saved is claimed.
 	assert.equal(module.yearlySaves([]), null);
 	assert.equal(module.yearlySaves([prices[0], { ...prices[1], currency: 'USD' }]), null);
+});
+
+test('an offer saves what its full price says, rounded down; none without one', () => {
+	const lifetime = { plan: 'lifetime', price: '99.99', currency: 'EUR', was: '149.99' };
+	assert.equal(module.offerSaves(lifetime), 33);
+	assert.equal(module.priceOf(lifetime, lifetime.was), '€149.99');
+	assert.equal(module.offerSaves({ ...lifetime, was: undefined }), null);
+	assert.equal(module.offerSaves({ ...lifetime, was: '99.99' }), null);
 });

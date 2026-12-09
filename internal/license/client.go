@@ -71,6 +71,9 @@ type Price struct {
 	Plan     string `json:"plan"`
 	Price    string `json:"price"`
 	Currency string `json:"currency"`
+	// Was is the full price an offer is struck through from; empty with
+	// no offer.
+	Was string `json:"was,omitempty"`
 }
 
 // Plans are the prices of the plans sold; unsigned, as they are no

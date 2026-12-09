@@ -1,16 +1,19 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- LC1b–LC1c, LC2: Buy in one dialog — the plan chosen, paid in the browser,
-     waited for, then its Recovery Kit; or the kit alone, from Settings. -->
+     waited for, then its Recovery Kit; or the kit alone, from Settings.
+     LC1g: during the beta, its offer and when it ends. -->
 <script lang="ts">
 	import Dialog from './Dialog.svelte';
 	import Icon from './Icon.svelte';
 	import Qr from './Qr.svelte';
 	import Choices from './Choices.svelte';
+	import Pill from './Pill.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
 	import { checkout, getKit, getLicense, getPlans, type Plan, type Price } from '#lib/api.js';
-	import { kitLink, priceOf, yearlySaves } from '#lib/license.js';
+	import { kitLink, offerSaves, priceOf, yearlySaves } from '#lib/license.js';
+	import { dayIn } from '#lib/format.js';
 	import { plan } from '#lib/license.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
@@ -29,16 +32,21 @@
 	let prices = $state<Price[]>([]);
 	// svelte-ignore state_referenced_locally
 	if (!kit) getPlans().then((p) => (prices = p.plans), () => {});
+	const beta = $derived(plan.license?.plan === 'beta' ? plan.license : null);
 	const items = $derived.by(() => {
 		const saves = yearlySaves(prices);
 		return text.plans.map((p) => {
 			const price = prices.find((q) => q.plan === p.plan);
+			const was = price?.was ? priceOf(price, price.was) : '';
+			const off = price && p.plan === 'lifetime' ? offerSaves(price) : null;
 			return {
 				key: p.plan,
 				label: p.label,
-				detail: p.plan === 'yearly' && saves ? text.saves(p.detail, saves) : p.detail,
+				detail: beta && was ? text.offers[p.plan](was) : p.plan === 'yearly' && saves ? text.saves(p.detail, saves) : p.detail,
 				aside: price ? priceOf(price) : '',
-				note: p.per
+				note: p.per,
+				was,
+				badge: off ? text.bestValue(off) : undefined
 			};
 		});
 	});
@@ -90,7 +98,7 @@
 
 {#snippet chooseActions()}
 	<SecondaryButton onclick={onclose}>{text.cancel}</SecondaryButton>
-	<PrimaryButton onclick={buy}>{text.continue}</PrimaryButton>
+	<PrimaryButton onclick={buy}>{beta ? text.buyNow : text.continue}</PrimaryButton>
 {/snippet}
 {#snippet waitActions()}
 	<SecondaryButton onclick={onclose}>{text.close}</SecondaryButton>
@@ -102,19 +110,22 @@
 {/snippet}
 
 <Dialog
-	title={step === 'choose' ? text.choosePlan : step === 'wait' ? text.finishInBrowser : text.saveKitTitle}
-	wide={step === 'kit'}
+	title={step === 'choose' ? (beta ? text.betaOffer : text.choosePlan) : step === 'wait' ? text.finishInBrowser : text.saveKitTitle}
+	wide={step !== 'wait'}
 	actions={step === 'choose' ? chooseActions : step === 'wait' ? waitActions : kitActions}
 	oncancel={onclose}
 >
 	{#if step === 'choose'}
-		<div in:reveal out:reveal={{ leaving: true }}>
+		<div class="choose" in:reveal out:reveal={{ leaving: true }}>
+			{#if beta?.expires}<Pill tone="warn"><Icon name="hourglass-split" size={14} />{text.offerEnds(dayIn(new Date(beta.expires * 1000), new Date()))}</Pill>{/if}
 			<Choices
 				label={text.choosePlan}
 				{items}
 				{chosen}
+				cards
 				onpick={(k) => (chosen = k as Plan)}
 			/>
+			{#if prices.length}<p class="note">{text.pricesWithVat}</p>{/if}
 		</div>
 	{:else if step === 'wait'}
 		<span class="wait" in:reveal out:reveal={{ leaving: true }}><span class="spin"><Icon name="arrow-repeat" size={16} /></span>{text.waitingPayment}</span>
@@ -145,6 +156,22 @@
 	}
 	.failed {
 		color: var(--err);
+	}
+	/* The offer's end hangs from the title, the VAT note from the plans. */
+	.choose {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-12);
+	}
+	:global(h2) + .choose:has(> :global(.pill)) {
+		margin-top: calc(var(--space-8) - var(--space-24));
+	}
+	.choose > :global(.pill) {
+		margin-bottom: calc(var(--space-24) - var(--space-12));
+	}
+	.note {
+		font-size: var(--text-callout);
+		line-height: var(--lh-callout);
 	}
 	.wait {
 		display: flex;

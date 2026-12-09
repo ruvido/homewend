@@ -20,17 +20,26 @@ export function kitWords(pdf: ArrayBuffer): string[] | null {
 	return m ? m[1].split('-') : null;
 }
 
-/** The plan row's button: Buy with no plan or a trial, Renew a plan ended,
- *  Manage… a plan the seller has a page for (LC1d), else none. */
+/** The plan row's button: Buy with no plan, a trial or the beta (LC1f), Renew
+ *  a plan ended, Manage… a plan the seller has a page for (LC1d), else none. */
 export function planAction(l: License | null): 'buy' | 'renew' | 'manage' | null {
 	if (!l) return null;
-	if (l.plan === 'none' || l.plan === 'trial') return 'buy';
+	if (l.plan === 'none' || l.plan === 'trial' || l.plan === 'beta') return 'buy';
 	if (l.state === 'expired') return 'renew';
 	return l.manage ? 'manage' : null;
 }
 
-/** A price in its currency, as the window writes numbers. */
-export const priceOf = (p: Price) => new Intl.NumberFormat('en', { style: 'currency', currency: p.currency }).format(Number(p.price));
+/** A price in its currency, as the window writes numbers; amount, its full
+ *  price for one. */
+export const priceOf = (p: Price, amount = p.price) =>
+	new Intl.NumberFormat('en', { style: 'currency', currency: p.currency }).format(Number(amount));
+
+/** How much less an offer costs than its full price, in whole percent rounded
+ *  down (never more than it is); null with no full price. */
+export function offerSaves(p: Price): number | null {
+	const pct = p.was ? Math.floor((1 - Number(p.price) / Number(p.was)) * 100) : 0;
+	return pct > 0 ? pct : null;
+}
 
 /** How much less a year costs paid yearly than monthly, in whole percent
  *  rounded down (never more than it is); null without both prices. */
