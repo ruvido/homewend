@@ -4,10 +4,13 @@
 // Package thumb makes the small pictures the window's grid shows, and keeps
 // them. Everything is Go but video: no cgo, so the app still cross-compiles.
 //
-// JPEG is gen2brain/jpegn's, PNG and GIF the standard library's, WebP and TIFF x/image's, HEIC is
+// JPEG is decoded by gen2brain/jpegn, PNG and GIF by the standard library,
+// WebP by gen2brain/webp (libwebp turned into Go) and TIFF by x/image, HEIC by
 // gen2brain/heic (a Rust decoder run as WASM, or the system's libheif when
-// there is one). A video's first frame is ffmpeg's, as every photo app we
-// looked at does it: Ente, Immich, PhotoPrism, Photoview.
+// there is one). The window's pictures are written as JPEG by the standard
+// library, a phone's as WebP by gen2brain/webp. A video's first frame is
+// ffmpeg's, as every photo app we looked at does it: Ente, Immich,
+// PhotoPrism, Photoview.
 // When it is there, the tiles of a HEIC are too, for the large picture.
 package thumb
 
@@ -35,9 +38,9 @@ import (
 
 	"github.com/gen2brain/heic"
 	"github.com/gen2brain/jpegn"
+	"github.com/gen2brain/webp"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
-	_ "golang.org/x/image/webp"
 
 	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/library"
@@ -79,18 +82,41 @@ func ScreenLong(src string, short int, e edit.Edit) int {
 // quality of the JPEG written; the size where artefacts stop showing at Size.
 const quality = 80
 
+// webpQuality and webpMethod are those of a WebP written, for a phone that
+// may be far away: bytes first. Against a JPEG at quality, on 59 photos of a
+// real library (10/12), a screen copy is 24% smaller, its median SSIM 0.949
+// against 0.958 (80 matches it, 9% smaller), a thumbnail 12% smaller and its
+// SSIM higher. Method 0 writes a screen copy in 290 ms where JPEG takes 70:
+// method 2, some 8% smaller, takes twice that, by the thousand copies.
+const (
+	webpQuality = 75
+	webpMethod  = 0
+)
+
 // ErrNoDecoder is a file no decoder here reads: a video without ffmpeg, a
 // format nobody knows.
 var ErrNoDecoder = errors.New("no decoder for this file")
+
+// WebP begins the name of a cache folder whose pictures Make writes as WebP,
+// not JPEG: a phone's copies, which go over the air (docs/library.md).
+const WebP = "webp-"
+
+// ext is that of the pictures kept in cacheDir.
+func ext(cacheDir string) string {
+	if strings.HasPrefix(filepath.Base(cacheDir), WebP) {
+		return ".webp"
+	}
+	return ".jpg"
+}
 
 // Path is where the thumbnail of the photo with this hash is kept: by
 // content, so it never goes stale and a moved photo keeps it. One of an edit
 // is under Edited.
 func Path(cacheDir, hash string) string {
 	if len(hash) < 2 {
-		return filepath.Join(cacheDir, hash+".jpg")
+		return filepath.Join(cacheDir, hash+ext(cacheDir))
 	}
-	return filepath.Join(cacheDir, hash[:2], hash+".jpg")
+	return filepath.Join(cacheDir, hash[:2], hash+ext(cacheDir))
 }
 
 // editMark is between a name and its edit's: no file's version has it, all
@@ -111,7 +137,7 @@ func Edited(name, digest string) string {
 func ForgetEdits(cacheDir, hash string, digests []string) {
 	files, _ := filepath.Glob(Path(cacheDir, hash+"*"+editMark+"*"))
 	for _, file := range files {
-		_, digest, _ := strings.Cut(strings.TrimSuffix(filepath.Base(file), ".jpg"), editMark)
+		_, digest, _ := strings.Cut(strings.TrimSuffix(filepath.Base(file), ext(cacheDir)), editMark)
 		if !slices.Contains(digests, digest) {
 			os.Remove(file)
 		}
@@ -148,11 +174,18 @@ func Make(ctx context.Context, src, dst string, size int, e edit.Edit) (err erro
 	return save(dst, img, quality, false)
 }
 
-// save writes img at dst as a JPEG of quality q, whole or not at all;
-// durable also syncs it, for a picture costly to make again.
+// save writes img at dst as a JPEG of quality q, or a WebP where Path keeps
+// those, whole or not at all; durable also syncs it, for a picture costly to
+// make again.
 func save(dst string, img image.Image, q int, durable bool) error {
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
+	var err error
+	if filepath.Ext(dst) == ".webp" {
+		err = webp.Encode(&buf, img, webp.Options{Quality: webpQuality, Method: webpMethod})
+	} else {
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: q})
+	}
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -323,7 +356,7 @@ func Kept(cacheDir string) map[string]bool {
 	for _, f := range folders {
 		files, _ := os.ReadDir(filepath.Join(cacheDir, f.Name()))
 		for _, file := range files {
-			if hash, ok := strings.CutSuffix(file.Name(), ".jpg"); ok {
+			if hash, ok := strings.CutSuffix(file.Name(), ext(cacheDir)); ok {
 				kept[hash] = true
 			}
 		}
@@ -427,11 +460,19 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 		return nil, nil, err
 	}
 	var img image.Image
-	if format == "jpeg" {
+	switch format {
+	case "jpeg":
 		// jpegn: the same pixels as image/jpeg's in a third of the time, 74
 		// ms against 206 (median of 59 photos of a real library, 10/12).
 		img, err = jpegn.Decode(f)
-	} else {
+	case "webp":
+		// As RGB by libwebp: its planes are of limited range, which an
+		// image.YCbCr takes as full, greying a red of 200 to 190.
+		var all *webp.WEBP
+		if all, err = webp.DecodeAll(f); err == nil {
+			img = all.Image[0]
+		}
+	default:
 		img, _, err = image.Decode(f)
 	}
 	if errors.Is(err, image.ErrFormat) {

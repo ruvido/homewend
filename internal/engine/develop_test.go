@@ -547,12 +547,13 @@ func TestAskedStopsTheBackground(t *testing.T) {
 	}
 }
 
-// What an older version developed is deleted once the app starts.
+// What an older version developed, and its screen copies made as JPEG, are
+// deleted once the app starts.
 func TestAnOlderVersionsDevelopedAreDeleted(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("LocalAppData", t.TempDir())
 	var kept []string
-	for _, dir := range append([]string{"developed", "developed-full"}, developedDirs...) {
+	for _, dir := range append([]string{"developed", "developed-full", "screens", "screens-1080"}, append(developedDirs, screensDir.name, screenDir(1080).name)...) {
 		folder, _ := picturesDir(dir)
 		file := thumb.Path(folder, "abcd")
 		os.MkdirAll(filepath.Dir(file), 0o755)
@@ -561,7 +562,7 @@ func TestAnOlderVersionsDevelopedAreDeleted(t *testing.T) {
 	}
 	forgetUnfinished()
 	for i, file := range kept {
-		if _, err := os.Stat(file); (err == nil) != (i >= 2) {
+		if _, err := os.Stat(file); (err == nil) != (i >= 4) {
 			t.Errorf("%s: %v", file, err)
 		}
 	}

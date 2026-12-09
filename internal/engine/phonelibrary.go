@@ -299,12 +299,12 @@ func failed(err, otherwise error) error {
 
 // PhoneThumbnail is Thumbnail of a photo of phone's library.
 func PhoneThumbnail(ctx context.Context, phone Phone, hash string) (file string, kept bool, err error) {
-	return phonePicture(ctx, phone, hash, thumbsDir)
+	return phonePicture(ctx, phone, hash, phoneThumbsDir)
 }
 
 // PhonePreview is Preview of a photo of phone's library.
 func PhonePreview(ctx context.Context, phone Phone, hash string) (file string, kept bool, err error) {
-	return phonePicture(ctx, phone, hash, previewsDir)
+	return phonePicture(ctx, phone, hash, phonePreviewsDir)
 }
 
 // PhoneScreen is a photo of phone's library at the size of its screen, whose

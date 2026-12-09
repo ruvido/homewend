@@ -13,6 +13,7 @@ require (
 	github.com/dustin/go-humanize v1.0.1
 	github.com/gen2brain/heic v0.7.2
 	github.com/gen2brain/jpegn v0.7.1
+	github.com/gen2brain/webp v0.6.4
 	github.com/hashicorp/mdns v1.0.7
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.48.0

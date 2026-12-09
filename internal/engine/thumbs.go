@@ -113,16 +113,31 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	if err != nil {
 		return 0, false
 	}
-	kept := thumb.Kept(folder)
+	phoneFolder, err := picturesDir(phoneThumbsDir.name)
+	if err != nil {
+		return 0, false
+	}
+	kept, phoneKept := thumb.Kept(folder), thumb.Kept(phoneFolder)
+	paired := map[string]bool{}
+	for _, profiles := range screens {
+		for _, profile := range profiles {
+			paired[profile] = true
+		}
+	}
 	var todo []library.Photo
-	// As it came, for a phone; with its edit, for the window.
+	// As it came and with its edit, for the window.
 	lacks := func(p library.Photo, edit string) bool {
 		name := thumb.Edited(shownName(p.Hash, "", p.Negative), edit)
 		return !kept[name] && !failed[name]
 	}
+	// As it came, for a phone paired into its profile.
+	phoneLacks := func(p library.Photo) bool {
+		name := shownName(p.Hash, "", p.Negative)
+		return paired[p.Profile] && !phoneKept[name] && !failed[phoneThumbsDir.name+"/"+name]
+	}
 	developLibrary(root, photos)
 	for _, p := range photos {
-		if lacks(p, "") || lacks(p, p.Edit) {
+		if lacks(p, "") || lacks(p, p.Edit) || phoneLacks(p) {
 			todo = append(todo, p)
 		}
 	}
@@ -176,6 +191,11 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 				if !fail(thumb.Edited(shownName(p.Hash, "", p.Negative), edit)) {
 					return listing, false
 				}
+			}
+		}
+		if phoneLacks(p) {
+			if _, _, err := phoneCopy(Ahead(ctx), phoneThumbsDir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(phoneThumbsDir.name+"/"+shownName(p.Hash, "", p.Negative)) {
+				return listing, false
 			}
 		}
 	}
@@ -257,7 +277,7 @@ var aheadMaking atomic.Int32
 func screensAhead(folder string, sizes int) int {
 	var bytes, n int64
 	filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && strings.HasSuffix(path, ".jpg") {
+		if err == nil && !e.IsDir() && !strings.HasSuffix(path, ".tmp") {
 			if info, err := e.Info(); err == nil {
 				bytes += info.Size()
 				n++
@@ -273,10 +293,11 @@ func screensAhead(folder string, sizes int) int {
 }
 
 // screenBytes is what a screen copy takes before any is made to say: one for
-// a screen 1440 pixels across, the larger of the two common ones (392 KB on
-// average, 244 KB at 1080, of 38 photos of a real library, measured 09/12).
-// Counted too large for a smaller screen, the next look makes the rest.
-const screenBytes = 400 << 10
+// a screen 1440 pixels across, the larger of the two common ones, as WebP
+// (292 KB, median of 12 photos of a real library; 203 KB of 59 at 1080,
+// measured 10/12). Counted too large for a smaller screen, the next look
+// makes the rest.
+const screenBytes = 300 << 10
 
 // pairedScreens are the profiles a phone is paired into, sorted, by the short
 // edge of the screen their phones last asked screen copies for: 0 for one

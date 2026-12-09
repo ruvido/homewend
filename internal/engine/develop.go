@@ -91,13 +91,16 @@ type madeDir struct {
 }
 
 // The cache's folders of pictures made to be shown, and developedDirs those
-// of raw files developed, at 2560 pixels and whole. screensDir holds the
-// screen copies of a phone that does not say its screen (screenDir).
+// of raw files developed, at 2560 pixels and whole. A phone's are WebP
+// (thumb.WebP); screensDir holds the screen copies of a phone that does not
+// say its screen (screenDir).
 var (
-	thumbsDir     = madeDir{name: "thumbs", size: thumb.Size}
-	previewsDir   = madeDir{name: "previews", size: thumb.PreviewSize}
-	screensDir    = madeDir{name: "screens", size: thumb.ScreenSize}
-	developedDirs = []string{fmt.Sprintf("developed-%d", raw.Version), fmt.Sprintf("developed-full-%d", raw.Version)}
+	thumbsDir        = madeDir{name: "thumbs", size: thumb.Size}
+	previewsDir      = madeDir{name: "previews", size: thumb.PreviewSize}
+	phoneThumbsDir   = madeDir{name: thumb.WebP + thumbsDir.name, size: thumb.Size}
+	phonePreviewsDir = madeDir{name: thumb.WebP + previewsDir.name, size: thumb.PreviewSize}
+	screensDir       = madeDir{name: thumb.WebP + "screens", size: thumb.ScreenSize}
+	developedDirs    = []string{fmt.Sprintf("developed-%d", raw.Version), fmt.Sprintf("developed-full-%d", raw.Version)}
 )
 
 // ScreenShort is the short edge of a phone's screen it asks its screen copies
@@ -129,7 +132,7 @@ func holdsScreens(dir string) bool {
 // madeDirs are the cache's folders of pictures made to be shown: those of
 // screen copies as they are there.
 func madeDirs() []madeDir {
-	all := []madeDir{thumbsDir, previewsDir, screensDir}
+	all := []madeDir{thumbsDir, previewsDir, phoneThumbsDir, phonePreviewsDir, screensDir}
 	cache, err := picturesDir("")
 	if err != nil {
 		return all
@@ -405,7 +408,8 @@ func (d *queue) start() {
 }
 
 // forgetUnfinished deletes what a development cut short, by the app's end,
-// left half written, and what an older raw.Version developed.
+// left half written, what an older raw.Version developed, and the screen
+// copies made as JPEG before they were WebP.
 func forgetUnfinished() {
 	if cache, err := picturesDir(""); err == nil {
 		old, _ := filepath.Glob(filepath.Join(cache, "developed*"))
@@ -413,6 +417,10 @@ func forgetUnfinished() {
 			if !slices.Contains(developedDirs, filepath.Base(dir)) {
 				os.RemoveAll(dir)
 			}
+		}
+		jpegs, _ := filepath.Glob(filepath.Join(cache, "screens*"))
+		for _, dir := range jpegs {
+			os.RemoveAll(dir)
 		}
 	}
 	for _, dir := range developedDirs {
@@ -801,7 +809,7 @@ func forgetUndeveloped(name, edit string) {
 		if err != nil {
 			return
 		}
-		if dir != thumbsDir {
+		if dir.size > thumb.Size {
 			os.Remove(thumb.Path(folder, name))
 		}
 		if edit != "" {

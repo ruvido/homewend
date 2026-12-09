@@ -555,10 +555,11 @@ func TestAPhonesPictures(t *testing.T) {
 	}
 	const forEver = "private, max-age=31536000, immutable"
 	for path, long := range map[string]int{"/v1/thumb/": 256, "/v1/screen/": 400, "/v1/preview/": 400} {
+		// A WebP, the same look in fewer bytes: the phone may be far away.
 		res, body := ron.gets(path + sea)
-		img, err := jpeg.DecodeConfig(bytes.NewReader(body))
-		if res.StatusCode != http.StatusOK || err != nil || img.Width != long || res.Header.Get("Content-Type") != "image/jpeg" || res.Header.Get("Cache-Control") != forEver || res.Header.Get("ETag") != `"`+sea+`"` {
-			t.Errorf("%s: %d %v %v %v", path, res.StatusCode, img, err, res.Header)
+		img, format, err := image.DecodeConfig(bytes.NewReader(body))
+		if res.StatusCode != http.StatusOK || err != nil || format != "webp" || img.Width != long || res.Header.Get("Content-Type") != "image/webp" || res.Header.Get("Cache-Control") != forEver || res.Header.Get("ETag") != `"`+sea+`"` {
+			t.Errorf("%s: %d %s %v %v %v", path, res.StatusCode, format, img, err, res.Header)
 		}
 		if res, body := ron.gets(path + bad); res.StatusCode != http.StatusNotFound || strings.TrimSpace(string(body)) != `{"none":true}` || strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
 			t.Errorf("%s, no picture: %d %s", path, res.StatusCode, body)
@@ -583,7 +584,7 @@ func TestAPhonesPictures(t *testing.T) {
 		w, h         int
 	}{{"?short=300", "300", 400, 300}, {"", "", 1080, 810}, {"?short=no", "", 1080, 810}, {"?short=99999", "2560", 2000, 1500}} {
 		res, body := ron.gets("/v1/screen/" + wide + c.query)
-		img, err := jpeg.DecodeConfig(bytes.NewReader(body))
+		img, _, err := image.DecodeConfig(bytes.NewReader(body))
 		if res.StatusCode != http.StatusOK || err != nil || img.Width != c.w || img.Height != c.h || res.Header.Get("Screen-Short") != c.short {
 			t.Errorf("screen copy%s: %d %dx%d %v %v", c.query, res.StatusCode, img.Width, img.Height, err, res.Header)
 		}

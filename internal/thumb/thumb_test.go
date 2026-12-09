@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gen2brain/webp"
 	"golang.org/x/image/tiff"
 
 	"github.com/ruvido/homewend/internal/edit"
@@ -60,6 +61,58 @@ func TestMakeFitsTheLongEdge(t *testing.T) {
 		if filepath.Base(filepath.Dir(dst)) != "ab" {
 			t.Fatalf("not filed by hash: %s", dst)
 		}
+	}
+}
+
+// In a folder of a phone's copies the picture is a WebP, of the same size,
+// and found there as a JPEG is in the window's.
+func TestAPhonesCopyIsAWebP(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "wide.png")
+	writePNG(t, src, 3000, 1500)
+	folder := filepath.Join(dir, WebP+"thumbs")
+	dst := Path(folder, "abcdef")
+	if filepath.Ext(dst) != ".webp" {
+		t.Fatalf("kept as %s", dst)
+	}
+	if err := Make(context.Background(), src, dst, Size, edit.Edit{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || format != "webp" || cfg.Width != Size || cfg.Height != Size/2 {
+		t.Fatalf("got %s %dx%d, %v; want a webp %dx%d", format, cfg.Width, cfg.Height, err, Size, Size/2)
+	}
+	if kept := Kept(folder); len(kept) != 1 || !kept["abcdef"] {
+		t.Errorf("kept %v", kept)
+	}
+	// A WebP photo keeps its colours: a red of 200 is not greyed.
+	red := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(red, red.Bounds(), &image.Uniform{color.RGBA{200, 0, 0, 255}}, image.Point{}, draw.Src)
+	var b bytes.Buffer
+	if err := webp.Encode(&b, red, webp.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	photo := filepath.Join(dir, "red.webp")
+	os.WriteFile(photo, b.Bytes(), 0o644)
+	out := filepath.Join(dir, "red.jpg")
+	if err := Make(context.Background(), photo, out, Size, edit.Edit{}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := jpeg.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := color.RGBAModel.Convert(img.At(32, 32)).(color.RGBA); got.R < 195 || got.G > 5 || got.B > 5 {
+		t.Errorf("a red WebP drawn %v", got)
 	}
 }
 

@@ -29,7 +29,7 @@ func boundedDirs() []string {
 // boundedDir is whether the cache's folder dir is one of the boundedDirs:
 // told by its name, as a picture looked at is, with no folder read.
 func boundedDir(dir string) bool {
-	return dir == previewsDir.name || dir == developedDir(true) || holdsScreens(dir)
+	return dir == previewsDir.name || dir == phonePreviewsDir.name || dir == developedDir(true) || holdsScreens(dir)
 }
 
 // cacheSize is what the bounded folders hold, counted once a run (for the

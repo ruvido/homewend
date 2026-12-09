@@ -10,12 +10,15 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gen2brain/webp"
 
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/thumb"
@@ -87,7 +90,15 @@ func TestAnEditIsShown(t *testing.T) {
 			t.Fatal(what, err)
 		}
 		defer f.Close()
-		img, _, err := image.Decode(f)
+		img, format, err := image.Decode(f)
+		if format == "webp" {
+			// As a phone shows it: image.Decode's greys it.
+			f.Seek(0, io.SeekStart)
+			var all *webp.WEBP
+			if all, err = webp.DecodeAll(f); err == nil {
+				img = all.Image[0]
+			}
+		}
 		if err != nil {
 			t.Fatal(what, err)
 		}

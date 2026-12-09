@@ -193,10 +193,15 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 			t.Errorf("screen copies in %s %v; want anna's, the raw file's the camera's", dir.name, kept)
 		}
 	}
+	// Their small copies too, WebP as a phone's are.
+	small, _ := picturesDir(phoneThumbsDir.name)
+	if kept := thumb.Kept(small); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"] {
+		t.Errorf("a phone's small copies %v; want anna's", kept)
+	}
 	// Found in the cache, and counted in its budget.
-	sized, _ := picturesDir("screens-1440")
-	if !slices.Contains(boundedDirs(), "screens-1440") || !bounded(thumb.Path(sized, "old")) {
-		t.Errorf("screens-1440 not bounded: %v", boundedDirs())
+	sized, _ := picturesDir(screenDir(1440).name)
+	if !slices.Contains(boundedDirs(), screenDir(1440).name) || !bounded(thumb.Path(sized, "old")) {
+		t.Errorf("%s not bounded: %v", screenDir(1440).name, boundedDirs())
 	}
 	folder, _ := picturesDir(screensDir.name)
 	developer.Lock()

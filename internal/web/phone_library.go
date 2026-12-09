@@ -121,7 +121,7 @@ func sendPicture(w http.ResponseWriter, r *http.Request, file string, kept bool,
 	cacheFor(w, kept)
 	// The name the copy is kept by: a RAW's while it is developed is
 	// another than the developed one's (docs/library.md).
-	w.Header().Set("ETag", `"`+strings.TrimSuffix(filepath.Base(file), ".jpg")+`"`)
+	w.Header().Set("ETag", `"`+strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))+`"`)
 	to, stop := newToPhone(w, r)
 	defer stop()
 	http.ServeFile(to, r, file)
