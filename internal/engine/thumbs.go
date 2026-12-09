@@ -200,7 +200,10 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 			if made[name] || failed[dir.name+"/"+name] {
 				continue
 			}
-			if stop() {
+			// A phone that asks for another size stops them, a new one at its
+			// first screen copy: read at each, a few hundred bytes against
+			// half a second's making.
+			if paired, err := pairedScreens(); stop() || err == nil && fmt.Sprint(paired) != fmt.Sprint(screens) {
 				return listing, true
 			}
 			// Ahead: a raw file still developed has the camera's picture, and

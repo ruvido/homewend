@@ -83,14 +83,14 @@ func TestScreenLongFitsTheShortSide(t *testing.T) {
 			src = filepath.Join(dir, strconv.Itoa(c.w)+"x"+strconv.Itoa(c.h)+".png")
 			writePNG(t, src, c.w, c.h)
 		}
-		if got := ScreenLong(src, c.short); got != c.long {
+		if got := ScreenLong(src, c.short, edit.Edit{}); got != c.long {
 			t.Errorf("%dx%d for %d: %d; want %d", c.w, c.h, c.short, got, c.long)
 		}
 	}
 	// Made at that, the short side is the screen's.
 	src := filepath.Join(dir, "1000x667.png")
 	dst := Path(filepath.Join(dir, "cache"), "abcdef")
-	if err := Make(context.Background(), src, dst, ScreenLong(src, 300), edit.Edit{}); err != nil {
+	if err := Make(context.Background(), src, dst, ScreenLong(src, 300, edit.Edit{}), edit.Edit{}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Open(dst)
@@ -100,6 +100,14 @@ func TestScreenLongFitsTheShortSide(t *testing.T) {
 	defer f.Close()
 	if cfg, err := jpeg.DecodeConfig(f); err != nil || cfg.Height != 300 {
 		t.Errorf("made %dx%d, %v; want 300 high", cfg.Width, cfg.Height, err)
+	}
+	// Cropped to another shape, the crop's: a 3:4 cut to 9:16.
+	tall, err := edit.Parse([]byte(`{"adjust":{},"tools":2,"crop":{"turns":0,"flip":false,"angle":0,"x":0,"y":0,"w":0.75,"h":1,"shape":"Free"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ScreenLong(filepath.Join(dir, "300x400.png"), 1080, tall); got != 1920 {
+		t.Errorf("cropped to 9:16: %d; want 1920", got)
 	}
 }
 

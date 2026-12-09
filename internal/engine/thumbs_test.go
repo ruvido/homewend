@@ -210,4 +210,15 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	if old == nil || newer == nil || newer.ModTime().Before(old.ModTime()) {
 		t.Error("the newest photo's copy was not made last")
 	}
+	// The phone says its screen while a pass makes copies for none said: it stops.
+	if _, err := UpdatePhones(func(p *Phones) error { p.Phones[0].Short = 1080; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(folder)
+	if _, ok := makeThumbnails(context.Background(), "", paired, map[string]bool{}); !ok {
+		t.Fatal("the library was not looked at")
+	}
+	if kept := thumb.Kept(folder); len(kept) != 0 {
+		t.Errorf("copies made for a size no phone asks: %v", kept)
+	}
 }

@@ -60,12 +60,15 @@ const ScreenSize = 1080
 // edge is short keeps: the photo's short side as long as the screen's, so a
 // portrait fills the width upright and a landscape the height turned, at most
 // PreviewSize, which a panorama shown whole along a phone's long side (some
-// 2.2 times its short one) does not reach. A file whose size is not read here
-// (a video, a raw file not developed) is taken as 16:9: 4:3 and 3:2 get more.
-func ScreenLong(src string, short int) int {
+// 2.2 times its short one) does not reach. Its shape is that the edit e
+// keeps. A file whose size is not read here (a video, a raw file not
+// developed) is taken as 16:9: 4:3 and 3:2 get more.
+func ScreenLong(src string, short int, e edit.Edit) int {
 	w, h := Dimensions(src)
 	if w == 0 || h == 0 {
 		w, h = 16, 9
+	} else {
+		w, h = e.Size(w, h)
 	}
 	long, side := max(w, h), min(w, h)
 	// Rounded up: fitted, the short side is short, not one pixel less.

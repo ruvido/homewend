@@ -963,7 +963,7 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 		// A screen copy's long side is the photo's, as the screen's short
 		// one asks: dir.size is only its most.
 		if dir.short > 0 {
-			size = thumb.ScreenLong(src, dir.short)
+			size = thumb.ScreenLong(src, dir.short, with.edit)
 		}
 		return thumb.Make(ctx, src, dst, size, with.edit)
 	}
