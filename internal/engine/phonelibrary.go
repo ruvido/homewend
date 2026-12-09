@@ -54,12 +54,13 @@ var (
 	listing = turns{n: 1} // of a profile's library
 	reading = turns{n: 4} // a phone's months: those an app asks at once, and some it left
 	sending = turns{n: 6} // a phone's originals: a player asks for two or three parts, and some it left
-	making  = turns{n: 2} // a phone's pictures
-	// Of those, its screen copies: asked many at once, they leave the rest
-	// to what is looked at.
-	screening = turns{n: 1}
+	making  = turns{n: 2} // a phone's pictures but its screen copies
 	// All the phones' together, "": the window is left a slot, where there are two.
 	allMaking = turns{n: max(1, cap(thumbSlots)-1)}
+	// A phone's screen copies, asked by the thousand: as many as allMaking
+	// lets, but one while it asks for others (screenTurn).
+	screening = turns{n: allMaking.n}
+	loads     sync.Map // phone id → *phoneLoad
 	lists     sync.Map // profile → *atomic.Pointer[phoneList]
 )
 
@@ -379,32 +380,83 @@ func phoneCopy(ctx context.Context, dir madeDir, root string, k library.Key, neg
 	})
 }
 
+// phoneLoad is what a phone waits for of the pictures made for it: others,
+// those but its screen copies, asked and not ended; screens, its screen
+// copies past the wait for them.
+type phoneLoad struct {
+	sync.Mutex
+	others, screens int
+}
+
+func loadOf(phone Phone) *phoneLoad {
+	l, _ := loads.LoadOrStore(phone.ID, &phoneLoad{})
+	return l.(*phoneLoad)
+}
+
+// add adds n to *count.
+func (l *phoneLoad) add(count *int, n int) {
+	l.Lock()
+	*count += n
+	l.Unlock()
+}
+
+// screenGoes is whether one more screen copy goes: the first always, the
+// next while nothing else is asked; counted in screens when it does.
+func (l *phoneLoad) screenGoes() bool {
+	l.Lock()
+	defer l.Unlock()
+	if l.screens > 0 && l.others > 0 {
+		return false
+	}
+	l.screens++
+	return true
+}
+
+// screenWait is how often a screen copy held back looks again.
+const screenWait = 20 * time.Millisecond
+
 // phoneTurn waits for phone's turn to have a picture made, or a file read.
 func phoneTurn(ctx context.Context, phone Phone) (end func(), err error) {
+	l := loadOf(phone)
+	l.add(&l.others, 1)
 	mine, err := making.take(ctx, phone.ID)
 	if err != nil {
+		l.add(&l.others, -1)
 		return nil, err
 	}
 	all, err := allMaking.take(ctx, "")
 	if err != nil {
 		mine()
+		l.add(&l.others, -1)
 		return nil, err
 	}
-	return func() { all(); mine() }, nil
+	return func() { all(); mine(); l.add(&l.others, -1) }, nil
 }
 
-// screenTurn is phoneTurn for a screen copy: one at a time of a phone's.
+// screenTurn is phoneTurn for a screen copy: as many of a phone's at once as
+// allMaking lets, one while the phone waits for any other picture, which goes
+// first.
 func screenTurn(ctx context.Context, phone Phone) (end func(), err error) {
 	mine, err := screening.take(ctx, phone.ID)
 	if err != nil {
 		return nil, err
 	}
-	turn, err := phoneTurn(ctx, phone)
+	l := loadOf(phone)
+	for !l.screenGoes() {
+		select {
+		case <-ctx.Done():
+			mine()
+			return nil, ctx.Err()
+		case <-time.After(screenWait):
+		}
+	}
+	all, err := allMaking.take(ctx, "")
 	if err != nil {
+		l.add(&l.screens, -1)
 		mine()
 		return nil, err
 	}
-	return func() { turn(); mine() }, nil
+	return func() { all(); l.add(&l.screens, -1); mine() }, nil
 }
 
 // PhoneInfo is what a photo's file says, as a phone is told it: its pixels, 0

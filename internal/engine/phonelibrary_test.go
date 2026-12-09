@@ -38,12 +38,14 @@ func (r *turnsRun) end() {
 // turnsTest runs test, then ends the turns it left given or waiting.
 func turnsTest(t *testing.T, test func(r *turnsRun)) {
 	synctest.Test(t, func(t *testing.T) {
-		defer func(n int) { allMaking.n = n }(allMaking.n)
-		allMaking.n = 3
+		defer func(n, m int) { allMaking.n, screening.n = n, m }(allMaking.n, screening.n)
+		allMaking.n, screening.n = 3, 3
 		for _, tt := range []*turns{&making, &screening, &allMaking} {
 			tt.of.Clear()
 			defer tt.of.Clear()
 		}
+		loads.Clear()
+		defer loads.Clear()
 		r := &turnsRun{began: make(chan func(), 10)}
 		test(r)
 		for r.asked > 0 {
@@ -75,13 +77,29 @@ func TestAPhoneHasTwoPicturesMadeAtOnce(t *testing.T) {
 	})
 }
 
-// A phone's screen copies, asked four at once, have one made at a time: its
-// other turn is for the photo looked at. One whose phone goes leaves its turn.
+// A phone's screen copies, asked four at once, take every slot the phones
+// have; another picture it asks waits for one of them at most, and no other
+// begins while it waits. One whose phone goes leaves its turn.
 func TestScreenCopiesLeaveATurnForThePhotoLookedAt(t *testing.T) {
 	turnsTest(t, func(r *turnsRun) {
+		for range 4 {
+			r.ask(screenTurn, "ron")
+		}
+		if len(r.began) != 3 {
+			t.Errorf("%d screen copies made at once, want 3", len(r.began))
+		}
 		r.ask(phoneTurn, "ron")
-		r.ask(phoneTurn, "ron")
-		// Both turns taken: a screen copy waits for one, holding its own.
+		r.end()
+		if len(r.began) != 3 {
+			t.Errorf("%d made after one copy ended, want two copies and the photo looked at", len(r.began))
+		}
+		for r.asked > 0 {
+			r.end()
+		}
+		// Every slot taken by other phones: a screen copy waits, and its phone goes.
+		for _, id := range []string{"ann", "ann", "bob"} {
+			r.ask(phoneTurn, id)
+		}
 		gone, leave := context.WithCancel(context.Background())
 		ended := make(chan error)
 		go func() {
@@ -93,17 +111,11 @@ func TestScreenCopiesLeaveATurnForThePhotoLookedAt(t *testing.T) {
 		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Errorf("a phone gone: %v", err)
 		}
-		r.end()
-		r.end()
-		for range 4 {
-			r.ask(screenTurn, "ron")
+		l := loadOf(Phone{ID: "ron"})
+		l.Lock()
+		if l.screens != 0 || l.others != 0 {
+			t.Errorf("a turn left counted: %d screen copies, %d others", l.screens, l.others)
 		}
-		if len(r.began) != 1 {
-			t.Errorf("%d screen copies made at once", len(r.began))
-		}
-		r.ask(phoneTurn, "ron")
-		if len(r.began) != 2 {
-			t.Error("the photo looked at waits for the screen copies")
-		}
+		l.Unlock()
 	})
 }

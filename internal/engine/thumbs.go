@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ruvido/homewend/internal/library"
@@ -128,16 +129,19 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	set := func(done int) { setThumbs(Thumbs{Done: done, Of: len(photos)}) }
 	listing = time.Since(began)
 	again := time.Now().Add(max(thumbsEvery, 20*listing))
+	var mu sync.Mutex // of again and failed, for the screen copies made at once
 	// stop waits while others' pictures are made, and says whether to stop:
 	// ctx ended, or the library changed.
 	stop := func() bool {
 		// Those on the screen first: it works while no one else does.
-		for len(thumbSlots) > 0 && ctx.Err() == nil {
+		for len(thumbSlots) > int(aheadMaking.Load()) && ctx.Err() == nil {
 			time.Sleep(50 * time.Millisecond)
 		}
 		if ctx.Err() != nil {
 			return true
 		}
+		mu.Lock()
+		defer mu.Unlock()
 		if time.Now().After(again) {
 			if now, err := LibraryChanges(); err == nil && now != changes {
 				return true
@@ -152,7 +156,9 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 		if libraryAway(root, s.Filled) {
 			return false
 		}
+		mu.Lock()
 		failed[name] = true
+		mu.Unlock()
 		return true
 	}
 	for i, p := range todo {
@@ -195,26 +201,53 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 			}
 		}
 		made := thumb.Kept(folder)
+		var left []library.Photo
 		for _, p := range slices.Backward(newest) {
-			name := shownName(p.Hash, "", p.Negative)
-			if made[name] || failed[dir.name+"/"+name] {
-				continue
+			if name := shownName(p.Hash, "", p.Negative); !made[name] && !failed[dir.name+"/"+name] {
+				left = append(left, p)
 			}
-			// A phone that asks for another size stops them, a new one at its
-			// first screen copy: read at each, a few hundred bytes against
-			// half a second's making.
-			if paired, err := pairedScreens(); stop() || err == nil && fmt.Sprint(paired) != fmt.Sprint(screens) {
-				return listing, true
-			}
-			// Ahead: a raw file still developed has the camera's picture, and
-			// waits for the library's development rather than going before it.
-			if _, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(dir.name+"/"+name) {
-				return listing, false
-			}
+		}
+		// Several at once, as a phone's asked are (allMaking).
+		var (
+			next  atomic.Int64
+			ended atomic.Bool // stopped, or the library away
+			away  atomic.Bool
+			wg    sync.WaitGroup
+		)
+		for range allMaking.n {
+			wg.Go(func() {
+				for i := int(next.Add(1)) - 1; i < len(left) && !ended.Load(); i = int(next.Add(1)) - 1 {
+					p := left[i]
+					// A phone that asks for another size stops them, a new one at its
+					// first screen copy: read at each, a few hundred bytes against
+					// half a second's making.
+					if paired, err := pairedScreens(); stop() || err == nil && fmt.Sprint(paired) != fmt.Sprint(screens) {
+						ended.Store(true)
+						return
+					}
+					// Ahead: a raw file still developed has the camera's picture, and
+					// waits for the library's development rather than going before it.
+					aheadMaking.Add(1)
+					_, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, nil)
+					aheadMaking.Add(-1)
+					if err != nil && ctx.Err() == nil && !fail(dir.name+"/"+shownName(p.Hash, "", p.Negative)) {
+						away.Store(true)
+						ended.Store(true)
+					}
+				}
+			})
+		}
+		wg.Wait()
+		if ended.Load() {
+			return listing, !away.Load()
 		}
 	}
 	return listing, true
 }
+
+// aheadMaking are the screen copies made ahead being made: stop waits for
+// the slots of thumbSlots taken by others.
+var aheadMaking atomic.Int32
 
 // screensAhead is how many screen copies are made in folder before a phone
 // asks: of half of cacheBudget, the rest left to the previews and the raw
