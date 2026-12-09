@@ -52,3 +52,40 @@ func TestAPhoneHasTwoPicturesMadeAtOnce(t *testing.T) {
 		}
 	})
 }
+
+// A phone's screen copies, asked four at once, have one made at a time: its
+// other turn is for the photo looked at.
+func TestScreenCopiesLeaveATurnForThePhotoLookedAt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		defer func(n int) { allMaking.n = n }(allMaking.n)
+		allMaking.n = 3
+		for _, tt := range []*turns{&making, &screening, &allMaking} {
+			tt.of.Clear()
+			defer tt.of.Clear()
+		}
+		ctx := context.Background()
+		began := make(chan func(), 10)
+		ask := func(turn func(context.Context, Phone) (func(), error)) {
+			go func() {
+				if end, err := turn(ctx, Phone{ID: "ron"}); err == nil {
+					began <- end
+				}
+			}()
+			synctest.Wait()
+		}
+		for range 4 {
+			ask(screenTurn)
+		}
+		if len(began) != 1 {
+			t.Errorf("%d screen copies made at once", len(began))
+		}
+		ask(phoneTurn)
+		if len(began) != 2 {
+			t.Error("the photo looked at waits for the screen copies")
+		}
+		for range 5 {
+			(<-began)()
+			synctest.Wait()
+		}
+	})
+}

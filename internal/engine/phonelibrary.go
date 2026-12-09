@@ -53,6 +53,9 @@ var (
 	reading = turns{n: 4} // a phone's months: those an app asks at once, and some it left
 	sending = turns{n: 6} // a phone's originals: a player asks for two or three parts, and some it left
 	making  = turns{n: 2} // a phone's pictures
+	// Of those, its screen copies: asked many at once, they leave the other
+	// to what is looked at.
+	screening = turns{n: 1}
 	// All the phones' together, "": the window is left a slot, where there are two.
 	allMaking = turns{n: max(1, cap(thumbSlots)-1)}
 	lists     sync.Map // profile → *atomic.Pointer[phoneList]
@@ -317,8 +320,12 @@ func phonePicture(ctx context.Context, phone Phone, hash string, dir madeDir) (f
 	if err != nil {
 		return "", false, err
 	}
+	turn := phoneTurn
+	if dir == screensDir {
+		turn = screenTurn
+	}
 	file, kept, err = phoneCopy(ctx, dir, root, library.Key{Hash: hash, Profile: phone.Profile}, negative, func() (func(), error) {
-		return phoneTurn(ctx, phone)
+		return turn(ctx, phone)
 	})
 	switch {
 	case err == nil:
@@ -370,6 +377,20 @@ func phoneTurn(ctx context.Context, phone Phone) (end func(), err error) {
 		return nil, err
 	}
 	return func() { all(); mine() }, nil
+}
+
+// screenTurn is phoneTurn for a screen copy: one at a time of a phone's.
+func screenTurn(ctx context.Context, phone Phone) (end func(), err error) {
+	mine, err := screening.take(ctx, phone.ID)
+	if err != nil {
+		return nil, err
+	}
+	turn, err := phoneTurn(ctx, phone)
+	if err != nil {
+		mine()
+		return nil, err
+	}
+	return func() { turn(); mine() }, nil
 }
 
 // PhoneInfo is what a photo's file says, as a phone is told it: its pixels, 0
