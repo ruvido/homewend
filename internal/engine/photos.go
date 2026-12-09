@@ -932,6 +932,7 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	if err != nil {
 		return "", false, err
 	}
+	found, foundVersion := src, version
 	base := shownName(hash, version, with.negative)
 	if version != "" {
 		version = base
@@ -958,10 +959,23 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	if there(name) { // made while this one waited
 		return dst, kept, nil
 	}
-	if dir.short > 0 {
-		size = thumb.ScreenLong(src, dir.short)
+	makeFrom := func(src string) error {
+		// A screen copy's long side is the photo's, as the screen's short
+		// one asks: dir.size is only its most.
+		if dir.short > 0 {
+			size = thumb.ScreenLong(src, dir.short)
+		}
+		return thumb.Make(ctx, src, dst, size, with.edit)
 	}
-	if err := thumb.Make(ctx, src, dst, size, with.edit); err != nil {
+	err = makeFrom(src)
+	// Moved while it waited for its turn (the Trash moves files beside the
+	// requests): made from where it is now, the same file.
+	if errors.Is(err, fs.ErrNotExist) && src == found {
+		if again, v, e := source(); e == nil && again != found && v == foundVersion {
+			err = makeFrom(again)
+		}
+	}
+	if err != nil {
 		return dst, kept, err
 	}
 	madeInCache(dst)

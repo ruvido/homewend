@@ -357,12 +357,13 @@ func phoneCopy(ctx context.Context, dir madeDir, root string, k library.Key, neg
 	end := func() {}
 	defer func() { end() }()
 	return cached(ctx, dir, k.Hash, drawing{negative: negative}, func() (string, string, error) {
+		// Asked again for a file moved meanwhile, the turn is already taken.
 		if turn != nil {
 			done, err := turn()
 			if err != nil {
 				return "", "", err
 			}
-			end = done
+			end, turn = done, nil
 		}
 		return pictureOf(k, func(path string) (fs.FileInfo, error) {
 			rel, err := filepath.Rel(root, path)

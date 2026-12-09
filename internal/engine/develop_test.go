@@ -6,8 +6,10 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/jpeg"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -85,6 +87,39 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 	thumbs, _ := picturesDir("thumbs")
 	if _, err := os.Stat(thumb.Path(thumbs, hash)); err != nil {
 		t.Error("its grid thumbnail is gone")
+	}
+}
+
+// A file moved while its picture waited to be made, as the Trash moves them
+// beside the requests, is made from where it is now; one gone is gone.
+func TestAPictureOfAFileMovedMeanwhileIsMade(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LocalAppData", cache)
+	config(t)
+	lib := t.TempDir()
+	var b bytes.Buffer
+	jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 30, 20)), nil)
+	moved := filepath.Join(lib, ".trash", "a.jpg")
+	os.MkdirAll(filepath.Dir(moved), 0o755)
+	if err := os.WriteFile(moved, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Found where it was, then where it went.
+	asked := 0
+	source := func() (string, string, error) {
+		asked++
+		if asked == 1 {
+			return filepath.Join(lib, "a.jpg"), "", nil
+		}
+		return moved, "", nil
+	}
+	if file, kept, err := cached(context.Background(), thumbsDir, "abcdef", drawing{}, source); err != nil || !kept || asked != 2 {
+		t.Errorf("moved: %s, kept %v, %v, asked %d", file, kept, err, asked)
+	}
+	gone := func() (string, string, error) { return filepath.Join(lib, "b.jpg"), "", nil }
+	if _, _, err := cached(context.Background(), thumbsDir, "abcde0", drawing{}, gone); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("gone: %v", err)
 	}
 }
 
