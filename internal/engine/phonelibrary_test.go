@@ -113,9 +113,27 @@ func TestScreenCopiesLeaveATurnForThePhotoLookedAt(t *testing.T) {
 		}
 		l := loadOf(Phone{ID: "ron"})
 		l.Lock()
-		if l.screens != 0 || l.others != 0 {
-			t.Errorf("a turn left counted: %d screen copies, %d others", l.screens, l.others)
+		if l.screens != 0 || othersAsked.Load() != 3 {
+			t.Errorf("a turn left counted: %d screen copies, %d others", l.screens, othersAsked.Load())
 		}
 		l.Unlock()
+	})
+}
+
+// Another phone's small copy goes before a phone's next screen copy, as its
+// own would.
+func TestAnotherPhonesPictureGoesBeforeScreenCopies(t *testing.T) {
+	turnsTest(t, func(r *turnsRun) {
+		for range 4 {
+			r.ask(screenTurn, "ron")
+		}
+		r.ask(phoneTurn, "ann")
+		r.end()
+		l := loadOf(Phone{ID: "ron"})
+		l.Lock()
+		defer l.Unlock()
+		if len(r.began) != 3 || l.screens != 2 {
+			t.Errorf("%d made, %d of them ron's screen copies; want ann's picture and two copies", len(r.began), l.screens)
+		}
 	})
 }

@@ -13,9 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/thumb"
 	"github.com/ruvido/homewend/internal/thumb/thumbtest"
@@ -120,7 +122,9 @@ func TestThumbnailsComeBackWithTheDisk(t *testing.T) {
 
 // A phone paired, the screen copies of its profile's photos are made before
 // it asks, the newest last, for the cache to keep it longest; another
-// profile's are not, and a raw file is not developed sooner for it.
+// profile's are not, and a raw file is not developed sooner for it. Its small
+// copies are made from the decode of the window's, or of a screen copy, never
+// by one of their own.
 func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	config(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -177,12 +181,31 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 		developer.asked, developer.library, developer.started, developer.wake = nil, nil, false, nil
 		developer.Unlock()
 	}()
+	var mu sync.Mutex
+	decodes := 0
+	was := makePicture
+	defer func() { makePicture = was }()
+	makePicture = func(ctx context.Context, src, dst string, size int, e edit.Edit, small ...string) error {
+		mu.Lock()
+		decodes++
+		mu.Unlock()
+		return was(ctx, src, dst, size, e, small...)
+	}
 	paired, err := pairedScreens()
 	if want := "map[0:[anna] 1440:[anna]]"; err != nil || fmt.Sprint(paired) != want {
 		t.Fatalf("paired %v, %v; want %s", paired, err, want)
 	}
-	if _, ok := makeThumbnails(context.Background(), "", paired, map[string]bool{}); !ok {
-		t.Fatal("the library was not looked at")
+	pass := func() {
+		t.Helper()
+		changes, _ := LibraryChanges()
+		if _, ok := makeThumbnails(context.Background(), changes, paired, map[string]bool{}); !ok {
+			t.Fatal("the library was not looked at")
+		}
+	}
+	pass()
+	// The window's of the four, the two sizes of anna's three.
+	if decodes != 4+2*3 {
+		t.Errorf("%d decodes, want 10", decodes)
 	}
 	for _, dir := range []madeDir{screenDir(1440), screensDir} {
 		folder, err := picturesDir(dir.name)
@@ -198,9 +221,18 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	if kept := thumb.Kept(small); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"] {
 		t.Errorf("a phone's small copies %v; want anna's", kept)
 	}
+	// Lost, a phone's small copies are not made ahead alone, but with the
+	// screen copies made again.
+	os.RemoveAll(small)
+	large, _ := picturesDir(screenDir(1440).name)
+	os.RemoveAll(large)
+	decodes = 0
+	pass()
+	if kept := thumb.Kept(small); decodes != 3 || len(kept) != 2 || !kept["old"] || !kept["new"] {
+		t.Errorf("%d decodes, small copies %v; want 3, old's and new's", decodes, kept)
+	}
 	// Found in the cache, and counted in its budget.
-	sized, _ := picturesDir(screenDir(1440).name)
-	if !slices.Contains(boundedDirs(), screenDir(1440).name) || !bounded(thumb.Path(sized, "old")) {
+	if !slices.Contains(boundedDirs(), screenDir(1440).name) || !bounded(thumb.Path(large, "old")) {
 		t.Errorf("%s not bounded: %v", screenDir(1440).name, boundedDirs())
 	}
 	folder, _ := picturesDir(screensDir.name)
@@ -220,9 +252,7 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.RemoveAll(folder)
-	if _, ok := makeThumbnails(context.Background(), "", paired, map[string]bool{}); !ok {
-		t.Fatal("the library was not looked at")
-	}
+	pass()
 	if kept := thumb.Kept(folder); len(kept) != 0 {
 		t.Errorf("copies made for a size no phone asks: %v", kept)
 	}

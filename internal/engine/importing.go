@@ -375,7 +375,7 @@ func (im *Importing) Thumbnail(ctx context.Context, path string) (string, error)
 		im.read[src] = hash
 		im.mu.Unlock()
 	}
-	file, _, err := cached(ctx, thumbsDir, hash, drawing{}, func() (string, string, error) { return src, "", nil })
+	file, _, err := cached(ctx, thumbsDir, library.Key{Hash: hash}, drawing{}, func() (string, string, error) { return src, "", nil })
 	return file, err
 }
 

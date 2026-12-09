@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"image/jpeg"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -727,8 +726,7 @@ func Auto(ctx context.Context, k library.Key, positive, value string) (map[strin
 		return nil, err
 	}
 	defer f.Close()
-	// The cache keeps previews as JPEGs.
-	img, err := jpeg.Decode(f)
+	img, err := thumb.Decode(f)
 	if err != nil {
 		return nil, err
 	}
@@ -742,7 +740,7 @@ func Auto(ctx context.Context, k library.Key, positive, value string) (map[strin
 func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive string) (file string, kept bool, err error) {
 	source := func() (string, string, error) { return pictureOf(k, os.Stat) }
 	plain := func() (string, bool, error) {
-		return cached(ctx, dir, k.Hash, drawing{}, source)
+		return cached(ctx, dir, k, drawing{}, source)
 	}
 	if asked == "" && positive == "" {
 		return plain()
@@ -763,7 +761,7 @@ func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive st
 		return "", false, err
 	}
 	if its.name != "" || its.negative != "" {
-		if file, kept, err = cached(ctx, dir, k.Hash, its, source); err == nil {
+		if file, kept, err = cached(ctx, dir, k, its, source); err == nil {
 			thumb.ForgetEdits(folder, k.Hash, all)
 			return file, kept && its.name == asked && library.PositiveName(its.negative) == positive, nil
 		}
@@ -911,11 +909,12 @@ func picturesDir(dir string) (string, error) {
 	return filepath.Join(cache, "homewend", dir), err
 }
 
-// cached is the picture of the content hash at the size of the cache's
+// cached is the picture of the content of k at the size of the cache's
 // folder dir, with an edit, kept by them there; or, when source says the
 // file it found is not that content any more, of the version source names,
 // and kept is false.
-func cached(ctx context.Context, dir madeDir, hash string, with drawing, source func() (file, version string, err error)) (dst string, kept bool, err error) {
+func cached(ctx context.Context, dir madeDir, k library.Key, with drawing, source func() (file, version string, err error)) (dst string, kept bool, err error) {
+	hash := k.Hash
 	folder, err := picturesDir(dir.name)
 	if err != nil {
 		return "", false, err
@@ -959,13 +958,21 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	if there(name) { // made while this one waited
 		return dst, kept, nil
 	}
+	// A phone's small copy it lacks, from the same decode: with its screen
+	// copy, or the window's of a profile a phone is paired into.
+	var small []string
+	if kept && (holdsScreens(dir.name) || dir == thumbsDir && pairedInto(k.Profile)) {
+		if phones, err := picturesDir(phoneThumbsDir.name); err == nil && !inCache(thumb.Path(phones, base)) {
+			small = append(small, thumb.Path(phones, base))
+		}
+	}
 	makeFrom := func(src string) error {
 		// A screen copy's long side is the photo's, as the screen's short
 		// one asks: dir.size is only its most.
 		if dir.short > 0 {
 			size = thumb.ScreenLong(src, dir.short, with.edit)
 		}
-		return thumb.Make(ctx, src, dst, size, with.edit)
+		return makePicture(ctx, src, dst, size, with.edit, small...)
 	}
 	err = makeFrom(src)
 	// Moved while it waited for its turn (the Trash moves files beside the
@@ -981,6 +988,9 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	madeInCache(dst)
 	return dst, kept, nil
 }
+
+// makePicture is thumb.Make, but counted in tests.
+var makePicture = thumb.Make
 
 // PathOf is where a photo is on the disk, or was.
 func PathOf(k library.Key) (string, error) {

@@ -145,8 +145,10 @@ func ForgetEdits(cacheDir, hash string, digests []string) {
 }
 
 // Make writes the picture of src at dst, with its edit, its long edge size at
-// most (Size or PreviewSize), whole or not at all.
-func Make(ctx context.Context, src, dst string, size int, e edit.Edit) (err error) {
+// most (Size or PreviewSize), whole or not at all; and at small, with no
+// edit and Size at most, from the same decode: a phone's small copies, which
+// would cost a second decode of the photo.
+func Make(ctx context.Context, src, dst string, size int, e edit.Edit, small ...string) (err error) {
 	// A damaged file a decoder does not survive is a file with no picture,
 	// not the end of the program that met it.
 	defer func() {
@@ -168,10 +170,18 @@ func Make(ctx context.Context, src, dst string, size int, e edit.Edit) (err erro
 	}
 	// Scaled first: there are fewer pixels to convert.
 	img = upright(colours.toSRGB(fit(img, from)), library.Orientation(src))
+	drawn := img
 	if !e.None() {
-		img = fit(rgba(edit.Draw(img, e)), size)
+		drawn = fit(rgba(edit.Draw(img, e)), size)
 	}
-	return save(dst, img, quality, false)
+	if err := save(dst, drawn, quality, false); err != nil {
+		return err
+	}
+	for _, s := range small {
+		// Not made, it is made when asked.
+		save(s, fit(img, Size), quality, false)
+	}
+	return nil
 }
 
 // save writes img at dst as a JPEG of quality q, or a WebP where Path keeps
@@ -258,7 +268,7 @@ func Develop(ctx context.Context, src, dst string, long int, negative *raw.Bound
 			}
 		}()
 		var err error
-		preview, err = jpeg.Decode(jpg)
+		preview, err = jpegn.Decode(jpg)
 		decoded <- err
 	}()
 	img, meta, err := raw.Develop(ctx, src, raw.Developed.For(long), background)
@@ -408,7 +418,7 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 	if raw.Is(src) {
 		jpg, err := preview(ctx, f, src, size)
 		if err == nil {
-			img, err := jpeg.Decode(jpg)
+			img, err := jpegn.Decode(jpg)
 			return img, colours, err
 		}
 		// Another make's, with no helper or no JPEG in it, as a DNG of
@@ -459,22 +469,7 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, nil, err
 	}
-	var img image.Image
-	switch format {
-	case "jpeg":
-		// jpegn: the same pixels as image/jpeg's in a third of the time, 74
-		// ms against 206 (median of 59 photos of a real library, 10/12).
-		img, err = jpegn.Decode(f)
-	case "webp":
-		// As RGB by libwebp: its planes are of limited range, which an
-		// image.YCbCr takes as full, greying a red of 200 to 190.
-		var all *webp.WEBP
-		if all, err = webp.DecodeAll(f); err == nil {
-			img = all.Image[0]
-		}
-	default:
-		img, _, err = image.Decode(f)
-	}
+	img, err := decodeAs(f, c, format)
 	if errors.Is(err, image.ErrFormat) {
 		return nil, nil, fmt.Errorf("%w: %s", ErrNoDecoder, ext)
 	}
@@ -483,6 +478,44 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 		colours = nil
 	}
 	return img, colours, err
+}
+
+// Decode is the picture f holds, as a photo's is decoded here (decodeAs).
+func Decode(f io.ReadSeeker) (image.Image, error) {
+	c, format, err := image.DecodeConfig(f)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return decodeAs(f, c, format)
+}
+
+// decodeAs is the picture r holds, which image.DecodeConfig said is c, of
+// format.
+func decodeAs(r io.Reader, c image.Config, format string) (image.Image, error) {
+	switch format {
+	case "jpeg":
+		// jpegn: the same pixels as image/jpeg's in a third of the time, 74
+		// ms against 206 (median of 59 photos of a real library, 10/12).
+		return jpegn.Decode(r)
+	case "webp":
+		// An animation, its first frame alone, as RGB: all of them, RGBA, would
+		// take its size times its frames.
+		if c.ColorModel == color.RGBAModel {
+			return webp.Decode(r)
+		}
+		// As RGB by libwebp: its planes are of limited range, which an
+		// image.YCbCr takes as full, greying a red of 200 to 190.
+		all, err := webp.DecodeAll(r)
+		if err != nil {
+			return nil, err
+		}
+		return all.Image[0], nil
+	}
+	img, _, err := image.Decode(r)
+	return img, err
 }
 
 // preview is the JPEG the camera embedded in the raw file f, at src, long
@@ -586,7 +619,7 @@ func cameras(data []byte, size int) image.Image {
 	if long := max(b.Width, b.Height); err != nil || long < size || long > 4*Size {
 		return nil
 	}
-	img, err := jpeg.Decode(bytes.NewReader(data))
+	img, err := jpegn.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
@@ -647,7 +680,7 @@ func frame(ctx context.Context, src, scale string) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)
 	}
-	img, err := jpeg.Decode(bytes.NewReader(out))
+	img, err := jpegn.Decode(bytes.NewReader(out))
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)
 	}
@@ -832,7 +865,7 @@ func psdThumbnail(src string) (image.Image, bool) {
 			if c, err := jpeg.DecodeConfig(bytes.NewReader(jpg)); err != nil || max(c.Width, c.Height) > 1024 {
 				return nil, false
 			}
-			img, err := jpeg.Decode(bytes.NewReader(jpg))
+			img, err := jpegn.Decode(bytes.NewReader(jpg))
 			return img, err == nil
 		}
 		at += n + n&1

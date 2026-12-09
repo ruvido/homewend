@@ -49,14 +49,14 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 		return w, h
 	}
 
-	file, kept, err := cached(context.Background(), previewsDir, hash, drawing{}, source)
+	file, kept, err := cached(context.Background(), previewsDir, library.Key{Hash: hash}, drawing{}, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if w, _ := size(file); kept || w != 600 || filepath.Base(file) != hash+cameraMark+".jpg" {
 		t.Errorf("before: %s %d wide, kept %v; want the camera's, not kept", file, w, kept)
 	}
-	file, kept, _ = cached(context.Background(), thumbsDir, hash, drawing{}, source)
+	file, kept, _ = cached(context.Background(), thumbsDir, library.Key{Hash: hash}, drawing{}, source)
 	if w, _ := size(file); !kept || w != thumb.Size {
 		t.Errorf("the grid's thumbnail: %s %d wide, kept %v", file, w, kept)
 	}
@@ -69,7 +69,7 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	forgetCamera(hash)
-	file, kept, err = cached(context.Background(), previewsDir, hash, drawing{}, source)
+	file, kept, err = cached(context.Background(), previewsDir, library.Key{Hash: hash}, drawing{}, source)
 	if w, _ := size(file); err != nil || !kept || w != 300 || filepath.Base(file) != hash+".jpg" {
 		t.Errorf("after: %s %d wide, kept %v, %v; want the developed one, kept", file, w, kept, err)
 	}
@@ -114,11 +114,11 @@ func TestAPictureOfAFileMovedMeanwhileIsMade(t *testing.T) {
 		}
 		return moved, "", nil
 	}
-	if file, kept, err := cached(context.Background(), thumbsDir, "abcdef", drawing{}, source); err != nil || !kept || asked != 2 {
+	if file, kept, err := cached(context.Background(), thumbsDir, library.Key{Hash: "abcdef"}, drawing{}, source); err != nil || !kept || asked != 2 {
 		t.Errorf("moved: %s, kept %v, %v, asked %d", file, kept, err, asked)
 	}
 	gone := func() (string, string, error) { return filepath.Join(lib, "b.jpg"), "", nil }
-	if _, _, err := cached(context.Background(), thumbsDir, "abcde0", drawing{}, gone); !errors.Is(err, fs.ErrNotExist) {
+	if _, _, err := cached(context.Background(), thumbsDir, library.Key{Hash: "abcde0"}, drawing{}, gone); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("gone: %v", err)
 	}
 }

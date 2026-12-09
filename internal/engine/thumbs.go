@@ -113,31 +113,17 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	if err != nil {
 		return 0, false
 	}
-	phoneFolder, err := picturesDir(phoneThumbsDir.name)
-	if err != nil {
-		return 0, false
-	}
-	kept, phoneKept := thumb.Kept(folder), thumb.Kept(phoneFolder)
-	paired := map[string]bool{}
-	for _, profiles := range screens {
-		for _, profile := range profiles {
-			paired[profile] = true
-		}
-	}
+	kept := thumb.Kept(folder)
 	var todo []library.Photo
-	// As it came and with its edit, for the window.
+	// As it came, for a phone, and with its edit, for the window: a phone's
+	// small copy is made with the window's (cached), never alone.
 	lacks := func(p library.Photo, edit string) bool {
 		name := thumb.Edited(shownName(p.Hash, "", p.Negative), edit)
 		return !kept[name] && !failed[name]
 	}
-	// As it came, for a phone paired into its profile.
-	phoneLacks := func(p library.Photo) bool {
-		name := shownName(p.Hash, "", p.Negative)
-		return paired[p.Profile] && !phoneKept[name] && !failed[phoneThumbsDir.name+"/"+name]
-	}
 	developLibrary(root, photos)
 	for _, p := range photos {
-		if lacks(p, "") || lacks(p, p.Edit) || phoneLacks(p) {
+		if lacks(p, "") || lacks(p, p.Edit) {
 			todo = append(todo, p)
 		}
 	}
@@ -193,11 +179,6 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 				}
 			}
 		}
-		if phoneLacks(p) {
-			if _, _, err := phoneCopy(Ahead(ctx), phoneThumbsDir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(phoneThumbsDir.name+"/"+shownName(p.Hash, "", p.Negative)) {
-				return listing, false
-			}
-		}
 	}
 	set(len(photos))
 	// Then the screen copies of the photos a phone keeps, for it to find
@@ -221,13 +202,24 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 			}
 		}
 		made := thumb.Kept(folder)
+		// failedAs is the name p's copy not made is remembered by.
+		failedAs := func(p library.Photo) string { return dir.name + "/" + shownName(p.Hash, "", p.Negative) }
 		var left []library.Photo
 		for _, p := range slices.Backward(newest) {
-			if name := shownName(p.Hash, "", p.Negative); !made[name] && !failed[dir.name+"/"+name] {
+			if !made[shownName(p.Hash, "", p.Negative)] && !failed[failedAs(p)] {
 				left = append(left, p)
 			}
 		}
-		// Several at once, as a phone's asked are (allMaking).
+		// Several at once, in the slots a phone's asked take (allMaking): the
+		// window keeps its own.
+		turn := func() (func(), error) {
+			end, err := allMaking.take(ctx, "")
+			if err != nil {
+				return nil, err
+			}
+			aheadMaking.Add(1)
+			return func() { aheadMaking.Add(-1); end() }, nil
+		}
 		var (
 			next  atomic.Int64
 			ended atomic.Bool // stopped, or the library away
@@ -247,10 +239,7 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 					}
 					// Ahead: a raw file still developed has the camera's picture, and
 					// waits for the library's development rather than going before it.
-					aheadMaking.Add(1)
-					_, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, nil)
-					aheadMaking.Add(-1)
-					if err != nil && ctx.Err() == nil && !fail(dir.name+"/"+shownName(p.Hash, "", p.Negative)) {
+					if _, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, turn); err != nil && ctx.Err() == nil && !fail(failedAs(p)) {
 						away.Store(true)
 						ended.Store(true)
 					}
@@ -265,8 +254,8 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	return listing, true
 }
 
-// aheadMaking are the screen copies made ahead being made: stop waits for
-// the slots of thumbSlots taken by others.
+// aheadMaking are the screen copies made ahead holding a slot of allMaking:
+// stop waits for the slots of thumbSlots taken by others.
 var aheadMaking atomic.Int32
 
 // screensAhead is how many screen copies are made in folder before a phone
@@ -298,6 +287,13 @@ func screensAhead(folder string, sizes int) int {
 // measured 10/12). Counted too large for a smaller screen, the next look
 // makes the rest.
 const screenBytes = 300 << 10
+
+// pairedInto is whether a phone is paired into profile: read when a picture
+// is made, a few hundred bytes against its decode.
+func pairedInto(profile string) bool {
+	phones, _ := LoadPhones()
+	return slices.ContainsFunc(phones.Phones, func(p Phone) bool { return p.Profile == profile })
+}
 
 // pairedScreens are the profiles a phone is paired into, sorted, by the short
 // edge of the screen their phones last asked screen copies for: 0 for one

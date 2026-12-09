@@ -116,6 +116,65 @@ func TestAPhonesCopyIsAWebP(t *testing.T) {
 	}
 }
 
+// A phone's small copy asked with a larger picture is drawn from its decode:
+// Size, as it came, whatever the edit.
+func TestMakeWritesASmallCopyFromTheSameDecode(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "wide.png")
+	writePNG(t, src, 3000, 1500)
+	square, err := edit.Parse([]byte(`{"adjust":{},"tools":2,"crop":{"turns":0,"flip":false,"angle":0,"x":0,"y":0,"w":0.5,"h":1,"shape":"Free"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, small := filepath.Join(dir, "screen.webp"), Path(filepath.Join(dir, WebP+"thumbs"), "abcdef")
+	if err := Make(context.Background(), src, dst, 1000, square, small); err != nil {
+		t.Fatal(err)
+	}
+	for file, size := range map[string]image.Point{dst: {1000, 1000}, small: {Size, Size / 2}} {
+		f, err := os.Open(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, format, err := image.DecodeConfig(f)
+		f.Close()
+		if err != nil || format != "webp" || c.Width != size.X || c.Height != size.Y {
+			t.Errorf("%s: %s %dx%d, %v; want a webp %v", filepath.Base(file), format, c.Width, c.Height, err, size)
+		}
+	}
+}
+
+// An animated WebP is drawn from its first frame alone.
+func TestAnAnimatedWebPIsItsFirstFrame(t *testing.T) {
+	var frames []image.Image
+	for _, c := range []color.RGBA{{200, 0, 0, 255}, {0, 0, 200, 255}, {0, 200, 0, 255}} {
+		img := image.NewRGBA(image.Rect(0, 0, 64, 48))
+		draw.Draw(img, img.Bounds(), &image.Uniform{c}, image.Point{}, draw.Src)
+		frames = append(frames, img)
+	}
+	var b bytes.Buffer
+	if err := webp.EncodeAll(&b, &webp.WEBP{Image: frames, Delay: []int{100, 100, 100}}, webp.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	// Told an animation by its colours: its frames are RGBA.
+	if c, _, err := image.DecodeConfig(bytes.NewReader(b.Bytes())); err != nil || c.ColorModel != color.RGBAModel {
+		t.Fatalf("not an animation: %v", err)
+	}
+	src := filepath.Join(t.TempDir(), "moving.webp")
+	os.WriteFile(src, b.Bytes(), 0o644)
+	f, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := color.RGBAModel.Convert(img.At(32, 24)).(color.RGBA); got.R < 190 || got.B > 10 {
+		t.Errorf("drawn %v, want the first frame's red", got)
+	}
+}
+
 // A screen copy's short side is the screen's, upright or turned; a panorama
 // stops at PreviewSize, and a file with no size read here is taken as 16:9.
 func TestScreenLongFitsTheShortSide(t *testing.T) {
