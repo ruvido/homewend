@@ -5,7 +5,7 @@ package engine
 
 import (
 	"context"
-	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -40,15 +40,20 @@ var thumbsEvery = 2 * time.Second
 // KeepThumbnails makes the thumbnails the library lacks, newest photo first,
 // one at a time, until ctx ends: seen for the first time, a photo has its own;
 // then the screen copies of the profiles a phone is paired into. It looks
-// again when the library has changed, or a phone is paired. While an import changes it
-// without pause, listing it takes no more than a twentieth of the time.
+// again when the library has changed, or a phone is paired. While an import
+// changes it without pause, listing it takes no more than a twentieth of the
+// time.
 func KeepThumbnails(ctx context.Context) {
 	// Tried and not made, a file no decoder reads: not again this run.
 	failed := map[string]bool{}
 	seen := ""
+	var profiles []string
 	for {
 		rest := thumbsEvery
-		profiles := pairedProfiles()
+		// Not read, they are as they were: no reason to list the library again.
+		if paired, err := pairedProfiles(); err == nil {
+			profiles = paired
+		}
 		now, err := LibraryChanges()
 		// A phone paired since is a reason to look again, as a change is.
 		if looked := now + "/" + strings.Join(profiles, "/"); err == nil && looked != seen {
@@ -136,6 +141,15 @@ func makeThumbnails(ctx context.Context, changes string, profiles []string, fail
 		}
 		return false
 	}
+	// fail marks name not made; false when the library's disk is taken out,
+	// and none of the rest is there to be tried.
+	fail := func(name string) bool {
+		if libraryAway(root, s.Filled) {
+			return false
+		}
+		failed[name] = true
+		return true
+	}
 	for i, p := range todo {
 		set(len(photos) - len(todo) + i)
 		if stop() {
@@ -148,63 +162,61 @@ func makeThumbnails(ctx context.Context, changes string, profiles []string, fail
 			// With an edit, what is not kept was drawn as it came; the
 			// camera's picture of a raw file still developed is no failure.
 			if file, made, err := Thumbnail(ctx, p.Key(), edit, library.PositiveName(p.Negative)); err != nil || (edit != "" || p.Negative != "") && !made && !standsIn(file) {
-				// The disk taken out: none of the rest is there to be tried.
-				if libraryAway(root, s.Filled) {
+				if !fail(thumb.Edited(shownName(p.Hash, "", p.Negative), edit)) {
 					return listing, false
 				}
-				failed[thumb.Edited(shownName(p.Hash, "", p.Negative), edit)] = true
 			}
 		}
 	}
 	set(len(photos))
 	// Then the screen copies of the photos a phone keeps, for it to find
-	// them made: the newest that fit in the cache.
+	// them made: the newest that fit in the cache, made oldest first, so the
+	// cache, deleting those made longest ago, deletes the newest last.
+	var newest []library.Photo
+	for _, p := range photos {
+		if len(newest) == screensAhead {
+			break
+		}
+		if slices.Contains(profiles, p.Profile) {
+			newest = append(newest, p)
+		}
+	}
 	screens, err := picturesDir(screensDir.name)
-	if len(profiles) == 0 || err != nil {
+	if err != nil {
 		return listing, true
 	}
 	made := thumb.Kept(screens)
-	ahead := screensAhead
-	for _, p := range photos {
-		if !slices.Contains(profiles, p.Profile) {
-			continue
-		}
-		if ahead--; ahead < 0 {
-			break
-		}
-		name := shownName(p.Hash, "", p.Negative)
-		if made[name] || failed[screensDir.name+"/"+name] {
+	for _, p := range slices.Backward(newest) {
+		name := screensDir.name + "/" + shownName(p.Hash, "", p.Negative)
+		if made[path.Base(name)] || failed[name] {
 			continue
 		}
 		if stop() {
 			return listing, true
 		}
-		k := p.Key()
-		if _, _, err := cached(ctx, screensDir, p.Hash, drawing{negative: p.Negative}, func() (string, string, error) {
-			return pictureOf(k, os.Stat)
-		}); err != nil && ctx.Err() == nil {
-			if libraryAway(root, s.Filled) {
-				return listing, false
-			}
-			failed[screensDir.name+"/"+name] = true
+		// Ahead: a raw file still developed has the camera's picture, and
+		// waits for the library's development rather than going before it.
+		if _, _, err := phoneCopy(Ahead(ctx), screensDir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(name) {
+			return listing, false
 		}
 	}
 	return listing, true
 }
 
-// screensAhead is how many screen copies are made before a phone asks:
-// three quarters of cacheBudget, at some 150 KB each.
+// screensAhead is how many screen copies are made before a phone asks: half
+// of cacheBudget, at the 120 KB a copy takes on average, the rest left to the
+// previews and the raw files developed.
 // shortcut: by a mean size, not the bytes made; past it, the older photos'
 // copies are made when a phone asks, as before.
-var screensAhead = int(cacheBudget * 3 / 4 / (150 << 10))
+var screensAhead = int(cacheBudget / 2 / (120 << 10))
 
 // pairedProfiles are the profiles a phone is paired into, sorted.
-func pairedProfiles() []string {
-	phones, _ := LoadPhones()
+func pairedProfiles() ([]string, error) {
+	phones, err := LoadPhones()
 	var out []string
 	for _, p := range phones.Phones {
 		out = append(out, p.Profile)
 	}
 	slices.Sort(out)
-	return slices.Compact(out)
+	return slices.Compact(out), err
 }

@@ -317,15 +317,34 @@ func phonePicture(ctx context.Context, phone Phone, hash string, dir madeDir) (f
 	if err != nil {
 		return "", false, err
 	}
+	file, kept, err = phoneCopy(ctx, dir, root, library.Key{Hash: hash, Profile: phone.Profile}, negative, func() (func(), error) {
+		return phoneTurn(ctx, phone)
+	})
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		err = ctx.Err()
+	default:
+		err = failed(err, ErrNoPicture)
+	}
+	return file, kept, err
+}
+
+// phoneCopy is the picture of k a phone is given, from the cache's folder dir,
+// of the print negative names; its file is read inside root, once turn, if
+// any, says it is its turn.
+func phoneCopy(ctx context.Context, dir madeDir, root string, k library.Key, negative string, turn func() (end func(), err error)) (file string, kept bool, err error) {
 	end := func() {}
 	defer func() { end() }()
-	file, kept, err = cached(ctx, dir, hash, drawing{negative: negative}, func() (string, string, error) {
-		done, err := phoneTurn(ctx, phone)
-		if err != nil {
-			return "", "", err
+	return cached(ctx, dir, k.Hash, drawing{negative: negative}, func() (string, string, error) {
+		if turn != nil {
+			done, err := turn()
+			if err != nil {
+				return "", "", err
+			}
+			end = done
 		}
-		end = done
-		return pictureOf(library.Key{Hash: hash, Profile: phone.Profile}, func(path string) (fs.FileInfo, error) {
+		return pictureOf(k, func(path string) (fs.FileInfo, error) {
 			rel, err := filepath.Rel(root, path)
 			if err != nil {
 				return nil, err
@@ -337,14 +356,6 @@ func phonePicture(ctx context.Context, phone Phone, hash string, dir madeDir) (f
 			return info, err
 		})
 	})
-	switch {
-	case err == nil:
-	case ctx.Err() != nil:
-		err = ctx.Err()
-	default:
-		err = failed(err, ErrNoPicture)
-	}
-	return file, kept, err
 }
 
 // phoneTurn waits for phone's turn to have a picture made, or a file read.

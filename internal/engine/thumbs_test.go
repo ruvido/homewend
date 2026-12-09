@@ -4,8 +4,10 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/thumb"
+	"github.com/ruvido/homewend/internal/thumb/thumbtest"
 )
 
 // Every photo of the library is given its thumbnail; one that cannot be is
@@ -114,11 +117,13 @@ func TestThumbnailsComeBackWithTheDisk(t *testing.T) {
 }
 
 // A phone paired, the screen copies of its profile's photos are made before
-// it asks; another profile's are not.
+// it asks, the newest last, for the cache to keep it longest; another
+// profile's are not, and a raw file is not developed sooner for it.
 func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	config(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("LocalAppData", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
 	root := t.TempDir()
 	if _, err := UpdateSettings(func(s *Settings) { s.Library = root }); err != nil {
 		t.Fatal(err)
@@ -128,17 +133,31 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, profile := range []string{"anna", "bruno"} {
-		n := profile + ".png"
-		f, err := os.Create(filepath.Join(root, n))
+	put := func(name, profile string, year int, file string) {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, _ := filepath.Rel(root, file)
+		c.Put(library.Photo{Hash: name, Path: filepath.ToSlash(rel), Name: filepath.Base(file), Bytes: info.Size(),
+			Profile: profile, Taken: time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)})
+	}
+	for _, p := range []struct {
+		name, profile string
+		year          int
+	}{{"old", "anna", 2020}, {"new", "anna", 2025}, {"other", "bruno", 2025}} {
+		file := filepath.Join(root, p.name+".png")
+		f, err := os.Create(file)
 		if err != nil {
 			t.Fatal(err)
 		}
 		png.Encode(f, image.NewRGBA(image.Rect(0, 0, 300, 200)))
 		f.Close()
-		info, _ := os.Stat(filepath.Join(root, n))
-		c.Put(library.Photo{Hash: "hash-" + profile, Path: n, Name: n, Bytes: info.Size(), Profile: profile})
+		put(p.name, p.profile, p.year, file)
 	}
+	var camera bytes.Buffer
+	jpeg.Encode(&camera, image.NewRGBA(image.Rect(0, 0, 600, 400)), nil)
+	put("raw", "anna", 2024, thumbtest.RAF(t, root, camera.Bytes(), 148, uint32(camera.Len())))
 	c.Close()
 	if _, err := UpdatePhones(func(p *Phones) error {
 		p.Phones = append(p.Phones, Phone{ID: "phone", Profile: "anna"})
@@ -146,17 +165,38 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := pairedProfiles(); len(got) != 1 || got[0] != "anna" {
-		t.Fatalf("paired %v; want anna", got)
+	// Started already, as by an earlier test: what is asked stays asked.
+	developer.Lock()
+	developer.asked, developer.library, developer.now, developer.started, developer.wake = nil, nil, nil, true, make(chan struct{}, 1)
+	developer.Unlock()
+	defer func() {
+		developer.Lock()
+		developer.asked, developer.library, developer.started, developer.wake = nil, nil, false, nil
+		developer.Unlock()
+	}()
+	paired, err := pairedProfiles()
+	if err != nil || len(paired) != 1 || paired[0] != "anna" {
+		t.Fatalf("paired %v, %v; want anna", paired, err)
 	}
-	if _, ok := makeThumbnails(context.Background(), "", pairedProfiles(), map[string]bool{}); !ok {
+	if _, ok := makeThumbnails(context.Background(), "", paired, map[string]bool{}); !ok {
 		t.Fatal("the library was not looked at")
 	}
 	folder, err := picturesDir(screensDir.name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kept := thumb.Kept(folder); len(kept) != 1 || !kept["hash-anna"] {
-		t.Errorf("screen copies %v; want anna's alone", kept)
+	if kept := thumb.Kept(folder); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"+cameraMark] {
+		t.Errorf("screen copies %v; want anna's, the raw file's the camera's", kept)
+	}
+	developer.Lock()
+	asked := len(developer.asked)
+	developer.Unlock()
+	if asked != 0 {
+		t.Errorf("%d raw files developed sooner", asked)
+	}
+	old, _ := os.Stat(thumb.Path(folder, "old"))
+	newer, _ := os.Stat(thumb.Path(folder, "new"))
+	if old == nil || newer == nil || newer.ModTime().Before(old.ModTime()) {
+		t.Error("the newest photo's copy was not made last")
 	}
 }
