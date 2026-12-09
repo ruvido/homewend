@@ -12,8 +12,7 @@
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
 	import { checkout, getKit, getLicense, getPlans, type Plan, type Price } from '#lib/api.js';
-	import { kitLink, offerSaves, priceOf, yearlySaves } from '#lib/license.js';
-	import { dayIn } from '#lib/format.js';
+	import { dayOf, kitLink, offerSaves, priceOf, yearlySaves } from '#lib/license.js';
 	import { plan } from '#lib/license.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
@@ -117,7 +116,7 @@
 >
 	{#if step === 'choose'}
 		<div class="choose" in:reveal out:reveal={{ leaving: true }}>
-			{#if beta?.expires}<Pill tone="warn"><Icon name="hourglass-split" size={14} />{text.offerEnds(dayIn(new Date(beta.expires * 1000), new Date()))}</Pill>{/if}
+			{#if beta?.expires}<Pill tone="warn"><Icon name="hourglass-split" size={14} />{text.offerEnds(dayOf(beta.expires))}</Pill>{/if}
 			<Choices
 				label={text.choosePlan}
 				{items}

@@ -3,12 +3,16 @@
 
 // The library's plan as the window reads it (docs/license.md).
 import type { License, Price } from './api.js';
+import { dayIn } from './format.js';
 
 /** The days left until expires, rounded up: a plan still running shows at
  *  least 1, as the phone says its trial's (docs/license.md). */
 export function daysLeft(expires: number, now = Date.now() / 1000): number {
 	return Math.max(1, Math.ceil((expires - now) / 86_400));
 }
+
+/** The day of a plan's Unix time, as the window writes days. */
+export const dayOf = (unix: number) => dayIn(new Date(unix * 1000), new Date());
 
 /** The link the kit's PDF carries its words in, for Restore to read them back. */
 export const kitLink = (words: string[]) => `homewend-kit:${words.join('-')}`;
@@ -37,7 +41,7 @@ export const priceOf = (p: Price, amount = p.price) =>
 /** How much less an offer costs than its full price, in whole percent rounded
  *  down (never more than it is); null with no full price. */
 export function offerSaves(p: Price): number | null {
-	const pct = p.was ? Math.floor((1 - Number(p.price) / Number(p.was)) * 100) : 0;
+	const pct = p.was ? Math.floor((100 * (Number(p.was) - Number(p.price))) / Number(p.was)) : 0;
 	return pct > 0 ? pct : null;
 }
 
@@ -47,6 +51,6 @@ export function yearlySaves(prices: Price[]): number | null {
 	const m = prices.find((p) => p.plan === 'monthly');
 	const y = prices.find((p) => p.plan === 'yearly');
 	if (!m || !y || m.currency !== y.currency) return null;
-	const pct = Math.floor((1 - Number(y.price) / (12 * Number(m.price))) * 100);
+	const pct = Math.floor((100 * (12 * Number(m.price) - Number(y.price))) / (12 * Number(m.price)));
 	return pct > 0 ? pct : null;
 }

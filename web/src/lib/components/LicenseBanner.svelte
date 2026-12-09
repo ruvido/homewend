@@ -8,8 +8,7 @@
 	import Strip from './Strip.svelte';
 	import PlanDialog from './PlanDialog.svelte';
 	import type { Place } from '#lib/library.js';
-	import { daysLeft } from '#lib/license.js';
-	import { dayIn } from '#lib/format.js';
+	import { dayOf as on, daysLeft } from '#lib/license.js';
 	import { plan, lookLicense } from '#lib/license.svelte.js';
 	import { text } from '#lib/strings.js';
 
@@ -18,7 +17,6 @@
 
 	const l = $derived(place.kind === 'phones' ? plan.license : null);
 	const beta = $derived(place.kind === 'phones' || place.kind === 'settings' ? plan.license : null);
-	const on = (unix: number) => dayIn(new Date(unix * 1000), new Date());
 	const days = $derived(l?.plan === 'trial' && l.state !== 'expired' && l.expires ? daysLeft(l.expires) : 0);
 	const ended = $derived(l?.state === 'expired' && l.plan !== 'none' ? (l.expires ?? 0) : 0);
 </script>

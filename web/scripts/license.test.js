@@ -58,3 +58,7 @@ test('an offer saves what its full price says, rounded down; none without one', 
 	assert.equal(module.offerSaves({ ...lifetime, was: undefined }), null);
 	assert.equal(module.offerSaves({ ...lifetime, was: '99.99' }), null);
 });
+
+test('savings are not a point low from rounding', () => {
+	assert.equal(module.offerSaves({ plan: 'lifetime', price: '90', currency: 'EUR', was: '100' }), 10);
+});
