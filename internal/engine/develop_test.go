@@ -405,7 +405,7 @@ func TestAThumbnailStillDevelopedIsNoFailure(t *testing.T) {
 	}
 	changes, _ := LibraryChanges()
 	failed := map[string]bool{}
-	if _, ok := makeThumbnails(context.Background(), changes, failed); !ok || len(failed) != 0 {
+	if _, ok := makeThumbnails(context.Background(), changes, nil, failed); !ok || len(failed) != 0 {
 		t.Errorf("ok %v, failed %v", ok, failed)
 	}
 }

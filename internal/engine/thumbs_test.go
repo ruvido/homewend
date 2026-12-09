@@ -49,7 +49,7 @@ func TestThumbnailsAreMadeForTheLibrary(t *testing.T) {
 
 	failed := map[string]bool{}
 	for range 2 {
-		if _, ok := makeThumbnails(context.Background(), "", failed); !ok {
+		if _, ok := makeThumbnails(context.Background(), "", nil, failed); !ok {
 			t.Error("the library was not looked at")
 		}
 		if got := ThumbsMade(); got != (Thumbs{Done: 2, Of: 2}) {
@@ -111,4 +111,52 @@ func TestThumbnailsComeBackWithTheDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(Thumbs{1, 1})
+}
+
+// A phone paired, the screen copies of its profile's photos are made before
+// it asks; another profile's are not.
+func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
+	config(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir())
+	root := t.TempDir()
+	if _, err := UpdateSettings(func(s *Settings) { s.Library = root }); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(root, library.WorkDir), 0o755)
+	c, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"anna", "bruno"} {
+		n := profile + ".png"
+		f, err := os.Create(filepath.Join(root, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, image.NewRGBA(image.Rect(0, 0, 300, 200)))
+		f.Close()
+		info, _ := os.Stat(filepath.Join(root, n))
+		c.Put(library.Photo{Hash: "hash-" + profile, Path: n, Name: n, Bytes: info.Size(), Profile: profile})
+	}
+	c.Close()
+	if _, err := UpdatePhones(func(p *Phones) error {
+		p.Phones = append(p.Phones, Phone{ID: "phone", Profile: "anna"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := pairedProfiles(); len(got) != 1 || got[0] != "anna" {
+		t.Fatalf("paired %v; want anna", got)
+	}
+	if _, ok := makeThumbnails(context.Background(), "", pairedProfiles(), map[string]bool{}); !ok {
+		t.Fatal("the library was not looked at")
+	}
+	folder, err := picturesDir(screensDir.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept := thumb.Kept(folder); len(kept) != 1 || !kept["hash-anna"] {
+		t.Errorf("screen copies %v; want anna's alone", kept)
+	}
 }

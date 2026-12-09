@@ -181,7 +181,7 @@ func TestAnEditIsShown(t *testing.T) {
 	// Seen for the first time, it has its own.
 	say(ron, rightHalf)
 	failed := map[string]bool{}
-	if _, ok := makeThumbnails(ctx, "", failed); !ok || len(failed) > 0 {
+	if _, ok := makeThumbnails(ctx, "", nil, failed); !ok || len(failed) > 0 {
 		t.Errorf("%v", failed)
 	}
 	folder, _ := picturesDir("thumbs")
@@ -198,7 +198,7 @@ func TestAnEditIsShown(t *testing.T) {
 		os.Remove(path)
 	}
 	thumbnail("gone", k, tile(k).Edit, false, 256, 170, red)
-	makeThumbnails(ctx, "", failed)
+	makeThumbnails(ctx, "", nil, failed)
 	if len(failed) != 1 {
 		t.Errorf("%v", failed)
 	}
