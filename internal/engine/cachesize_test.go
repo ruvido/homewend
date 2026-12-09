@@ -45,8 +45,10 @@ func TestTheCacheKeepsThePicturesUsedLately(t *testing.T) {
 		t.Fatal("not found")
 	}
 	newest := write(previewsDir.name, "aa05", 4) // 4 × 300 > 1000
+	// A screen copy of a size, counted with the rest.
+	sized := write(screenDir(1440).name, "aa06", 5)
 
-	for file, want := range map[string]bool{thumbnail: true, developed: true, oldest: false, middle: true, again: true, newest: true} {
+	for file, want := range map[string]bool{thumbnail: true, developed: true, oldest: false, middle: false, again: true, newest: true, sized: true} {
 		if _, err := os.Stat(file); (err == nil) != want {
 			t.Errorf("%s kept %v, want %v", filepath.Base(filepath.Dir(filepath.Dir(file))), err == nil, want)
 		}

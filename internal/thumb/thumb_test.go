@@ -63,6 +63,46 @@ func TestMakeFitsTheLongEdge(t *testing.T) {
 	}
 }
 
+// A screen copy's short side is the screen's, upright or turned; a panorama
+// stops at PreviewSize, and a file with no size read here is taken as 16:9.
+func TestScreenLongFitsTheShortSide(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		w, h, short, long int
+	}{
+		// Of the photo, only its shape counts: they are small, to be quick.
+		{300, 400, 1080, 1440}, // a portrait on a 1080-wide screen
+		{400, 300, 1080, 1440}, // a landscape on it, turned
+		{300, 200, 1440, 2160},
+		{1000, 667, 300, 450}, // rounded up: fitted, 300 high, not 299
+		{1200, 300, 1080, PreviewSize},
+		{0, 0, 1080, 1920},
+	} {
+		src := filepath.Join(dir, "none.mp4")
+		if c.w > 0 {
+			src = filepath.Join(dir, strconv.Itoa(c.w)+"x"+strconv.Itoa(c.h)+".png")
+			writePNG(t, src, c.w, c.h)
+		}
+		if got := ScreenLong(src, c.short); got != c.long {
+			t.Errorf("%dx%d for %d: %d; want %d", c.w, c.h, c.short, got, c.long)
+		}
+	}
+	// Made at that, the short side is the screen's.
+	src := filepath.Join(dir, "1000x667.png")
+	dst := Path(filepath.Join(dir, "cache"), "abcdef")
+	if err := Make(context.Background(), src, dst, ScreenLong(src, 300), edit.Edit{}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if cfg, err := jpeg.DecodeConfig(f); err != nil || cfg.Height != 300 {
+		t.Errorf("made %dx%d, %v; want 300 high", cfg.Width, cfg.Height, err)
+	}
+}
+
 func TestUnknownFormat(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "x.txt")
 	os.WriteFile(src, []byte("hello"), 0o644)

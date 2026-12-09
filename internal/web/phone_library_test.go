@@ -575,6 +575,23 @@ func TestAPhonesPictures(t *testing.T) {
 			ron.is("no hash", path+hash, http.StatusBadRequest)
 		}
 	}
+	// A phone that says its screen's short edge gets a copy whose short side
+	// is that; one that does not, or says nonsense, the 1080 long it had.
+	wide := shelve(t, lib, "ron/2026/11/wide.jpg", jpegOf(2000, 1500), november)
+	for _, c := range []struct {
+		query, short string
+		w, h         int
+	}{{"?short=300", "300", 400, 300}, {"", "", 1080, 810}, {"?short=no", "", 1080, 810}, {"?short=99999", "2560", 2000, 1500}} {
+		res, body := ron.gets("/v1/screen/" + wide + c.query)
+		img, err := jpeg.DecodeConfig(bytes.NewReader(body))
+		if res.StatusCode != http.StatusOK || err != nil || img.Width != c.w || img.Height != c.h || res.Header.Get("Screen-Short") != c.short {
+			t.Errorf("screen copy%s: %d %dx%d %v %v", c.query, res.StatusCode, img.Width, img.Height, err, res.Header)
+		}
+	}
+	// Remembered, for those made ahead.
+	if phones, err := engine.LoadPhones(); err != nil || !slices.ContainsFunc(phones.Phones, func(p engine.Phone) bool { return p.Profile == "ron" && p.Short == 2560 }) {
+		t.Errorf("the phone's screen not remembered: %+v, %v", phones.Phones, err)
+	}
 	// A RAF not developed (no helper here) is its camera's JPEG, by another name.
 	t.Setenv("PATH", t.TempDir())
 	rafFile, err := os.ReadFile(thumbtest.RAF(t, t.TempDir(), photo, 148, uint32(len(photo))))

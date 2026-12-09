@@ -5,6 +5,10 @@ package engine
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -46,17 +50,18 @@ func KeepThumbnails(ctx context.Context) {
 	// Tried and not made, a file no decoder reads: not again this run.
 	failed := map[string]bool{}
 	seen := ""
-	var profiles []string
+	var screens map[int][]string
 	for {
 		rest := thumbsEvery
 		// Not read, they are as they were: no reason to list the library again.
-		if paired, err := pairedProfiles(); err == nil {
-			profiles = paired
+		if paired, err := pairedScreens(); err == nil {
+			screens = paired
 		}
 		now, err := LibraryChanges()
-		// A phone paired since is a reason to look again, as a change is.
-		if looked := now + "/" + strings.Join(profiles, "/"); err == nil && looked != seen {
-			listing, ok := makeThumbnails(ctx, now, profiles, failed)
+		// A phone paired since, or asking for another size, is a reason to
+		// look again, as a change is. A map prints sorted by its keys.
+		if looked := now + "/" + fmt.Sprint(screens); err == nil && looked != seen {
+			listing, ok := makeThumbnails(ctx, now, screens, failed)
 			if rest = max(rest, 20*listing); ok {
 				seen = looked
 			} else {
@@ -80,10 +85,11 @@ func setThumbs(t Thumbs) {
 }
 
 // makeThumbnails makes them for the library as it is at changes, then the
-// screen copies of profiles' photos, and says how long listing it took and
+// screen copies of the photos of screens' profiles, by the short edge of the
+// screen they are for (pairedScreens), and says how long listing it took and
 // whether it was there to the end. It stops, for the caller to begin again,
 // when the library changes: another chosen, a newer photo.
-func makeThumbnails(ctx context.Context, changes string, profiles []string, failed map[string]bool) (listing time.Duration, ok bool) {
+func makeThumbnails(ctx context.Context, changes string, screens map[int][]string, failed map[string]bool) (listing time.Duration, ok bool) {
 	began := time.Now()
 	root, err := DefaultLibrary()
 	if err != nil || root == "" {
@@ -169,53 +175,85 @@ func makeThumbnails(ctx context.Context, changes string, profiles []string, fail
 	}
 	set(len(photos))
 	// Then the screen copies of the photos a phone keeps, for it to find
-	// them made: the newest that fit in the cache, made oldest first, so the
-	// cache, deleting those made longest ago, deletes the newest last.
-	var newest []library.Photo
-	for _, p := range photos {
-		if len(newest) == screensAhead {
-			break
-		}
-		if slices.Contains(profiles, p.Profile) {
-			newest = append(newest, p)
-		}
-	}
-	screens, err := picturesDir(screensDir.name)
-	if err != nil {
-		return listing, true
-	}
-	made := thumb.Kept(screens)
-	for _, p := range slices.Backward(newest) {
-		name := shownName(p.Hash, "", p.Negative)
-		if made[name] || failed[screensDir.name+"/"+name] {
-			continue
-		}
-		if stop() {
+	// them made: of each size, the newest that fit in the cache, made oldest
+	// first, so the cache, deleting those made longest ago, deletes the
+	// newest last.
+	for _, short := range slices.Sorted(maps.Keys(screens)) {
+		dir := screenDir(short)
+		folder, err := picturesDir(dir.name)
+		if err != nil {
 			return listing, true
 		}
-		// Ahead: a raw file still developed has the camera's picture, and
-		// waits for the library's development rather than going before it.
-		if _, _, err := phoneCopy(Ahead(ctx), screensDir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(screensDir.name+"/"+name) {
-			return listing, false
+		ahead := screensAhead(folder, len(screens))
+		var newest []library.Photo
+		for _, p := range photos {
+			if len(newest) == ahead {
+				break
+			}
+			if slices.Contains(screens[short], p.Profile) {
+				newest = append(newest, p)
+			}
+		}
+		made := thumb.Kept(folder)
+		for _, p := range slices.Backward(newest) {
+			name := shownName(p.Hash, "", p.Negative)
+			if made[name] || failed[dir.name+"/"+name] {
+				continue
+			}
+			if stop() {
+				return listing, true
+			}
+			// Ahead: a raw file still developed has the camera's picture, and
+			// waits for the library's development rather than going before it.
+			if _, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, nil); err != nil && ctx.Err() == nil && !fail(dir.name+"/"+name) {
+				return listing, false
+			}
 		}
 	}
 	return listing, true
 }
 
-// screensAhead is how many screen copies are made before a phone asks: half
-// of cacheBudget, at the 120 KB a copy takes on average, the rest left to the
-// previews and the raw files developed.
-// shortcut: by a mean size, not the bytes made; past it, the older photos'
-// copies are made when a phone asks, as before.
-var screensAhead = int(cacheBudget / 2 / (120 << 10))
-
-// pairedProfiles are the profiles a phone is paired into, sorted.
-func pairedProfiles() ([]string, error) {
-	phones, err := LoadPhones()
-	var out []string
-	for _, p := range phones.Phones {
-		out = append(out, p.Profile)
+// screensAhead is how many screen copies are made in folder before a phone
+// asks: of half of cacheBudget, the rest left to the previews and the raw
+// files developed, its share of the sizes phones ask for, at what a copy
+// there takes on average; screenBytes while there is none. Past it, the
+// older photos' copies are made when a phone asks.
+func screensAhead(folder string, sizes int) int {
+	var bytes, n int64
+	filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && strings.HasSuffix(path, ".jpg") {
+			if info, err := e.Info(); err == nil {
+				bytes += info.Size()
+				n++
+			}
+		}
+		return nil
+	})
+	one := int64(screenBytes)
+	if n > 0 {
+		one = max(1, bytes/n)
 	}
-	slices.Sort(out)
-	return slices.Compact(out), err
+	return int(cacheBudget / 2 / int64(max(1, sizes)) / one)
+}
+
+// screenBytes is what a screen copy takes before any is made to say: one for
+// a screen 1440 pixels across, the larger of the two common ones (392 KB on
+// average, 244 KB at 1080, of 38 photos of a real library, measured 09/12).
+// Counted too large for a smaller screen, the next look makes the rest.
+const screenBytes = 400 << 10
+
+// pairedScreens are the profiles a phone is paired into, sorted, by the short
+// edge of the screen their phones last asked screen copies for: 0 for one
+// that never said it.
+func pairedScreens() (map[int][]string, error) {
+	phones, err := LoadPhones()
+	out := map[int][]string{}
+	for _, p := range phones.Phones {
+		out[p.Short] = append(out[p.Short], p.Profile)
+	}
+	for short, profiles := range out {
+		slices.Sort(profiles)
+		out[short] = slices.Compact(profiles)
+	}
+	return out, err
 }

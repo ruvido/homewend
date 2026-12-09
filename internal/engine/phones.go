@@ -57,6 +57,9 @@ type Phone struct {
 	// Device is the install id it paired with, kept for good, unlike
 	// Install: paired again after a reinstall, it is the same phone.
 	Device string `json:"device,omitempty"`
+	// Short is the short edge of its screen it last asked screen copies for
+	// (ScreenShort): theirs are made ahead at that size.
+	Short int `json:"short,omitempty"`
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`

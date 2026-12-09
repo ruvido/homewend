@@ -52,9 +52,25 @@ const Size = 256
 // to zoom in.
 const PreviewSize = 2560
 
-// ScreenSize is the long edge of the copy a phone keeps of each photo: its
-// screen's width, so a photo opened away from home is sharp but for zoom.
+// ScreenSize is the long edge of the copy a phone keeps of each photo, for a
+// phone that does not say its screen's short edge (ScreenLong).
 const ScreenSize = 1080
+
+// ScreenLong is the long edge of the copy of src a phone whose screen's short
+// edge is short keeps: the photo's short side as long as the screen's, so a
+// portrait fills the width upright and a landscape the height turned, at most
+// PreviewSize, which a panorama shown whole along a phone's long side (some
+// 2.2 times its short one) does not reach. A file whose size is not read here
+// (a video, a raw file not developed) is taken as 16:9: 4:3 and 3:2 get more.
+func ScreenLong(src string, short int) int {
+	w, h := Dimensions(src)
+	if w == 0 || h == 0 {
+		w, h = 16, 9
+	}
+	long, side := max(w, h), min(w, h)
+	// Rounded up: fitted, the short side is short, not one pixel less.
+	return min(PreviewSize, (short*long+side-1)/side)
+}
 
 // quality of the JPEG written; the size where artefacts stop showing at Size.
 const quality = 80

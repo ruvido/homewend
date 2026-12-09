@@ -6,11 +6,13 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -160,7 +162,8 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	put("raw", "anna", 2024, thumbtest.RAF(t, root, camera.Bytes(), 148, uint32(camera.Len())))
 	c.Close()
 	if _, err := UpdatePhones(func(p *Phones) error {
-		p.Phones = append(p.Phones, Phone{ID: "phone", Profile: "anna"})
+		// One that never said its screen, one that did.
+		p.Phones = append(p.Phones, Phone{ID: "phone", Profile: "anna"}, Phone{ID: "tablet", Profile: "anna", Short: 1440})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -174,20 +177,28 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 		developer.asked, developer.library, developer.started, developer.wake = nil, nil, false, nil
 		developer.Unlock()
 	}()
-	paired, err := pairedProfiles()
-	if err != nil || len(paired) != 1 || paired[0] != "anna" {
-		t.Fatalf("paired %v, %v; want anna", paired, err)
+	paired, err := pairedScreens()
+	if want := "map[0:[anna] 1440:[anna]]"; err != nil || fmt.Sprint(paired) != want {
+		t.Fatalf("paired %v, %v; want %s", paired, err, want)
 	}
 	if _, ok := makeThumbnails(context.Background(), "", paired, map[string]bool{}); !ok {
 		t.Fatal("the library was not looked at")
 	}
-	folder, err := picturesDir(screensDir.name)
-	if err != nil {
-		t.Fatal(err)
+	for _, dir := range []madeDir{screenDir(1440), screensDir} {
+		folder, err := picturesDir(dir.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := thumb.Kept(folder); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"+cameraMark] {
+			t.Errorf("screen copies in %s %v; want anna's, the raw file's the camera's", dir.name, kept)
+		}
 	}
-	if kept := thumb.Kept(folder); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"+cameraMark] {
-		t.Errorf("screen copies %v; want anna's, the raw file's the camera's", kept)
+	// Found in the cache, and counted in its budget.
+	sized, _ := picturesDir("screens-1440")
+	if !slices.Contains(boundedDirs(), "screens-1440") || !bounded(thumb.Path(sized, "old")) {
+		t.Errorf("screens-1440 not bounded: %v", boundedDirs())
 	}
+	folder, _ := picturesDir(screensDir.name)
 	developer.Lock()
 	asked := len(developer.asked)
 	developer.Unlock()

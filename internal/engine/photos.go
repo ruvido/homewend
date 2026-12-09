@@ -958,6 +958,9 @@ func cached(ctx context.Context, dir madeDir, hash string, with drawing, source 
 	if there(name) { // made while this one waited
 		return dst, kept, nil
 	}
+	if dir.short > 0 {
+		size = thumb.ScreenLong(src, dir.short)
+	}
 	if err := thumb.Make(ctx, src, dst, size, with.edit); err != nil {
 		return dst, kept, err
 	}

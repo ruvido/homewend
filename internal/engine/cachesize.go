@@ -23,7 +23,13 @@ var cacheBudget int64 = 2 << 30
 // shortcut: those two grow with the library (some 15 KB and 2.5 MB a
 // photo), bounded only if a library's size makes them matter.
 func boundedDirs() []string {
-	return []string{previewsDir.name, screensDir.name, developedDir(true)}
+	return slices.DeleteFunc(cacheDirs(), func(dir string) bool { return !boundedDir(dir) })
+}
+
+// boundedDir is whether the cache's folder dir is one of the boundedDirs:
+// told by its name, as a picture looked at is, with no folder read.
+func boundedDir(dir string) bool {
+	return dir == previewsDir.name || dir == developedDir(true) || holdsScreens(dir)
 }
 
 // cacheSize is what the bounded folders hold, counted once a run (for the
@@ -54,7 +60,7 @@ func inCache(file string) bool {
 
 // bounded is whether file is in one of the boundedDirs.
 func bounded(file string) bool {
-	return slices.Contains(boundedDirs(), filepath.Base(filepath.Dir(filepath.Dir(file))))
+	return boundedDir(filepath.Base(filepath.Dir(filepath.Dir(file))))
 }
 
 // madeInCache counts file, a picture just written to the cache; when the

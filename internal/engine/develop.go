@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -81,26 +82,72 @@ func (j rawJob) dst() (string, error) {
 }
 
 // madeDir is a folder of the cache's pictures made to be shown, and the
-// long side of its pictures.
+// long side of its pictures; of screen copies for a screen whose short edge
+// is short, the most it may be (thumb.ScreenLong).
 type madeDir struct {
-	name string
-	size int
+	name  string
+	size  int
+	short int
 }
 
-// The cache's folders of pictures made to be shown, madeDirs, and
-// developedDirs those of raw files developed, at 2560 pixels and whole.
+// The cache's folders of pictures made to be shown, and developedDirs those
+// of raw files developed, at 2560 pixels and whole. screensDir holds the
+// screen copies of a phone that does not say its screen (screenDir).
 var (
-	thumbsDir     = madeDir{"thumbs", thumb.Size}
-	previewsDir   = madeDir{"previews", thumb.PreviewSize}
-	screensDir    = madeDir{"screens", thumb.ScreenSize}
-	madeDirs      = []madeDir{thumbsDir, previewsDir, screensDir}
+	thumbsDir     = madeDir{name: "thumbs", size: thumb.Size}
+	previewsDir   = madeDir{name: "previews", size: thumb.PreviewSize}
+	screensDir    = madeDir{name: "screens", size: thumb.ScreenSize}
 	developedDirs = []string{fmt.Sprintf("developed-%d", raw.Version), fmt.Sprintf("developed-full-%d", raw.Version)}
 )
+
+// ScreenShort is the short edge of a phone's screen it asks its screen copies
+// for, as they are made: up to thumb.PreviewSize; 0, the copies of
+// screensDir, for none, or one no screen has.
+func ScreenShort(asked string) int {
+	n, err := strconv.Atoi(asked)
+	if err != nil || n <= thumb.Size {
+		return 0
+	}
+	return min(n, thumb.PreviewSize)
+}
+
+// screenDir is the folder of the screen copies for a screen whose short edge
+// is short, as ScreenShort gives it: one for each, so two phones' are both
+// kept; screensDir for 0.
+func screenDir(short int) madeDir {
+	if short == 0 {
+		return screensDir
+	}
+	return madeDir{fmt.Sprintf("%s-%d", screensDir.name, short), thumb.PreviewSize, short}
+}
+
+// holdsScreens is whether the cache's folder dir holds screen copies.
+func holdsScreens(dir string) bool {
+	return dir == screensDir.name || strings.HasPrefix(dir, screensDir.name+"-")
+}
+
+// madeDirs are the cache's folders of pictures made to be shown: those of
+// screen copies as they are there.
+func madeDirs() []madeDir {
+	all := []madeDir{thumbsDir, previewsDir, screensDir}
+	cache, err := picturesDir("")
+	if err != nil {
+		return all
+	}
+	folders, _ := os.ReadDir(cache)
+	for _, f := range folders {
+		short, ok := strings.CutPrefix(f.Name(), screensDir.name+"-")
+		if d := screenDir(ScreenShort(short)); ok && d.name == f.Name() {
+			all = append(all, d)
+		}
+	}
+	return all
+}
 
 // cacheDirs are the names of all the cache's folders of pictures.
 func cacheDirs() []string {
 	var all []string
-	for _, d := range madeDirs {
+	for _, d := range madeDirs() {
 		all = append(all, d.name)
 	}
 	return append(all, developedDirs...)
@@ -735,7 +782,7 @@ func forgetPrintsBut(hash string, shown []string) {
 
 // forgetCamera deletes the pictures of name made while it was developed.
 func forgetCamera(name string) {
-	for _, dir := range madeDirs {
+	for _, dir := range madeDirs() {
 		if folder, err := picturesDir(dir.name); err == nil {
 			files, _ := filepath.Glob(thumb.Path(folder, name+cameraMark+"*"))
 			for _, file := range files {
@@ -749,7 +796,7 @@ func forgetCamera(name string) {
 // that an older version made from the camera's JPEG under the name the
 // developed ones take: found there, they would be shown for ever.
 func forgetUndeveloped(name, edit string) {
-	for _, dir := range madeDirs {
+	for _, dir := range madeDirs() {
 		folder, err := picturesDir(dir.name)
 		if err != nil {
 			return

@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -304,10 +306,21 @@ func PhonePreview(ctx context.Context, phone Phone, hash string) (file string, k
 	return phonePicture(ctx, phone, hash, previewsDir)
 }
 
-// PhoneScreen is a photo of phone's library at the size of a phone's screen,
-// for the phone to keep and show with no computer in reach.
-func PhoneScreen(ctx context.Context, phone Phone, hash string) (file string, kept bool, err error) {
-	return phonePicture(ctx, phone, hash, screensDir)
+// PhoneScreen is a photo of phone's library at the size of its screen, whose
+// short edge is short (ScreenShort), for the phone to keep and show with no
+// computer in reach. The size is remembered, for the copies made ahead.
+func PhoneScreen(ctx context.Context, phone Phone, hash string, short int) (file string, kept bool, err error) {
+	if short != 0 && short != phone.Short {
+		if _, err := UpdatePhones(func(p *Phones) error {
+			if i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID }); i >= 0 {
+				p.Phones[i].Short = short
+			}
+			return nil
+		}); err != nil {
+			log.Printf("remembering a phone's screen: %v", err)
+		}
+	}
+	return phonePicture(ctx, phone, hash, screenDir(short))
 }
 
 func phonePicture(ctx context.Context, phone Phone, hash string, dir madeDir) (file string, kept bool, err error) {
@@ -321,7 +334,7 @@ func phonePicture(ctx context.Context, phone Phone, hash string, dir madeDir) (f
 		return "", false, err
 	}
 	turn := phoneTurn
-	if dir == screensDir {
+	if holdsScreens(dir.name) {
 		turn = screenTurn
 	}
 	file, kept, err = phoneCopy(ctx, dir, root, library.Key{Hash: hash, Profile: phone.Profile}, negative, func() (func(), error) {

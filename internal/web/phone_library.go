@@ -51,13 +51,30 @@ func libraryRoutes(mux *http.ServeMux) {
 		defer done()
 		sendJSON(w, r, fmt.Appendf(nil, `{"month":%q,"tag":%q,"photos":`, month, tag), photos, []byte("}"))
 	}))
-	for path, picture := range map[string]func(context.Context, engine.Phone, string) (string, bool, error){"thumb": engine.PhoneThumbnail, "screen": engine.PhoneScreen, "preview": engine.PhonePreview} {
+	screen := func(w http.ResponseWriter, r *http.Request, phone engine.Phone, hash string) (string, bool, error) {
+		// A phone says the short edge of its screen; one that does not gets
+		// the copies of 1080 pixels it always had, and no Screen-Short.
+		short := engine.ScreenShort(r.URL.Query().Get("short"))
+		if short > 0 {
+			w.Header().Set("Screen-Short", strconv.Itoa(short))
+		}
+		return engine.PhoneScreen(r.Context(), phone, hash, short)
+	}
+	for path, picture := range map[string]func(http.ResponseWriter, *http.Request, engine.Phone, string) (string, bool, error){
+		"thumb": func(_ http.ResponseWriter, r *http.Request, phone engine.Phone, hash string) (string, bool, error) {
+			return engine.PhoneThumbnail(r.Context(), phone, hash)
+		},
+		"preview": func(_ http.ResponseWriter, r *http.Request, phone engine.Phone, hash string) (string, bool, error) {
+			return engine.PhonePreview(r.Context(), phone, hash)
+		},
+		"screen": screen,
+	} {
 		mux.Handle("GET /v1/"+path+"/{hash}", paired(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
 			hash, ok := askedHash(w, r)
 			if !ok {
 				return
 			}
-			file, kept, err := picture(r.Context(), phone, hash)
+			file, kept, err := picture(w, r, phone, hash)
 			if errors.Is(err, engine.ErrNoPicture) || path == "thumb" && errors.Is(err, engine.ErrFileGone) {
 				phoneJSON(w, http.StatusNotFound, map[string]bool{"none": true})
 				return
