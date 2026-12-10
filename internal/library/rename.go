@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ruvido/homewend/internal/atomicfile"
 )
 
 // A profile's name is its folder: renamed, the folder moves, and with it its
@@ -380,13 +382,5 @@ func writeSynced(file string, v any) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.Create(file + ".tmp")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file+".tmp", file)
+	return atomicfile.Write(file, data, 0o644, true)
 }

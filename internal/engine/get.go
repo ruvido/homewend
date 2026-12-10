@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ruvido/homewend/internal/atomicfile"
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
 	"github.com/ruvido/homewend/internal/session"
@@ -294,14 +295,7 @@ func writeJSONAs(path string, v any, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	// A .tmp left by a crash keeps its mode through WriteFile: set again.
-	if err := os.WriteFile(path+".tmp", data, perm); err != nil {
-		return err
-	}
-	if err := os.Chmod(path+".tmp", perm); err != nil {
-		return err
-	}
-	return whenFree(func() error { return os.Rename(path+".tmp", path) })
+	return whenFree(func() error { return atomicfile.Write(path, data, perm, false) })
 }
 
 // whenFree does fn again, for a moment, while a file is another's: Windows

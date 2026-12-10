@@ -43,6 +43,7 @@ import (
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
 
+	"github.com/ruvido/homewend/internal/atomicfile"
 	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/raw"
@@ -202,20 +203,8 @@ func save(dst string, img image.Image, q int, durable bool) error {
 	}
 	// Two may make the same one, the window and its background work: each
 	// writes its own file.
-	f, err := os.CreateTemp(filepath.Dir(dst), "*.tmp")
+	err = atomicfile.Write(dst, buf.Bytes(), 0o600, durable)
 	if err != nil {
-		return err
-	}
-	_, err = f.Write(buf.Bytes())
-	if err == nil && durable {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), dst)
-	}
-	if err != nil {
-		os.Remove(f.Name())
 		// Windows refuses to replace a file another is reading: the one
 		// there is the same picture, made by the other.
 		if _, there := os.Stat(dst); there == nil && errors.As(err, new(*os.LinkError)) {

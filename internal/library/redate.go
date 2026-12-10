@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ruvido/homewend/internal/atomicfile"
 )
 
 // Redate is a date given by the person to photos whose camera had it wrong:
@@ -470,11 +472,7 @@ func writeXMP(photo string, when time.Time) error {
 </x:xmpmeta>
 <?xpacket end="w"?>
 `
-	tmp := photo + ".xmp.tmp"
-	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, photo+".xmp")
+	return atomicfile.Write(photo+".xmp", []byte(body), 0o644, false)
 }
 
 // localAt is the clock when, kept as UTC, on this computer's.
