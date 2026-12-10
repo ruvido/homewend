@@ -567,3 +567,25 @@ func TestAPhotoshopFileFfmpegCannotReadShowsItsOwnThumbnail(t *testing.T) {
 		t.Errorf("%v, want the 160×120 thumbnail", b)
 	}
 }
+
+// A cut JPEG fails, as image/jpeg's always did, though jpegn would decode it
+// grey below the cut; one followed by more, as a motion photo's video, does not.
+func TestCutJPEGFails(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * 7)
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	whole := b.Bytes()
+	if _, err := decodeJPEG(bytes.NewReader(whole[:len(whole)*6/10])); err == nil {
+		t.Error("a cut JPEG decoded")
+	}
+	for _, data := range [][]byte{whole, append(append([]byte{}, whole...), "ftypmp42 video"...)} {
+		if _, err := decodeJPEG(bytes.NewReader(data)); err != nil {
+			t.Error(err)
+		}
+	}
+}

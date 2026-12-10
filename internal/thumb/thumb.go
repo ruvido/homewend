@@ -268,7 +268,7 @@ func Develop(ctx context.Context, src, dst string, long int, negative *raw.Bound
 			}
 		}()
 		var err error
-		preview, err = jpegn.Decode(jpg)
+		preview, err = decodeJPEG(jpg)
 		decoded <- err
 	}()
 	img, meta, err := raw.Develop(ctx, src, raw.Developed.For(long), background)
@@ -418,7 +418,7 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 	if raw.Is(src) {
 		jpg, err := preview(ctx, f, src, size)
 		if err == nil {
-			img, err := jpegn.Decode(jpg)
+			img, err := decodeJPEG(jpg)
 			return img, colours, err
 		}
 		// Another make's, with no helper or no JPEG in it, as a DNG of
@@ -462,14 +462,7 @@ func decode(ctx context.Context, src string, size int) (image.Image, *profile, e
 			return nil, nil, err
 		}
 	}
-	c, format, err := image.DecodeConfig(f)
-	if err == nil && raw.TooLarge(c.Width, c.Height) {
-		return nil, nil, fmt.Errorf("%s: size %dx%d", src, c.Width, c.Height)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, nil, err
-	}
-	img, err := decodeAs(f, c, format)
+	img, err := Decode(f)
 	if errors.Is(err, image.ErrFormat) {
 		return nil, nil, fmt.Errorf("%w: %s", ErrNoDecoder, ext)
 	}
@@ -486,10 +479,29 @@ func Decode(f io.ReadSeeker) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	if raw.TooLarge(c.Width, c.Height) {
+		return nil, fmt.Errorf("size %dx%d", c.Width, c.Height)
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
 	return decodeAs(f, c, format)
+}
+
+// decodeJPEG is the picture of the JPEG r holds. jpegn gives the same pixels
+// as image/jpeg in a third of the time, 74 ms against 206 (median of 59 photos
+// of a real library, 10/12), but decodes a cut one, grey below the cut, with
+// no error: it is given only a JPEG that ends in its EOI marker; another, cut
+// or followed by more (a motion photo's video), is image/jpeg's.
+func decodeJPEG(r io.Reader) (image.Image, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	if whole := bytes.TrimRight(b, "\x00"); bytes.HasSuffix(whole, []byte{0xff, 0xd9}) {
+		return jpegn.Decode(bytes.NewReader(b))
+	}
+	return jpeg.Decode(bytes.NewReader(b))
 }
 
 // decodeAs is the picture r holds, which image.DecodeConfig said is c, of
@@ -497,9 +509,7 @@ func Decode(f io.ReadSeeker) (image.Image, error) {
 func decodeAs(r io.Reader, c image.Config, format string) (image.Image, error) {
 	switch format {
 	case "jpeg":
-		// jpegn: the same pixels as image/jpeg's in a third of the time, 74
-		// ms against 206 (median of 59 photos of a real library, 10/12).
-		return jpegn.Decode(r)
+		return decodeJPEG(r)
 	case "webp":
 		// An animation, its first frame alone, as RGB: all of them, RGBA, would
 		// take its size times its frames.
@@ -619,7 +629,7 @@ func cameras(data []byte, size int) image.Image {
 	if long := max(b.Width, b.Height); err != nil || long < size || long > 4*Size {
 		return nil
 	}
-	img, err := jpegn.Decode(bytes.NewReader(data))
+	img, err := decodeJPEG(bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
@@ -680,7 +690,7 @@ func frame(ctx context.Context, src, scale string) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)
 	}
-	img, err := jpegn.Decode(bytes.NewReader(out))
+	img, err := decodeJPEG(bytes.NewReader(out))
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)
 	}
@@ -865,7 +875,7 @@ func psdThumbnail(src string) (image.Image, bool) {
 			if c, err := jpeg.DecodeConfig(bytes.NewReader(jpg)); err != nil || max(c.Width, c.Height) > 1024 {
 				return nil, false
 			}
-			img, err := jpegn.Decode(bytes.NewReader(jpg))
+			img, err := decodeJPEG(bytes.NewReader(jpg))
 			return img, err == nil
 		}
 		at += n + n&1
