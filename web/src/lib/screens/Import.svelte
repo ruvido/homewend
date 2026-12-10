@@ -6,12 +6,13 @@
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { throttled } from '#lib/settled.js';
 	import { page } from '$app/state';
 	import AskWhose from '#lib/components/AskWhose.svelte';
 	import { swap } from '#lib/motion.js';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import { cards as cardList, lookCards, refresh, watchCards } from '#lib/app.svelte.js';
+	import { app, cards as cardList, lookCards, refresh, watchCards } from '#lib/app.svelte.js';
 	import {
 		ApiError,
 		BRING_ALL_BACK,
@@ -174,13 +175,16 @@
 			getImported().then((l) => (latest = l), () => {});
 		}
 	});
-	// During the copy, the last photos in, as a download shows them.
+	// During the copy, the last photos in, as a download shows them: read
+	// again when the library moved, at most every 5 s, never while it rests.
 	$effect(() => {
 		if (view !== 'copying') return;
-		const load = () => getImported().then((l) => (latest = l), () => {});
-		load();
-		const t = setInterval(load, 5000);
-		return () => clearInterval(t);
+		const show = throttled(() => getImported().then((l) => (latest = l), () => {}), 5000);
+		$effect(() => {
+			void app.libraryMoved;
+			untrack(show);
+		});
+		return show.stop;
 	});
 
 	// The card put back in: the look or the copy carries on by itself. What
