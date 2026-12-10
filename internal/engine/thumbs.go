@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,12 +41,12 @@ var thumbsEvery = 2 * time.Second
 
 // KeepThumbnails makes the thumbnails the library lacks, newest photo first,
 // one at a time, until ctx ends: seen for the first time, a photo has its own;
-// then the screen copies of the profiles a phone is paired into. It looks
-// again when the library has changed, or a phone is paired. While an import
-// changes it without pause, listing it takes no more than a twentieth of the
-// time.
+// then the screen copies of the profiles a phone is paired into, several at
+// once. It looks again when the library has changed, or a phone is paired.
+// While an import changes it without pause, listing it takes no more than a
+// twentieth of the time.
 func KeepThumbnails(ctx context.Context) {
-	forgetJPEGScreens()
+	forgetOld()
 	// Tried and not made, a file no decoder reads: not again this run.
 	failed := map[string]bool{}
 	seen := ""
@@ -116,15 +114,12 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	}
 	kept := thumb.Kept(folder)
 	var todo []library.Photo
-	// As it came, for a phone, and with its edit, for the window: a phone's
-	// small copy is made with the window's (cached), never alone.
-	lacks := func(p library.Photo, edit string) bool {
-		name := thumb.Edited(shownName(p.Hash, "", p.Negative), edit)
-		return !kept[name] && !failed[name]
-	}
+	// With its edit, as the window shows it: a phone's small copy is made
+	// with it (cached), never alone.
+	name := func(p library.Photo) string { return thumb.Edited(shownName(p.Hash, "", p.Negative), p.Edit) }
 	developLibrary(root, photos)
 	for _, p := range photos {
-		if lacks(p, "") || lacks(p, p.Edit) {
+		if n := name(p); kept[n] == nil && !failed[n] {
 			todo = append(todo, p)
 		}
 	}
@@ -169,16 +164,11 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 		if stop() {
 			return listing, true
 		}
-		for _, edit := range slices.Compact([]string{p.Edit, ""}) {
-			if !lacks(p, edit) {
-				continue
-			}
-			// With an edit, what is not kept was drawn as it came; the
-			// camera's picture of a raw file still developed is no failure.
-			if file, made, err := Thumbnail(ctx, p.Key(), edit, library.PositiveName(p.Negative)); err != nil || (edit != "" || p.Negative != "") && !made && !standsIn(file) {
-				if !fail(thumb.Edited(shownName(p.Hash, "", p.Negative), edit)) {
-					return listing, false
-				}
+		// With an edit, what is not kept was drawn as it came; the camera's
+		// picture of a raw file still developed is no failure.
+		if file, made, err := Thumbnail(ctx, p.Key(), p.Edit, library.PositiveName(p.Negative)); err != nil || (p.Edit != "" || p.Negative != "") && !made && !standsIn(file) {
+			if !fail(name(p)) {
+				return listing, false
 			}
 		}
 	}
@@ -193,7 +183,8 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 		if err != nil {
 			return listing, true
 		}
-		ahead := screensAhead(folder, len(screens))
+		made := thumb.Kept(folder)
+		ahead := screensAhead(made, len(screens))
 		var newest []library.Photo
 		for _, p := range photos {
 			if len(newest) == ahead {
@@ -203,12 +194,11 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 				newest = append(newest, p)
 			}
 		}
-		made := thumb.Kept(folder)
 		// failedAs is the name p's copy not made is remembered by.
 		failedAs := func(p library.Photo) string { return dir.name + "/" + shownName(p.Hash, "", p.Negative) }
 		var left []library.Photo
 		for _, p := range slices.Backward(newest) {
-			if !made[shownName(p.Hash, "", p.Negative)] && !failed[failedAs(p)] {
+			if made[shownName(p.Hash, "", p.Negative)] == nil && !failed[failedAs(p)] {
 				left = append(left, p)
 			}
 		}
@@ -260,22 +250,20 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 // stop waits for the slots of thumbSlots taken by others.
 var aheadMaking atomic.Int32
 
-// screensAhead is how many screen copies are made in folder before a phone
-// asks: of half of cacheBudget, the rest left to the previews and the raw
-// files developed, its share of the sizes phones ask for, at what a copy
-// there takes on average; screenBytes while there is none. Past it, the
-// older photos' copies are made when a phone asks.
-func screensAhead(folder string, sizes int) int {
+// screensAhead is how many screen copies are made in a folder that holds
+// made (thumb.Kept) before a phone asks: of half of cacheBudget, the rest
+// left to the previews and the raw files developed, its share of the sizes
+// phones ask for, at what a copy there takes on average; screenBytes while
+// there is none. Past it, the older photos' copies are made when a phone
+// asks.
+func screensAhead(made map[string]fs.DirEntry, sizes int) int {
 	var bytes, n int64
-	filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && !strings.HasSuffix(path, ".tmp") {
-			if info, err := e.Info(); err == nil {
-				bytes += info.Size()
-				n++
-			}
+	for _, e := range made {
+		if info, err := e.Info(); err == nil {
+			bytes += info.Size()
+			n++
 		}
-		return nil
-	})
+	}
 	one := int64(screenBytes)
 	if n > 0 {
 		one = max(1, bytes/n)

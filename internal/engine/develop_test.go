@@ -77,6 +77,15 @@ func TestARAFIsShownDevelopedOnceItIs(t *testing.T) {
 	if _, err := os.Stat(thumb.Path(previews, hash+cameraMark)); err == nil {
 		t.Error("the camera's preview is left")
 	}
+	// Its screen copy is the developed one's; a phone's small copy is not
+	// written with it, as asked alone it is the camera's.
+	if _, kept, err := cached(context.Background(), screensDir, library.Key{Hash: hash}, drawing{}, source); err != nil || !kept {
+		t.Errorf("screen copy kept %v, %v", kept, err)
+	}
+	small, _ := picturesDir(phoneThumbsDir.name)
+	if _, err := os.Stat(thumb.Path(small, hash)); err == nil {
+		t.Error("a phone's small copy made from the developed picture")
+	}
 
 	// Made from the camera's by an older version, under the developed one's name.
 	os.Remove(master)
@@ -547,24 +556,29 @@ func TestAskedStopsTheBackground(t *testing.T) {
 	}
 }
 
-// What an older version developed, and its screen copies made as JPEG, are
-// deleted once the app starts.
+// What an older version developed, its screen copies made as JPEG, and the
+// pictures left half written in any folder are deleted once the app starts.
 func TestAnOlderVersionsDevelopedAreDeleted(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("LocalAppData", t.TempDir())
-	var kept []string
-	for _, dir := range append([]string{"developed", "developed-full", "screens", "screens-1080"}, append(developedDirs, screensDir.name, screenDir(1080).name)...) {
+	var kept, unfinished []string
+	for _, dir := range append([]string{"developed", "developed-full", "screens", "screens-1080"}, append(developedDirs, screensDir.name, screenDir(1080).name, thumbsDir.name)...) {
 		folder, _ := picturesDir(dir)
 		file := thumb.Path(folder, "abcd")
 		os.MkdirAll(filepath.Dir(file), 0o755)
 		os.WriteFile(file, nil, 0o644)
-		kept = append(kept, file)
+		os.WriteFile(file+".tmp", nil, 0o644)
+		kept, unfinished = append(kept, file), append(unfinished, file+".tmp")
 	}
-	forgetUnfinished()
-	forgetJPEGScreens()
+	forgetOld()
 	for i, file := range kept {
 		if _, err := os.Stat(file); (err == nil) != (i >= 4) {
 			t.Errorf("%s: %v", file, err)
+		}
+	}
+	for _, file := range unfinished {
+		if _, err := os.Stat(file); err == nil {
+			t.Errorf("%s left", file)
 		}
 	}
 }

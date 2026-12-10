@@ -179,20 +179,26 @@ func TestAnEditIsShown(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 
-	// Seen for the first time, it has its own.
+	// Seen for the first time, it has its own, and not one as it came, which
+	// the window does not show.
 	say(ron, rightHalf)
+	folder, _ := picturesDir("thumbs")
+	os.RemoveAll(folder)
 	failed := map[string]bool{}
 	if _, ok := makeThumbnails(ctx, "", nil, failed); !ok || len(failed) > 0 {
 		t.Errorf("%v", failed)
 	}
-	folder, _ := picturesDir("thumbs")
-	if kept := thumb.Kept(folder); !kept[hash] || !kept[thumb.Edited(hash, tile(k).Edit)] {
+	if kept := thumb.Kept(folder); kept[hash] != nil || kept[thumb.Edited(hash, tile(k).Edit)] == nil {
 		t.Errorf("%v", kept)
 	}
 	if got, err := os.ReadFile(filepath.Join(root, rons.Path)); err != nil || !bytes.Equal(got, b.Bytes()) {
 		t.Error("the file was changed", err)
 	}
-	// Its file gone and nothing drawn yet: as it came.
+	// Its file gone and nothing drawn yet: as it came, kept from when it was
+	// shown so.
+	if _, _, err := Thumbnail(ctx, k, "", ""); err != nil {
+		t.Fatal(err)
+	}
 	say(ron, `{"adjust":{"Exposure":9},"tools":2}`)
 	os.Remove(filepath.Join(root, rons.Path))
 	if path, err := PathOf(hers); err == nil {

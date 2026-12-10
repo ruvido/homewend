@@ -90,6 +90,10 @@ type madeDir struct {
 	short int
 }
 
+// developedName begins the names of the cache's folders of raw files
+// developed, of this raw.Version or an older one.
+const developedName = "developed"
+
 // The cache's folders of pictures made to be shown, and developedDirs those
 // of raw files developed, at 2560 pixels and whole. A phone's are WebP
 // (thumb.WebP); screensDir holds the screen copies of a phone that does not
@@ -100,7 +104,7 @@ var (
 	phoneThumbsDir   = madeDir{name: thumb.WebP + thumbsDir.name, size: thumb.Size}
 	phonePreviewsDir = madeDir{name: thumb.WebP + previewsDir.name, size: thumb.PreviewSize}
 	screensDir       = madeDir{name: thumb.WebP + "screens", size: thumb.ScreenSize}
-	developedDirs    = []string{fmt.Sprintf("developed-%d", raw.Version), fmt.Sprintf("developed-full-%d", raw.Version)}
+	developedDirs    = []string{fmt.Sprintf("%s-%d", developedName, raw.Version), fmt.Sprintf("%s-full-%d", developedName, raw.Version)}
 )
 
 // ScreenShort is the short edge of a phone's screen it asks its screen copies
@@ -407,34 +411,26 @@ func (d *queue) start() {
 	go developAll()
 }
 
-// forgetJPEGScreens deletes the screen copies made as JPEG before a phone's
-// were WebP; at the app's start, as a library may have nothing to develop.
-func forgetJPEGScreens() {
-	if cache, err := picturesDir(""); err == nil {
-		jpegs, _ := filepath.Glob(filepath.Join(cache, "screens*"))
-		for _, dir := range jpegs {
+// forgetOld deletes what the cache keeps for nothing, as the app starts: the
+// screen copies made as JPEG before a phone's were WebP, what an older
+// raw.Version developed, and the pictures a crash or the app's end left half
+// written (thumb's .tmp), which no budget counts.
+func forgetOld() {
+	cache, err := picturesDir("")
+	if err != nil {
+		return
+	}
+	jpegScreens, _ := filepath.Glob(filepath.Join(cache, strings.TrimPrefix(screensDir.name, thumb.WebP)+"*"))
+	developed, _ := filepath.Glob(filepath.Join(cache, developedName+"*"))
+	for _, dir := range append(jpegScreens, developed...) {
+		if !slices.Contains(developedDirs, filepath.Base(dir)) {
 			os.RemoveAll(dir)
 		}
 	}
-}
-
-// forgetUnfinished deletes what a development cut short, by the app's end,
-// left half written, and what an older raw.Version developed.
-func forgetUnfinished() {
-	if cache, err := picturesDir(""); err == nil {
-		old, _ := filepath.Glob(filepath.Join(cache, "developed*"))
-		for _, dir := range old {
-			if !slices.Contains(developedDirs, filepath.Base(dir)) {
-				os.RemoveAll(dir)
-			}
-		}
-	}
-	for _, dir := range developedDirs {
-		if folder, err := picturesDir(dir); err == nil {
-			files, _ := filepath.Glob(filepath.Join(folder, "*", "*.tmp"))
-			for _, file := range files {
-				os.Remove(file)
-			}
+	for _, dir := range cacheDirs() {
+		unfinished, _ := filepath.Glob(filepath.Join(cache, dir, "*", "*.tmp"))
+		for _, file := range unfinished {
+			os.Remove(file)
 		}
 	}
 }
@@ -643,7 +639,6 @@ func printing(set func(*library.Catalog) error) error {
 // developAll develops what is asked, then the library's, for as long as the
 // app runs.
 func developAll() {
-	forgetUnfinished()
 	d := &developer
 	for {
 		d.Lock()

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gen2brain/jpegn"
 	"github.com/gen2brain/webp"
 	"golang.org/x/image/tiff"
 
@@ -86,7 +87,7 @@ func TestAPhonesCopyIsAWebP(t *testing.T) {
 	if err != nil || format != "webp" || cfg.Width != Size || cfg.Height != Size/2 {
 		t.Fatalf("got %s %dx%d, %v; want a webp %dx%d", format, cfg.Width, cfg.Height, err, Size, Size/2)
 	}
-	if kept := Kept(folder); len(kept) != 1 || !kept["abcdef"] {
+	if kept := Kept(folder); len(kept) != 1 || kept["abcdef"] == nil {
 		t.Errorf("kept %v", kept)
 	}
 	// A WebP photo keeps its colours: a red of 200 is not greyed.
@@ -195,14 +196,14 @@ func TestScreenLongFitsTheShortSide(t *testing.T) {
 			src = filepath.Join(dir, strconv.Itoa(c.w)+"x"+strconv.Itoa(c.h)+".png")
 			writePNG(t, src, c.w, c.h)
 		}
-		if got := ScreenLong(src, c.short, edit.Edit{}); got != c.long {
+		if got := ScreenLong(src, c.short); got != c.long {
 			t.Errorf("%dx%d for %d: %d; want %d", c.w, c.h, c.short, got, c.long)
 		}
 	}
 	// Made at that, the short side is the screen's.
 	src := filepath.Join(dir, "1000x667.png")
 	dst := Path(filepath.Join(dir, "cache"), "abcdef")
-	if err := Make(context.Background(), src, dst, ScreenLong(src, 300, edit.Edit{}), edit.Edit{}); err != nil {
+	if err := Make(context.Background(), src, dst, ScreenLong(src, 300), edit.Edit{}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Open(dst)
@@ -212,14 +213,6 @@ func TestScreenLongFitsTheShortSide(t *testing.T) {
 	defer f.Close()
 	if cfg, err := jpeg.DecodeConfig(f); err != nil || cfg.Height != 300 {
 		t.Errorf("made %dx%d, %v; want 300 high", cfg.Width, cfg.Height, err)
-	}
-	// Cropped to another shape, the crop's: a 3:4 cut to 9:16.
-	tall, err := edit.Parse([]byte(`{"adjust":{},"tools":2,"crop":{"turns":0,"flip":false,"angle":0,"x":0,"y":0,"w":0.75,"h":1,"shape":"Free"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := ScreenLong(filepath.Join(dir, "300x400.png"), 1080, tall); got != 1920 {
-		t.Errorf("cropped to 9:16: %d; want 1920", got)
 	}
 }
 
@@ -594,5 +587,23 @@ func TestCutJPEGFails(t *testing.T) {
 		if _, err := decodeJPEG(d); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// A JPEG jpegn refuses and image/jpeg reads is decoded: a baseline scan whose
+// spectral end says 0, not 63.
+func TestJPEGRefusedByJpegnIsRead(t *testing.T) {
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 40, 30)), nil); err != nil {
+		t.Fatal(err)
+	}
+	data := b.Bytes()
+	sos := bytes.Index(data, []byte{0xff, 0xda})
+	data[sos+5+2*int(data[sos+4])+1] = 0 // Se, after the components
+	if _, err := jpegn.Decode(bytes.NewReader(data)); err == nil {
+		t.Fatal("jpegn reads it: no case")
+	}
+	if img, err := decodeJPEG(data); err != nil || img.Bounds().Dx() != 40 {
+		t.Errorf("%v", err)
 	}
 }

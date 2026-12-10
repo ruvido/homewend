@@ -17,11 +17,12 @@ import (
 // take on disk together: about 4,000 previews, or 100 RAFs developed whole.
 var cacheBudget int64 = 2 << 30
 
-// boundedDirs are the cache's folders kept to cacheBudget. Thumbnails and
-// RAFs developed at 2560 are not: the grid and the library's development
-// make one for every photo, and would make again at once what was deleted.
-// shortcut: those two grow with the library (some 15 KB and 2.5 MB a
-// photo), bounded only if a library's size makes them matter.
+// boundedDirs are the cache's folders kept to cacheBudget. Thumbnails, a
+// phone's small copies and RAFs developed at 2560 are not: the grids and the
+// library's development make one for every photo, and would make again at
+// once what was deleted.
+// shortcut: those three grow with the library (some 15 KB, 13 KB and 2.5 MB
+// a photo), bounded only if a library's size makes them matter.
 func boundedDirs() []string {
 	return slices.DeleteFunc(cacheDirs(), func(dir string) bool { return !boundedDir(dir) })
 }

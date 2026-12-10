@@ -26,6 +26,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,15 +65,13 @@ const ScreenSize = 1080
 // edge is short keeps: the photo's short side as long as the screen's, so a
 // portrait fills the width upright and a landscape the height turned, at most
 // PreviewSize, which a panorama shown whole along a phone's long side (some
-// 2.2 times its short one) does not reach. Its shape is that the edit e
-// keeps. A file whose size is not read here (a video, a raw file not
-// developed) is taken as 16:9: 4:3 and 3:2 get more.
-func ScreenLong(src string, short int, e edit.Edit) int {
+// 2.2 times its short one) does not reach. A file whose size is not read
+// here (a video, a raw file not developed) is taken as 16:9: 4:3 and 3:2 get
+// more.
+func ScreenLong(src string, short int) int {
 	w, h := Dimensions(src)
 	if w == 0 || h == 0 {
 		w, h = 16, 9
-	} else {
-		w, h = e.Size(w, h)
 	}
 	long, side := max(w, h), min(w, h)
 	// Rounded up: fitted, the short side is short, not one pixel less.
@@ -145,9 +144,9 @@ func ForgetEdits(cacheDir, hash string, digests []string) {
 }
 
 // Make writes the picture of src at dst, with its edit, its long edge size at
-// most (Size or PreviewSize), whole or not at all; and at small, with no
-// edit and Size at most, from the same decode: a phone's small copies, which
-// would cost a second decode of the photo.
+// most (Size, PreviewSize, a screen copy's ScreenLong), whole or not at all;
+// and at small, with no edit and Size at most, from the same decode: a
+// phone's small copies, which would cost a second decode of the photo.
 func Make(ctx context.Context, src, dst string, size int, e edit.Edit, small ...string) (err error) {
 	// A damaged file a decoder does not survive is a file with no picture,
 	// not the end of the program that met it.
@@ -358,16 +357,16 @@ func Dimensions(path string) (w, h int) {
 	return c.Width, c.Height
 }
 
-// Kept are the hashes whose picture Path keeps in cacheDir: read from its
-// folders, not asked one by one.
-func Kept(cacheDir string) map[string]bool {
-	kept := map[string]bool{}
+// Kept are the hashes whose picture Path keeps in cacheDir, with its file:
+// read from its folders, not asked one by one.
+func Kept(cacheDir string) map[string]fs.DirEntry {
+	kept := map[string]fs.DirEntry{}
 	folders, _ := os.ReadDir(cacheDir)
 	for _, f := range folders {
 		files, _ := os.ReadDir(filepath.Join(cacheDir, f.Name()))
 		for _, file := range files {
 			if hash, ok := strings.CutSuffix(file.Name(), ext(cacheDir)); ok {
-				kept[hash] = true
+				kept[hash] = file
 			}
 		}
 	}
@@ -492,10 +491,14 @@ func Decode(f io.ReadSeeker) (image.Image, error) {
 // as image/jpeg in a third of the time, 74 ms against 206 (median of 59 photos
 // of a real library, 10/12), but decodes a cut one, grey below the cut, with
 // no error: it is given a JPEG only up to its end (jpegEnd), and one with no
-// end, cut, is image/jpeg's, which fails on it.
+// end, cut, is image/jpeg's, which fails on it. One jpegn refuses and
+// image/jpeg reads (a baseline scan saying another spectral end) is
+// image/jpeg's too.
 func decodeJPEG(b []byte) (image.Image, error) {
 	if n := jpegEnd(b); n > 0 {
-		return jpegn.Decode(bytes.NewReader(b[:n]))
+		if img, err := jpegn.Decode(bytes.NewReader(b[:n])); err == nil {
+			return img, nil
+		}
 	}
 	return jpeg.Decode(bytes.NewReader(b))
 }

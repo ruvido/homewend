@@ -67,7 +67,7 @@ func TestThumbnailsAreMadeForTheLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kept := thumb.Kept(folder); len(kept) != 1 || !kept["hash-good.png"] {
+	if kept := thumb.Kept(folder); len(kept) != 1 || kept["hash-good.png"] == nil {
 		t.Errorf("kept %v; want the good one", kept)
 	}
 	if len(failed) != 1 || !failed["hash-bad.jpg"] {
@@ -212,13 +212,13 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if kept := thumb.Kept(folder); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"+cameraMark] {
+		if kept := thumb.Kept(folder); len(kept) != 3 || kept["old"] == nil || kept["new"] == nil || kept["raw"+cameraMark] == nil {
 			t.Errorf("screen copies in %s %v; want anna's, the raw file's the camera's", dir.name, kept)
 		}
 	}
 	// Their small copies too, WebP as a phone's are.
 	small, _ := picturesDir(phoneThumbsDir.name)
-	if kept := thumb.Kept(small); len(kept) != 3 || !kept["old"] || !kept["new"] || !kept["raw"] {
+	if kept := thumb.Kept(small); len(kept) != 3 || kept["old"] == nil || kept["new"] == nil || kept["raw"] == nil {
 		t.Errorf("a phone's small copies %v; want anna's", kept)
 	}
 	// Lost, a phone's small copies are not made ahead alone, but with the
@@ -228,7 +228,7 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	os.RemoveAll(large)
 	decodes = 0
 	pass()
-	if kept := thumb.Kept(small); decodes != 3 || len(kept) != 2 || !kept["old"] || !kept["new"] {
+	if kept := thumb.Kept(small); decodes != 3 || len(kept) != 2 || kept["old"] == nil || kept["new"] == nil {
 		t.Errorf("%d decodes, small copies %v; want 3, old's and new's", decodes, kept)
 	}
 	// Found in the cache, and counted in its budget.

@@ -959,9 +959,10 @@ func cached(ctx context.Context, dir madeDir, k library.Key, with drawing, sourc
 		return dst, kept, nil
 	}
 	// A phone's small copy it lacks, from the same decode: with its screen
-	// copy, or the window's of a profile a phone is paired into.
+	// copy, or the window's of a profile a phone is paired into. Not from a
+	// raw file developed: asked alone it is the camera's, as the window's grid.
 	var small []string
-	if kept && (holdsScreens(dir.name) || dir == thumbsDir && pairedInto(k.Profile)) {
+	if kept && (src == found || with.negative != "") && (holdsScreens(dir.name) || dir == thumbsDir && pairedInto(k.Profile)) {
 		if phones, err := picturesDir(phoneThumbsDir.name); err == nil && !inCache(thumb.Path(phones, base)) {
 			small = append(small, thumb.Path(phones, base))
 		}
@@ -970,7 +971,7 @@ func cached(ctx context.Context, dir madeDir, k library.Key, with drawing, sourc
 		// A screen copy's long side is the photo's, as the screen's short
 		// one asks: dir.size is only its most.
 		if dir.short > 0 {
-			size = thumb.ScreenLong(src, dir.short, with.edit)
+			size = thumb.ScreenLong(src, dir.short)
 		}
 		return makePicture(ctx, src, dst, size, with.edit, small...)
 	}
