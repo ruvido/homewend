@@ -199,13 +199,14 @@
 		if (!p) return;
 		const photo = p;
 		zoomed = asked = null;
+		notTurned = '';
 		try {
 			onturned?.(photo.id, await turnPhoto(photo, right));
 		} catch {
 			notTurned = photo.id;
 		}
 	}
-	// The photo whose turn was not kept: said while it is shown.
+	// The photo whose last turn was not kept: said until it is turned again or left.
 	let notTurned = $state('');
 	let pan = $state<HTMLDivElement>();
 	let asked = $state<{ src: string; fx: number; fy: number } | null>(null);
@@ -296,7 +297,9 @@
 	const taken = $derived(developing ? text.inDevelopment(edited) : edited);
 
 	// "IMG_4471.HEIC · Greece 2019 · James Dean": the file, its albums, whose.
-	let about = $state<PhotoAbout | null>(null);
+	// Kept with the photo it is of: stepping on, the next one's comes in its place, no gap between.
+	let told = $state<{ id: string; about: PhotoAbout } | null>(null);
+	const about = $derived(told && told.id === id ? told.about : null);
 	// Accounts by id, named by their address; cards and folders by name.
 	const email = (id: string) => app.overview?.accounts.find((x) => x.id === id)?.email ?? id;
 	const from = $derived(about ? [...about.accounts.map(email), ...about.local] : []);
@@ -318,7 +321,7 @@
 		const at = id;
 		const of = untrack(() => p);
 		wasAt = '';
-		about = null;
+		notTurned = '';
 		if (!of) return;
 		if (missing)
 			pathOf(of)
@@ -326,12 +329,9 @@
 					if (id === at) wasAt = r.path;
 				})
 				.catch(() => {});
-		getAbout(of).then((a) => {
-			if (id !== at) return;
-			about = a;
-		}).catch(() => {
-			if (id === at) about = null;
-		});
+		getAbout(of)
+			.then((a) => (told = { id: of.id, about: a }))
+			.catch(() => {});
 	});
 
 	// Delete, of the page's acts for this photo: its key and its tooltip.
