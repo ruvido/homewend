@@ -338,6 +338,7 @@ func Unpair(id, by string) error {
 		return nil
 	})
 	if found {
+		forgetPhone(id)
 		releaseLater(id)
 		// Its folders hide nothing once it is no longer paired (phoneSet):
 		// a library away now keeps the rows, inert.

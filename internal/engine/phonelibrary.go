@@ -388,6 +388,18 @@ type phoneLoad struct {
 	screens int
 }
 
+// forgetPhone lets go of what was kept for phone id's requests: unpaired,
+// it makes none.
+func forgetPhone(id string) {
+	loads.Delete(id)
+	for _, t := range []*turns{&reading, &sending, &making, &screening} {
+		t.of.Delete(id)
+	}
+	helloAsked.Lock()
+	delete(helloAsked.at, id)
+	helloAsked.Unlock()
+}
+
 func loadOf(phone Phone) *phoneLoad {
 	l, _ := loads.LoadOrStore(phone.ID, &phoneLoad{})
 	return l.(*phoneLoad)

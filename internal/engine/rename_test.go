@@ -46,8 +46,16 @@ func TestARenameIsFollowedEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone, _ := paired(t, "ron", "Old Pixel")
+	loadOf(gone)
+	mayAsk(gone.ID)
+	reading.take(context.Background(), gone.ID)
 	if err := Unpair(gone.ID, "computer"); err != nil {
 		t.Fatal(err)
+	}
+	_, load := loads.Load(gone.ID)
+	_, turn := reading.of.Load(gone.ID)
+	if _, asked := helloAsked.at[gone.ID]; load || turn || asked {
+		t.Errorf("kept for a phone unpaired: load %v, turn %v, hello %v", load, turn, asked)
 	}
 	phone, token := paired(t, "ron", "Pixel")
 	if phone.OwnerID == "" || phone.OwnerID != gone.OwnerID {
@@ -65,8 +73,12 @@ func TestARenameIsFollowedEverywhere(t *testing.T) {
 	waiting := waits(ctx, phone, shelfOf(t, phone))
 	held(t, 1)
 
+	listOfProfile("ron")
 	if err := RenameProfile("ron", "papà rossi", &Jobs{}, &Importing{}); err != nil {
 		t.Fatal(err)
+	}
+	if _, kept := lists.Load("ron"); kept {
+		t.Error("the old name's listing kept")
 	}
 	if err := answer(t, "the phone waiting", waiting, true, 5*time.Second); err != nil {
 		t.Error(err)

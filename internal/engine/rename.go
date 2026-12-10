@@ -147,6 +147,8 @@ func followRename(root string) func(library.Renaming) error {
 		swap(&pairing.profile)
 		pairing.Unlock()
 		renamedWaiting(r.From)
+		// The old name's listing is no one's now, and holds every photo.
+		lists.Delete(r.From)
 		return nil
 	}
 }
