@@ -174,13 +174,20 @@ func ChosenLibrary() (string, error) {
 // library on a disk unplugged or a share not mounted is said
 // (LibraryGoneError), never made again on the local disk.
 func LibraryHere() (string, error) {
-	root, err := ChosenLibrary()
-	if err != nil {
-		return "", err
-	}
+	// Read once: a phone's every request asks.
 	s, err := LoadSettings()
 	if err != nil {
 		return "", err
+	}
+	root := s.Library
+	if root == "" {
+		// Kept by an older homewend, ChosenLibrary moves it into the settings.
+		if root, err = ChosenLibrary(); err != nil {
+			return "", err
+		}
+		if s, err = LoadSettings(); err != nil {
+			return "", err
+		}
 	}
 	if libraryAway(root, s.Filled) {
 		return "", LibraryGoneError{Root: root}
