@@ -16,7 +16,7 @@
 	let failed = $state('');
 	getSettings()
 		.then((s) => ((presets = s.presets ?? []), (picked = presets[0])))
-		.catch(() => (failed = text.notOpened));
+		.catch(() => (failed = text.presetsNotRead));
 	async function apply() {
 		if (!picked) return;
 		busy = true;
@@ -32,7 +32,7 @@
 </script>
 
 <Dialog title={text.applyPresetTo(photosIn(photos))} oncancel={() => onclose()}>
-	{#if presets.length === 0}<p class="none">{text.noPresets}</p>{/if}
+	{#if presets.length === 0 && !failed}<p class="none">{text.noPresets}</p>{/if}
 	<div class="presets" role="radiogroup">
 		{#each presets as p (p.id)}
 			<button role="radio" aria-checked={picked?.id === p.id} onclick={() => (picked = p)}>{p.name}</button>

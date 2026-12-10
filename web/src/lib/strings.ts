@@ -532,6 +532,7 @@ export const text = {
 	deleteEllipsis: 'Delete…',
 	presetName: 'Preset name',
 	noPresets: 'No presets yet. Save one while editing a photo.',
+	presetsNotRead: 'The presets could not be read. Try again.',
 	deletePresetAsk: (name: string) => `Delete ${name}?`,
 	deletePresetWhy: 'Photos that have it keep it.',
 	applyPreset: 'Apply a preset…',
