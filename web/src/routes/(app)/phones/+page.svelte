@@ -59,6 +59,8 @@
 	// look started after the unpair.
 	let makingRoom = { id: '', after: 0 };
 	let looks = 0;
+	// The last look shown: one answered after a newer one is dropped.
+	let shown = 0;
 	// LC5: why a person has no seat, before the code or once their phone paired.
 	let refused = $state<{ why: 'other_person' | 'no_changes'; person: string } | null>(null);
 	let buying = $state(false);
@@ -72,6 +74,8 @@
 		const n = ++looks;
 		try {
 			const p = await getPhones();
+			if (n < shown) return;
+			shown = n;
 			if (code && !p.pairing) {
 				// A phone used the code: the card gives way to its row, and
 				// says why it has no seat. No new phone: the code expired, and
@@ -88,7 +92,7 @@
 			unreachable = !!p.unreachable;
 			failed = '';
 		} catch (e) {
-			failed = String(e);
+			if (n >= shown) failed = String(e);
 		}
 	}
 	// "5 min ago" is of when the page was opened.
@@ -104,7 +108,7 @@
 		return () => {
 			gone = true;
 			clearTimeout(t);
-			if (adding) stopPairing();
+			if (adding) stopPairing().catch(() => {});
 		};
 	});
 
@@ -124,7 +128,7 @@
 		);
 	});
 	function cancel() {
-		stopPairing();
+		stopPairing().catch(() => {});
 		((code = ''), (adding = false), (naming = false), (typed = ''));
 	}
 
@@ -172,7 +176,11 @@
 	}
 	async function unpairNow(p: Phone) {
 		unpairing = null;
-		await unpair(p.id);
+		try {
+			await unpair(p.id);
+		} catch (e) {
+			return void (failed = String(e));
+		}
 		await look();
 	}
 	// "Today, 09:14" inside a sentence.
@@ -181,7 +189,11 @@
 	async function unpairForRoom(p: Phone) {
 		const id = full?.id ?? '';
 		full = null;
-		await unpair(p.id);
+		try {
+			await unpair(p.id);
+		} catch (e) {
+			return void (failed = String(e));
+		}
 		makingRoom = { id, after: looks };
 		await look();
 	}
