@@ -7,6 +7,7 @@
 	import { finder } from '#lib/finder.svelte.js';
 	import { pane, swap } from '#lib/motion.js';
 	import { mac, text } from '#lib/strings.js';
+	import { settled } from '#lib/settled.js';
 
 	let {
 		menu = true,
@@ -14,6 +15,8 @@
 		onmenu
 	}: { menu?: boolean; /** the sidebar is open */ open?: boolean; onmenu?: () => void } = $props();
 	let sources = $state(false);
+	// The grid searched again once the typing pauses; closed meanwhile, nothing.
+	const typed = settled((name: string) => finder.open && (finder.filter = { ...finder.filter, name }));
 
 </script>
 
@@ -36,7 +39,7 @@
 					<input
 						bind:this={finder.input}
 						value={finder.filter.name}
-						oninput={(e) => (finder.filter = { ...finder.filter, name: e.currentTarget.value })}
+						oninput={(e) => typed(e.currentTarget.value)}
 						placeholder={text.searchName}
 						aria-label={text.searchName}
 						spellcheck="false"

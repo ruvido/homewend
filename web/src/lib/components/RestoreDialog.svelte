@@ -12,6 +12,7 @@
 	import { lookLicense } from '#lib/license.svelte.js';
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
+	import { settled } from '#lib/settled.js';
 
 	let { onclose }: { onclose: () => void } = $props();
 
@@ -24,10 +25,8 @@
 	const fields: HTMLInputElement[] = [];
 	let file: HTMLInputElement;
 
-	$effect(() => {
-		const typed = words.map((w) => w.trim());
-		checkWords(typed).then((c) => typed.every((w, i) => w === words[i].trim()) && (checked = c), () => {});
-	});
+	const check = settled((typed: string[]) => checkWords(typed).then((c) => typed.every((w, i) => w === words[i].trim()) && (checked = c), () => {}));
+	$effect(() => check(words.map((w) => w.trim())));
 	const bad = $derived(checked.bad.filter((i) => left[i]));
 	const line = $derived(
 		failed || (bad.length ? text.notAWord(bad[0] + 1) : words.every((w) => w.trim()) && !checked.bad.length && !checked.kit ? text.notAKit : '')
