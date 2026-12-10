@@ -7,6 +7,7 @@
 	import { ApiError, giveDates, photosIn, type GridPhoto } from '#lib/api.js';
 	import { refresh } from '#lib/app.svelte.js';
 	import { text } from '#lib/strings.js';
+	import { localNow } from '#lib/format.js';
 	import Dialog from './Dialog.svelte';
 	import DatePicker from './DatePicker.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
@@ -17,9 +18,7 @@
 	// The earliest date among them, as the field starts: a clock written as UTC.
 	const earliest = untrack(() => photos.map((p) => p.taken).filter((t): t is string => !!t).sort()[0]);
 	// None dated: now, by this computer's clock, written as the clock it reads.
-	const now = new Date();
-	const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
-	let when = $state((earliest ?? local).slice(0, 16));
+	let when = $state((earliest ?? localNow()).slice(0, 16));
 	let busy = $state(false);
 	let failed = $state('');
 	async function give() {

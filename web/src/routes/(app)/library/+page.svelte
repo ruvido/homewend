@@ -30,6 +30,7 @@
 	import { folderActions, phoneFolder } from '#lib/folders.js';
 	import type { IconName } from '#lib/icons.js';
 	import { ms, swap } from '#lib/motion.js';
+	import { localNow } from '#lib/format.js';
 
 	let open = $state<number | null>(null);
 	// The viewer opened by a tile's menu on its Info, or its editor.
@@ -63,8 +64,7 @@
 	});
 	// The first and the last day; with none, today by this computer's clock.
 	function bounds() {
-		const now = new Date();
-		const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
+		const today = localNow();
 		const at = (p?: GridPhoto) => (p?.taken ?? today).slice(0, 10);
 		return { start: at(list.findLast((p) => p.taken)), end: at(list.find((p) => p.taken)) };
 	}
