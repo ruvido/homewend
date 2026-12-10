@@ -488,20 +488,40 @@ func Decode(f io.ReadSeeker) (image.Image, error) {
 	return decodeAs(f, c, format)
 }
 
-// decodeJPEG is the picture of the JPEG r holds. jpegn gives the same pixels
+// decodeJPEG is the picture of the JPEG b holds. jpegn gives the same pixels
 // as image/jpeg in a third of the time, 74 ms against 206 (median of 59 photos
 // of a real library, 10/12), but decodes a cut one, grey below the cut, with
-// no error: it is given only a JPEG that ends in its EOI marker; another, cut
-// or followed by more (a motion photo's video), is image/jpeg's.
-func decodeJPEG(r io.Reader) (image.Image, error) {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return nil, err
-	}
-	if whole := bytes.TrimRight(b, "\x00"); bytes.HasSuffix(whole, []byte{0xff, 0xd9}) {
-		return jpegn.Decode(bytes.NewReader(b))
+// no error: it is given a JPEG only up to its end (jpegEnd), and one with no
+// end, cut, is image/jpeg's, which fails on it.
+func decodeJPEG(b []byte) (image.Image, error) {
+	if n := jpegEnd(b); n > 0 {
+		return jpegn.Decode(bytes.NewReader(b[:n]))
 	}
 	return jpeg.Decode(bytes.NewReader(b))
+}
+
+// jpegEnd is the length of the JPEG b starts with, through its EOI marker, or
+// 0 when it has none. The segments before the first scan are skipped by their
+// lengths, so a thumbnail's EOI inside them is not taken; inside a scan a
+// 0xFF of the data is followed by 0, so the first FF D9 after it is the end,
+// whatever follows (a motion photo's video, a camera's trailer).
+func jpegEnd(b []byte) int {
+	for i := 2; i+4 <= len(b) && b[i] == 0xff; {
+		switch m := b[i+1]; {
+		case m == 0xff: // fill
+			i++
+		case m == 0xda: // the first scan
+			if j := bytes.Index(b[i:], []byte{0xff, 0xd9}); j >= 0 {
+				return i + j + 2
+			}
+			return 0
+		case m == 0x01 || m >= 0xd0 && m <= 0xd7: // no length
+			i += 2
+		default:
+			i += 2 + int(binary.BigEndian.Uint16(b[i+2:]))
+		}
+	}
+	return 0
 }
 
 // decodeAs is the picture r holds, which image.DecodeConfig said is c, of
@@ -509,7 +529,11 @@ func decodeJPEG(r io.Reader) (image.Image, error) {
 func decodeAs(r io.Reader, c image.Config, format string) (image.Image, error) {
 	switch format {
 	case "jpeg":
-		return decodeJPEG(r)
+		b, err := io.ReadAll(r)
+		if err != nil {
+			return nil, err
+		}
+		return decodeJPEG(b)
 	case "webp":
 		// An animation, its first frame alone, as RGB: all of them, RGBA, would
 		// take its size times its frames.
@@ -531,7 +555,7 @@ func decodeAs(r io.Reader, c image.Config, format string) (image.Image, error) {
 // preview is the JPEG the camera embedded in the raw file f, at src, long
 // pixels on its long side if it has one so, 0 for its largest (raw.Preview):
 // a RAF's, its only one, read here, every other make's by the helper.
-func preview(ctx context.Context, f *os.File, src string, long int) (io.Reader, error) {
+func preview(ctx context.Context, f *os.File, src string, long int) ([]byte, error) {
 	if strings.EqualFold(filepath.Ext(src), ".raf") {
 		return rafPreview(f)
 	}
@@ -542,13 +566,13 @@ func preview(ctx context.Context, f *os.File, src string, long int) (io.Reader, 
 		}
 		return nil, fmt.Errorf("%w: %w", ErrNoDecoder, err)
 	}
-	return bytes.NewReader(jpg), nil
+	return jpg, nil
 }
 
 // rafPreview is the JPEG a Fujifilm RAF carries of its photo, at full size:
 // its offset and length are at 84 and 88 of the file's header, big-endian.
 // The raw data itself is not developed.
-func rafPreview(f *os.File) (io.Reader, error) {
+func rafPreview(f *os.File) ([]byte, error) {
 	var head [92]byte
 	if _, err := f.ReadAt(head[:], 0); err != nil || !bytes.HasPrefix(head[:], []byte("FUJIFILMCCD-RAW")) {
 		return nil, fmt.Errorf("%w: not a RAF", ErrNoDecoder)
@@ -561,7 +585,11 @@ func rafPreview(f *os.File) (io.Reader, error) {
 	if at < int64(len(head)) || n == 0 || at+n > info.Size() {
 		return nil, fmt.Errorf("%w: a RAF with no preview", ErrNoDecoder)
 	}
-	return io.NewSectionReader(f, at, n), nil
+	jpg := make([]byte, n)
+	if _, err := f.ReadAt(jpg, at); err != nil {
+		return nil, err
+	}
+	return jpg, nil
 }
 
 // embedded is the thumbnail the camera wrote in the JPEG f, when it is as
@@ -629,7 +657,7 @@ func cameras(data []byte, size int) image.Image {
 	if long := max(b.Width, b.Height); err != nil || long < size || long > 4*Size {
 		return nil
 	}
-	img, err := decodeJPEG(bytes.NewReader(data))
+	img, err := decodeJPEG(data)
 	if err != nil {
 		return nil
 	}
@@ -690,7 +718,7 @@ func frame(ctx context.Context, src, scale string) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)
 	}
-	img, err := decodeJPEG(bytes.NewReader(out))
+	img, err := decodeJPEG(out)
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w", err)
 	}
@@ -875,7 +903,7 @@ func psdThumbnail(src string) (image.Image, bool) {
 			if c, err := jpeg.DecodeConfig(bytes.NewReader(jpg)); err != nil || max(c.Width, c.Height) > 1024 {
 				return nil, false
 			}
-			img, err := decodeJPEG(bytes.NewReader(jpg))
+			img, err := decodeJPEG(jpg)
 			return img, err == nil
 		}
 		at += n + n&1

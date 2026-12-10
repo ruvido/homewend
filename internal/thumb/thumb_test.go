@@ -569,7 +569,8 @@ func TestAPhotoshopFileFfmpegCannotReadShowsItsOwnThumbnail(t *testing.T) {
 }
 
 // A cut JPEG fails, as image/jpeg's always did, though jpegn would decode it
-// grey below the cut; one followed by more, as a motion photo's video, does not.
+// grey below the cut. One followed by more, as a motion photo's video, ends at
+// its own EOI, not at a thumbnail's inside it.
 func TestCutJPEGFails(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
 	for i := range img.Pix {
@@ -580,11 +581,17 @@ func TestCutJPEGFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	whole := b.Bytes()
-	if _, err := decodeJPEG(bytes.NewReader(whole[:len(whole)*6/10])); err == nil {
+	if _, err := decodeJPEG(whole[:len(whole)*6/10]); err == nil {
 		t.Error("a cut JPEG decoded")
 	}
-	for _, data := range [][]byte{whole, append(append([]byte{}, whole...), "ftypmp42 video"...)} {
-		if _, err := decodeJPEG(bytes.NewReader(data)); err != nil {
+	// An APP1 holding a thumbnail's end, then the photo, then a video.
+	app1 := append([]byte{0xff, 0xe1, 0, 6}, 0xff, 0xd9, 0xff, 0xd9)
+	data := append(append(append([]byte{0xff, 0xd8}, app1...), whole[2:]...), "ftypmp42 video"...)
+	if n, want := jpegEnd(data), len(app1)+len(whole); n != want {
+		t.Errorf("ends at %d, not %d", n, want)
+	}
+	for _, d := range [][]byte{whole, data} {
+		if _, err := decodeJPEG(d); err != nil {
 			t.Error(err)
 		}
 	}
