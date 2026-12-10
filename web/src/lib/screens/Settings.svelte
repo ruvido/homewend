@@ -237,14 +237,14 @@
 		padding: 12px 24px;
 	}
 	.stack {
-		flex: 1 1 240px;
+		flex: 1 1 var(--size-setting-text);
 		display: grid;
 	}
 	.stack > .text {
 		grid-area: 1 / 1;
 	}
 	.text {
-		flex: 1 1 240px;
+		flex: 1 1 var(--size-setting-text);
 		min-width: 0;
 		display: flex;
 		flex-direction: column;

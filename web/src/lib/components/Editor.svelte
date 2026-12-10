@@ -18,7 +18,7 @@
 	import PanelSection from './PanelSection.svelte';
 	import Slider from './Slider.svelte';
 	import ImageChoices from './ImageChoices.svelte';
-	import { blend, rise, swap } from '#lib/motion.js';
+	import { blend, px, rise, swap } from '#lib/motion.js';
 	import { autoOf, getEdit, getFile, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
 	import { Developer, dragged, fitted, flipped, frameOf, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
 	import { text } from '#lib/strings.js';
@@ -331,7 +331,7 @@
 	function drawThumbs(crop: Edit['crop'], list: { id: string; e: Edit }[]) {
 		if (!bmp || !thumbCanvas) return;
 		// As big as a picture of the strip, its short side, on this screen.
-		const side = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-action')) * density;
+		const side = px('size-action') * density;
 		const f = frameOf(crop, W, H);
 		const s = side / Math.min(f.fw, f.fh);
 		// shortcut: the copy is four pictures' worth on its short side, sharp down to a crop a quarter of the photo; size it by the crop if tighter crops matter.

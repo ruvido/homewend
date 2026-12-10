@@ -32,7 +32,7 @@
 	import { Opener } from '#lib/menu.svelte.js';
 	import { dragOut } from '#lib/photos.js';
 	import { colourOf, initials } from '#lib/library.js';
-	import { glide, swap } from '#lib/motion.js';
+	import { glide, px, swap } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
 
 	let {
@@ -68,8 +68,8 @@
 
 	// The design's tile: at least 104px, as many columns as fit, gap 8.
 	const MIN_TILE = 104;
-	const GAP = 8;
-	const MONTH = 40; // a month's heading, with the space above it
+	const GAP = px('space-8');
+	const MONTH = px('space-40'); // a month's heading, with the space above it
 	// Pixels drawn beyond the screen: a flick covers more than a screen in a
 	// frame, and where it is going no tile may be missing.
 	const AHEAD = 2400;
@@ -423,7 +423,7 @@
 	}
 	/* Its ring inside: the tile clips whatever is drawn outside it. */
 	.tile:focus-visible {
-		outline-offset: -2px;
+		outline-offset: calc(-1 * var(--size-focus));
 	}
 	img {
 		width: 100%;

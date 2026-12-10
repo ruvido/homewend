@@ -18,6 +18,9 @@ function token(name: string): string {
 	return v ?? '';
 }
 
+/** A size token in px, for what is laid out in code as the CSS draws it. */
+export const px = (name: string) => parseFloat(token(name));
+
 // Nothing moves under reduced motion, as the CSS says in app.css.
 const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
