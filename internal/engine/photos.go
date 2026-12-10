@@ -763,12 +763,35 @@ func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive st
 			return file, true, nil
 		}
 	}
-	its, all, err := editsOf(k, asked)
+	c, root, err := openLibrary()
+	if err == nil && c == nil {
+		err = fs.ErrNotExist
+	}
 	if err != nil {
 		return "", false, err
 	}
+	// The catalog the edits were read in finds the file too, once: it is
+	// not held while the picture waits for its turn and is drawn.
+	open := c
+	defer func() {
+		if open != nil {
+			open.Close()
+		}
+	}()
+	its, all, err := editsOf(c, k, asked)
+	if err != nil {
+		return "", false, err
+	}
+	edited := func() (string, string, error) {
+		if c := open; c != nil {
+			open = nil
+			defer c.Close()
+			return pictureFrom(c, root, k, os.Stat)
+		}
+		return source()
+	}
 	if its.name != "" || its.negative != "" {
-		if file, kept, err = cached(ctx, dir, k, its, source); err == nil {
+		if file, kept, err = cached(ctx, dir, k, its, edited); err == nil {
 			thumb.ForgetEdits(folder, k.Hash, all)
 			return file, kept && its.name == asked && library.PositiveName(its.negative) == positive, nil
 		}
@@ -793,19 +816,11 @@ type drawing struct {
 	negative string
 }
 
-// editsOf is the edit named asked, if the content of k has it in a library
+// editsOf is, in c, the edit named asked, if the content of k has it in a library
 // or a copy, else the one k is shown with, on the print it is shown as if a
 // negative; and the names of those its content is in any library or copy.
 // Asked with none, it is none: a copy with no edit is not its photo's.
-func editsOf(k library.Key, asked string) (its drawing, all []string, err error) {
-	c, _, err := openLibrary()
-	if err != nil {
-		return its, nil, err
-	}
-	if c == nil {
-		return its, nil, fs.ErrNotExist
-	}
-	defer c.Close()
+func editsOf(c *library.Catalog, k library.Key, asked string) (its drawing, all []string, err error) {
 	if its.negative, err = c.Negative(k); err != nil {
 		return its, nil, err
 	}
@@ -872,6 +887,11 @@ func pictureOf(k library.Key, stat func(string) (fs.FileInfo, error)) (file, ver
 		return "", "", fs.ErrNotExist
 	}
 	defer c.Close()
+	return pictureFrom(c, root, k, stat)
+}
+
+// pictureFrom is pictureOf in c, the catalog of the library at root.
+func pictureFrom(c *library.Catalog, root string, k library.Key, stat func(string) (fs.FileInfo, error)) (file, version string, err error) {
 	if file, version, err = pictureIn(c, root, k, stat); errors.Is(err, fs.ErrNotExist) {
 		// Moved as it was looked for, it is recorded where it is now.
 		file, version, err = pictureIn(c, root, k, stat)
