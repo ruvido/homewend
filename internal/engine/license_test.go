@@ -7,13 +7,11 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/license"
 	"github.com/ruvido/homewend/internal/license/licensetest"
 )
@@ -102,7 +100,7 @@ func TestATrialAsAPhonePairs(t *testing.T) {
 	}
 	permitOf(t, phone.Permit, phone)
 	root, _ := ChosenLibrary()
-	if _, err := os.Stat(filepath.Join(root, library.WorkDir, "license.json")); err != nil {
+	if _, err := os.Stat(seedPath(root)); err != nil {
 		t.Errorf("no seed kept: %v", err)
 	}
 	if p, _ := LoadPhones(); p.Phones[0].Permit != phone.Permit {
@@ -454,7 +452,7 @@ func TestTheSeedIsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	root, _ := ChosenLibrary()
-	if fi, err := os.Stat(filepath.Join(root, library.WorkDir, "license.json")); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(seedPath(root)); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("%v %v, want 0600", fi.Mode(), err)
 	}
 }

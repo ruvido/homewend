@@ -48,35 +48,37 @@ var keys struct {
 	key  *license.Key
 }
 
-// librarySeed is the chosen library's seed, kept in it, and the file it is
-// kept in; with none yet, made when create is set (the first QR, a trial or a purchase),
-// else nil.
-func librarySeed(create bool) (*license.Seed, string, error) {
+// librarySeed is the chosen library's seed, kept in it; with none yet, made
+// when create is set (the first QR, a trial or a purchase), else nil.
+func librarySeed(create bool) (*license.Seed, error) {
 	root, err := LibraryHere()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	path := filepath.Join(root, library.WorkDir, "license.json")
+	path := seedPath(root)
 	k, err := readJSON[keptSeed](path)
 	if err != nil {
-		return nil, path, err
+		return nil, err
 	}
 	var seed license.Seed
 	switch {
 	case k.Seed != "":
 		if b, err := hex.DecodeString(k.Seed); err != nil || copy(seed[:], b) != len(seed) {
-			return nil, path, errors.New(path + " holds no seed")
+			return nil, errors.New(path + " holds no seed")
 		}
 	case !create:
-		return nil, path, nil
+		return nil, nil
 	default:
 		rand.Read(seed[:])
 		if err := writeJSONAs(path, keptSeed{hex.EncodeToString(seed[:])}, 0o600); err != nil {
-			return nil, path, err
+			return nil, err
 		}
 	}
-	return &seed, path, nil
+	return &seed, nil
 }
+
+// seedPath is the file the library at root keeps its seed in.
+func seedPath(root string) string { return filepath.Join(root, library.WorkDir, "license.json") }
 
 // keptSeed is license.json.
 type keptSeed struct {
@@ -94,7 +96,7 @@ func libraryKey(create bool) (*license.Key, error) {
 	if keys.root == root && keys.key != nil {
 		return keys.key, nil
 	}
-	seed, _, err := librarySeed(create)
+	seed, err := librarySeed(create)
 	if err != nil || seed == nil {
 		return nil, err
 	}
@@ -453,7 +455,7 @@ func Checkout(plan string) (string, error) {
 func KitWords() ([]string, error) {
 	keys.Lock()
 	defer keys.Unlock()
-	seed, _, err := librarySeed(true)
+	seed, err := librarySeed(true)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +506,7 @@ func Restore(words []string) error {
 	keys.Lock()
 	root, err := LibraryHere()
 	if err == nil {
-		err = writeJSONAs(filepath.Join(root, library.WorkDir, "license.json"), keptSeed{hex.EncodeToString(seed[:])}, 0o600)
+		err = writeJSONAs(seedPath(root), keptSeed{hex.EncodeToString(seed[:])}, 0o600)
 	}
 	if err == nil {
 		keys.root, keys.key = root, key
