@@ -74,3 +74,18 @@ func TestTidyRemovesWhatACrashLeft(t *testing.T) {
 		t.Error("the other file's stayed at its own write")
 	}
 }
+
+// A file written again says changed, even at the same size and time.
+func TestSameSeesAWriteOfTheSameSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	Write(path, []byte("dark"), 0o644, false)
+	was, _ := os.Stat(path)
+	if now, _ := os.Stat(path); !Same(was, now) {
+		t.Fatal("a file not written says changed")
+	}
+	Write(path, []byte("lite"), 0o644, false)
+	os.Chtimes(path, was.ModTime(), was.ModTime())
+	if now, _ := os.Stat(path); Same(was, now) {
+		t.Error("a file written again at its size and time says the same")
+	}
+}

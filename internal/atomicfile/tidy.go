@@ -12,8 +12,10 @@ import (
 )
 
 // started is when this run began: a temporary file from before is one a
-// crash left half written, never one being written.
-var started = time.Now()
+// crash left half written, never one being written. A second earlier, as a
+// file's time comes from the kernel's coarser clock: one made in the first
+// tick of the run may say a time before it.
+var started = time.Now().Add(-time.Second)
 
 // leftovers are, by folder, the temporary files a crash left there, read
 // once a run: a folder of photos is read once, not once for each sidecar.

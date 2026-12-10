@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ruvido/homewend/internal/atomicfile"
 	"github.com/ruvido/homewend/internal/library"
 )
 
@@ -175,11 +176,11 @@ func readJSON[T any](path string) (T, error) {
 	return v, nil
 }
 
-// readKept is the file at path, from the disk only when its size or time
-// changed since the last read: a request reads the settings and phones.json.
+// readKept is the file at path, from the disk only when it changed since
+// the last read (atomicfile.Same): a request reads the settings and phones.json.
 func readKept(path string) ([]byte, error) {
 	info, statErr := os.Stat(path)
-	if k, ok := readsKept.Load(path); ok && statErr == nil && k.(keptFile).size == info.Size() && k.(keptFile).mod.Equal(info.ModTime()) {
+	if k, ok := readsKept.Load(path); ok && statErr == nil && atomicfile.Same(k.(keptFile).info, info) {
 		return k.(keptFile).data, nil
 	}
 	var data []byte
@@ -189,18 +190,16 @@ func readKept(path string) ([]byte, error) {
 	})
 	// Stated before it was read: changed in between, it is read again next.
 	if err == nil && statErr == nil {
-		readsKept.Store(path, keptFile{size: info.Size(), mod: info.ModTime(), data: data})
+		readsKept.Store(path, keptFile{info: info, data: data})
 	}
 	return data, err
 }
 
-// readsKept is each file readKept read, by path; writeJSONAs forgets the one it
-// writes, which may keep its size and time on a coarse clock.
+// readsKept is each file readKept read, by path.
 var readsKept sync.Map
 
 type keptFile struct {
-	size int64
-	mod  time.Time
+	info os.FileInfo
 	data []byte
 }
 

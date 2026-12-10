@@ -34,3 +34,10 @@ func Write(path string, data []byte, perm os.FileMode, sync bool) error {
 	}
 	return err
 }
+
+// Same is whether now is the file was, unchanged: the same file, its size
+// and time as they were. Write puts a new file in place, so a write within
+// one tick of the clock still says changed.
+func Same(was, now os.FileInfo) bool {
+	return os.SameFile(was, now) && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime())
+}

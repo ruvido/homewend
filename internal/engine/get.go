@@ -296,7 +296,6 @@ func writeJSONAs(path string, v any, perm os.FileMode) error {
 		return err
 	}
 	atomicfile.Tidy(path)
-	defer readsKept.Delete(path)
 	return whenFree(func() error { return atomicfile.Write(path, data, perm, false) })
 }
 

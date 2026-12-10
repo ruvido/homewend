@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ruvido/homewend/internal/atomicfile"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -428,7 +429,7 @@ func OpenCatalog(path string) (*Catalog, error) {
 	}
 	c := newCatalog(db, path)
 	info, statErr := os.Stat(path)
-	if was, ok := upToDate.Load(path); ok && statErr == nil && os.SameFile(was.(os.FileInfo), info) && was.(os.FileInfo).ModTime().Equal(info.ModTime()) {
+	if was, ok := upToDate.Load(path); ok && statErr == nil && atomicfile.Same(was.(os.FileInfo), info) {
 		c.lives = true
 		return c, nil
 	}
