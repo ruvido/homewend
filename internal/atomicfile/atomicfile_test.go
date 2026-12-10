@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // The file is replaced with the bytes and mode given, and nothing is left beside it.
@@ -42,5 +43,34 @@ func TestWriteFailedLeavesNothing(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(dir); len(files) != 1 {
 		t.Errorf("%d files in the folder, want 1", len(files))
+	}
+}
+
+// What a crash left half written before this run goes when its file is
+// written again; one being written now, and another file's, stay.
+func TestTidyRemovesWhatACrashLeft(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "phones.json")
+	old, now, other := path+".123.tmp", path+".456.tmp", filepath.Join(dir, "settings.json.789.tmp")
+	before := started.Add(-time.Hour)
+	for _, f := range []string{old, now, other} {
+		os.WriteFile(f, nil, 0o600)
+		if f != now {
+			os.Chtimes(f, before, before)
+		}
+	}
+	Tidy(path)
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the crash's file stayed")
+	}
+	if _, err := os.Stat(now); err != nil {
+		t.Error("a file being written went")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("another file's went with it")
+	}
+	Tidy(filepath.Join(dir, "settings.json"))
+	if _, err := os.Stat(other); err == nil {
+		t.Error("the other file's stayed at its own write")
 	}
 }

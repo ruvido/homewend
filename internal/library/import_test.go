@@ -489,11 +489,19 @@ func TestANameInTwoFoldersIsChosenByItsPath(t *testing.T) {
 }
 
 // The XMP begins with the byte-order mark its packet header names, and a
-// time the clock skipped keeps the time given.
+// time the clock skipped keeps the time given; one a crash left half
+// written goes.
 func TestTheXMPIsWellFormed(t *testing.T) {
 	photo := filepath.Join(t.TempDir(), "IMG_1.JPG")
+	crashed := photo + ".xmp.123.tmp"
+	os.WriteFile(crashed, nil, 0o644)
+	long := time.Now().Add(-time.Hour)
+	os.Chtimes(crashed, long, long)
 	if err := writeXMP(photo, time.Date(2026, 3, 29, 2, 30, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(crashed); err == nil {
+		t.Error("the half-written XMP stayed")
 	}
 	xmp, err := os.ReadFile(photo + ".xmp")
 	if err != nil {

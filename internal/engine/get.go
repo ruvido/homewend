@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/ruvido/homewend/internal/atomicfile"
@@ -297,26 +295,10 @@ func writeJSONAs(path string, v any, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if _, done := tidied.LoadOrStore(path, true); !done {
-		// What a crash left half written, before this run, once a run.
-		// Not a Glob: a library's path may hold its pattern characters.
-		files, _ := os.ReadDir(filepath.Dir(path))
-		for _, f := range files {
-			name := f.Name()
-			if !strings.HasPrefix(name, filepath.Base(path)+".") || !strings.HasSuffix(name, ".tmp") {
-				continue
-			}
-			if info, err := f.Info(); err == nil && info.ModTime().Before(started) {
-				os.Remove(filepath.Join(filepath.Dir(path), name))
-			}
-		}
-	}
+	atomicfile.Tidy(path)
 	defer readsKept.Delete(path)
 	return whenFree(func() error { return atomicfile.Write(path, data, perm, false) })
 }
-
-// tidied are the files writeJSONAs has looked beside for leftovers, this run.
-var tidied sync.Map
 
 // whenFree does fn again, for a moment, while a file is another's: Windows
 // refuses to read a file being replaced, and to replace one being read.

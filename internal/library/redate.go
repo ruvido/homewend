@@ -472,6 +472,7 @@ func writeXMP(photo string, when time.Time) error {
 </x:xmpmeta>
 <?xpacket end="w"?>
 `
+	atomicfile.Tidy(photo + ".xmp")
 	return atomicfile.Write(photo+".xmp", []byte(body), 0o644, false)
 }
 

@@ -382,5 +382,6 @@ func writeSynced(file string, v any) error {
 	if err != nil {
 		return err
 	}
+	atomicfile.Tidy(file)
 	return atomicfile.Write(file, data, 0o644, true)
 }
