@@ -345,6 +345,12 @@ func developLibrary(root string, photos []library.Photo) {
 		d.checked = checked
 	}
 	d.Unlock()
+	// The pictures developed, listed once: not a look at the disk for each.
+	folder, err := picturesDir(developedDir(false))
+	if err != nil {
+		return
+	}
+	developed := thumb.Kept(folder)
 	var lack []rawJob
 	of := 0
 	// The prints each content is shown as, by its copies.
@@ -361,14 +367,10 @@ func developLibrary(root string, photos []library.Photo) {
 		of++
 		// A page of the library has no paths: the file is found when its turn comes.
 		j := rawJob{name: shownName(p.Hash, "", p.Negative), hash: p.Hash, key: p.Key(), library: true, negative: p.Negative}
-		dst, err := j.dst()
-		if err != nil {
-			continue
-		}
-		_, err = os.Stat(dst)
+		here := developed[j.name]
 		// Once a run: what an older version, or one cut short, left.
 		if !checked[j.name] {
-			if err == nil {
+			if here {
 				forgetCamera(j.name)
 			} else if p.Negative == "" {
 				forgetUndeveloped(p.Hash, p.Edit)
@@ -377,7 +379,7 @@ func developLibrary(root string, photos []library.Photo) {
 			}
 			checked[j.name] = true
 		}
-		if err != nil {
+		if !here {
 			lack = append(lack, j)
 		}
 	}
