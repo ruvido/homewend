@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -136,16 +135,6 @@ func mergeInto(from, to string) error {
 	}
 	os.Remove(from) // not empty: what was taken in both stays
 	return nil
-}
-
-func isEmptyDir(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	_, err = f.ReadDir(1)
-	return errors.Is(err, io.EOF)
 }
 
 // RenameProfile renames profile from to to, in the library at root whose

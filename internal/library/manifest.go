@@ -144,30 +144,6 @@ func (m Manifest) ByYear() (counts map[string]int, years []string) {
 	return counts, years
 }
 
-// AlbumOnly is the distinct files that live in an album and in no year folder.
-//
-// They matter because a check that only walks the year folders would call them
-// missing, and a library that only rebuilds the years would lose them.
-func (m Manifest) AlbumOnly() []string {
-	inYears, inAlbums := map[string]bool{}, map[string]bool{}
-	for _, entry := range m.Media {
-		if yearFolder.MatchString(entry.Folder) {
-			inYears[entry.Name] = true
-		} else {
-			inAlbums[entry.Name] = true
-		}
-	}
-
-	var only []string
-	for name := range inAlbums {
-		if !inYears[name] {
-			only = append(only, name)
-		}
-	}
-	sort.Strings(only)
-	return only
-}
-
 // Albums counts distinct files per album, ignoring the year folders.
 func (m Manifest) Albums() map[string]int {
 	perAlbum := map[string]map[string]bool{}

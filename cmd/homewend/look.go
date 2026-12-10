@@ -72,7 +72,6 @@ func (l look) stopped(said, details string) string {
 func (l look) waiting(said, details string) string {
 	return l.step(signWaiting, warnColour, said, details)
 }
-func (l look) warning(said string) string { return l.step(signWarning, warnColour, said, "") }
 
 // result is the line that matters, the last: bold, with its sign.
 func (l look) result(said string) string {

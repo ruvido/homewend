@@ -35,16 +35,6 @@ var (
 	ErrSessionNotAccepted = fmt.Errorf("%w: Takeout does not accept the new session", ErrNotSignedIn)
 )
 
-// DefaultProfile is where the browser profile lives unless told otherwise: in
-// the user's config directory, because it is settings and a session, not data.
-func DefaultProfile() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "homewend", "profile"), nil
-}
-
 // Login makes sure the profile holds a Google session. If it does not, it
 // opens Google's sign-in in a small browser window, waits until Google sends
 // the user back to our page, and closes the window.
