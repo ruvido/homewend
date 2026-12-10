@@ -70,8 +70,4 @@
 		background: var(--accent);
 		transition: width var(--motion-ambient) var(--ease-out);
 	}
-	.failed {
-		color: var(--err);
-		font-size: var(--text-callout);
-	}
 </style>

@@ -158,9 +158,6 @@
 	p {
 		color: var(--muted);
 	}
-	.failed {
-		color: var(--err);
-	}
 	/* The offer's end hangs from the title, the VAT note from the plans. */
 	.choose {
 		display: flex;

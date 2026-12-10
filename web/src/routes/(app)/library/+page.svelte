@@ -745,8 +745,8 @@
 		font-weight: var(--weight-bold);
 		color: var(--fg);
 	}
-	.failed {
-		color: var(--err);
+	.selbar .failed {
+		font-size: var(--text-body);
 	}
 	.icon {
 		width: var(--space-32);

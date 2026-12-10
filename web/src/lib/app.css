@@ -81,6 +81,13 @@ a {
 		filter var(--motion-fast) var(--ease-out),
 		opacity var(--motion-fast) var(--ease-out);
 }
+/* What could not be done, said where it was asked. Doubled, it is above a
+   component's own p or span; one in a toolbar sets its size in context. */
+.failed.failed {
+	color: var(--err);
+	font-size: var(--text-callout);
+}
+
 /* What is being waited for: its arrows turning. */
 .spin {
 	animation: spin var(--motion-spin) linear infinite;

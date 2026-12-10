@@ -677,8 +677,7 @@
 		width: var(--space-8);
 		flex-shrink: 0;
 	}
-	.failed {
-		color: var(--err);
+	.editor .failed {
 		font-size: var(--text-body);
 		white-space: nowrap;
 	}

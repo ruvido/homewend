@@ -68,8 +68,4 @@
 	.none {
 		color: var(--muted);
 	}
-	.failed {
-		color: var(--err);
-		font-size: var(--text-callout);
-	}
 </style>

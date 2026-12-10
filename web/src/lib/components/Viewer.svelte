@@ -899,8 +899,7 @@
 	.right {
 		right: 16px;
 	}
-	.failed {
-		color: var(--err);
+	.viewer .failed {
 		font-size: var(--text-body);
 	}
 </style>

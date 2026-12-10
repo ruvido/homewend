@@ -207,7 +207,7 @@
 	{#if failed && list === null}
 		<!-- What went wrong is the engine's to log; the person is told what
 		     they can do. -->
-		<div class="failed {signedOut ? 'warn' : 'accent'}">
+		<div class="trouble {signedOut ? 'warn' : 'accent'}">
 			{#if signedOut}
 				<p>{again.here ? text.signingIn : text.bannerSignedOut(email)}</p>
 				<button class="pill" disabled={again.busy} onclick={() => signInAgain(account)}>{text.signInAgain}</button>
@@ -359,11 +359,11 @@
 	.refused {
 		color: var(--err);
 	}
-	.failed .pill {
+	.trouble .pill {
 		width: auto;
 		padding: 0 14px;
 	}
-	.failed {
+	.trouble {
 		display: flex;
 		align-items: center;
 		gap: 16px;
