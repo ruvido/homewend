@@ -56,7 +56,4 @@
 		line-height: 1.5;
 		color: var(--muted);
 	}
-	.progress {
-		height: var(--space-8);
-	}
 </style>

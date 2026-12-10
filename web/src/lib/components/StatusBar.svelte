@@ -81,7 +81,6 @@
 	}
 	.progress {
 		width: 160px;
-		height: var(--space-8);
 		flex-shrink: 0;
 	}
 	.numbers {

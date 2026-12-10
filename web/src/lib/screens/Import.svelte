@@ -848,7 +848,6 @@
 	/* A download's bar (A4). */
 	.progress {
 		width: 100%;
-		height: var(--space-8);
 	}
 	.how {
 		width: 100%;

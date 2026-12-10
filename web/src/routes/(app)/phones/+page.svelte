@@ -366,7 +366,6 @@
 	}
 	.progress {
 		width: var(--size-slot-w);
-		height: var(--space-8);
 	}
 	.err {
 		color: var(--err);

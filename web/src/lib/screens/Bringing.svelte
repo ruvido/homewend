@@ -326,7 +326,6 @@
 	}
 	.progress {
 		width: 100%;
-		height: var(--space-8);
 	}
 	.steps {
 		list-style: none;

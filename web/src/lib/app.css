@@ -92,6 +92,7 @@ a {
    accent, over the field. */
 .progress {
 	display: block;
+	height: var(--size-progress);
 	border-radius: var(--radius-full);
 	background: var(--field);
 	overflow: hidden;
