@@ -330,7 +330,10 @@
 				})
 				.catch(() => {});
 		getAbout(of)
-			.then((a) => (told = { id: of.id, about: a }))
+			.then((a) => {
+				// An answer for a photo stepped past would hide the one shown now's.
+				if (id === at) told = { id: of.id, about: a };
+			})
 			.catch(() => {});
 	});
 
