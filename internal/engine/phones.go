@@ -441,12 +441,12 @@ func Have(phone Phone, hashes []string) (Held, error) {
 		return out, nil
 	}
 	defer catalog.Close()
+	all, err := library.HoldsAll(catalog, root, phone.Profile, hashes)
+	if err != nil {
+		return out, err
+	}
 	for _, h := range hashes {
-		held, err := library.Holds(catalog, root, library.Key{Hash: h, Profile: phone.Profile})
-		if err != nil {
-			return out, err
-		}
-		switch {
+		switch held := all[h]; {
 		case held.Out():
 			out.Out = append(out.Out, h)
 		case held.Known:

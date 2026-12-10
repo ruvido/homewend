@@ -380,6 +380,13 @@ func TestAPhotoOfTwoLibraries(t *testing.T) {
 	if h, err := Holds(c, root, Key{hash, "ann"}); err != nil || h.Known || h.Out() || !h.Elsewhere {
 		t.Errorf("ann holds %+v %v", h, err)
 	}
+	// Asked together, each is as asked alone.
+	for _, k := range []Key{sam, {hash, "ann"}} {
+		alone, _ := Holds(c, root, k)
+		if all, err := HoldsAll(c, root, k.Profile, []string{hash, "unknown"}); err != nil || all[hash] != alone || all["unknown"] != (Held{}) {
+			t.Errorf("%s holds together %+v %v, alone %+v", k.Profile, all, err, alone)
+		}
+	}
 	if page, err := c.Page(Filter{Trashed: true, Only: []Key{ron, sam}}); err != nil || len(page) != 1 || page[0].Key() != ron {
 		t.Errorf("of the two, in the Trash: %+v %v", page, err)
 	}

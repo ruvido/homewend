@@ -5,6 +5,8 @@ package library
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -379,37 +381,76 @@ func (h Held) Out() bool { return h.Deleted || h.Trashed }
 // disk that answers late is not a deletion. The look and the copy judge a
 // photo here, alike.
 func Holds(catalog *Catalog, root string, k Key) (Held, error) {
-	held, err := catalog.held()
+	found, err := heldRows(catalog.held, k.Hash)
 	if err != nil {
-		return Held{}, fmt.Errorf("reading the catalog: %w", err)
+		return Held{}, err
 	}
-	rows, err := held.Query(k.Hash)
+	return judgeHeld(catalog, root, k, found[k.Hash])
+}
+
+// HoldsAll is Holds of each of hashes in profile's library, by hash, in one
+// ask of the catalog: a phone asks about a thousand at a time.
+func HoldsAll(catalog *Catalog, root, profile string, hashes []string) (map[string]Held, error) {
+	list, err := json.Marshal(hashes)
 	if err != nil {
-		return Held{}, fmt.Errorf("reading the catalog: %w", err)
+		return nil, err
+	}
+	found, err := heldRows(catalog.heldAll, string(list))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Held, len(hashes))
+	for _, hash := range hashes {
+		if out[hash], err = judgeHeld(catalog, root, Key{hash, profile}, found[hash]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// heldRows is the rows of the query held asks with arg, by hash.
+func heldRows(held func() (*sql.Stmt, error), arg string) (map[string][]heldRow, error) {
+	st, err := held()
+	if err != nil {
+		return nil, fmt.Errorf("reading the catalog: %w", err)
+	}
+	rows, err := st.Query(arg)
+	if err != nil {
+		return nil, fmt.Errorf("reading the catalog: %w", err)
 	}
 	defer rows.Close()
-	var all []Held
-	var profiles []string
+	found := map[string][]heldRow{}
 	for rows.Next() {
-		h := Held{Known: true}
-		var profile string
-		if err := rows.Scan(&profile, &h.Path, &h.Trashed, &h.Archived, &h.Deleted); err != nil {
-			return Held{}, err
+		r := heldRow{Held: Held{Known: true}}
+		var hash string
+		if err := rows.Scan(&hash, &r.profile, &r.Path, &r.Trashed, &r.Archived, &r.Deleted); err != nil {
+			return nil, err
 		}
-		all, profiles = append(all, h), append(profiles, profile)
+		found[hash] = append(found[hash], r)
 	}
 	if err := rows.Err(); err != nil {
-		return Held{}, fmt.Errorf("reading the catalog: %w", err)
+		return nil, fmt.Errorf("reading the catalog: %w", err)
 	}
-	rows.Close() // the disk is asked with no row open
+	return found, nil
+}
+
+// heldRow is a row of the catalog of a photo, in the library of profile.
+type heldRow struct {
+	Held
+	profile string
+}
+
+// judgeHeld is Holds of k from all, the catalog's rows of its hash.
+func judgeHeld(catalog *Catalog, root string, k Key, all []heldRow) (Held, error) {
 	var mine Held
 	elsewhere := false
-	for i, h := range all {
+	for _, r := range all {
+		h := r.Held
 		_, gone := os.Lstat(filepath.Join(root, filepath.FromSlash(h.Path)))
 		missing := errors.Is(gone, fs.ErrNotExist)
 		if missing {
 			// Moved as it was looked at, it is recorded elsewhere, or being moved.
-			now, in, err := catalog.PathOf(Key{k.Hash, profiles[i]})
+			now, in, err := catalog.PathOf(Key{k.Hash, r.profile})
 			if err != nil {
 				return Held{}, err
 			}
@@ -420,7 +461,7 @@ func Holds(catalog *Catalog, root string, k Key) (Held, error) {
 		}
 		h.Deleted = h.Deleted || !h.Trashed && missing
 		switch {
-		case profiles[i] != k.Profile && k.Profile != "":
+		case r.profile != k.Profile && k.Profile != "":
 			elsewhere = elsewhere || !missing
 		case !mine.Known || mine.Out():
 			mine = h

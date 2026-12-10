@@ -131,8 +131,9 @@ type Catalog struct {
 	Phones PhoneSet
 	// lives: it keeps Live Photos' pairs (liveSchema).
 	lives bool
-	// held is Holds's query, prepared once: a phone asks about hundreds.
-	held func() (*sql.Stmt, error)
+	// held and heldAll are Holds's and HoldsAll's queries, prepared once: an
+	// import asks of every file, a phone about hundreds.
+	held, heldAll func() (*sql.Stmt, error)
 	// partners is partnersOf, prepared once.
 	partners func() (*sql.Stmt, error)
 	// Closed with the catalog: its connections outlive it (openPool).
@@ -161,7 +162,9 @@ func newCatalog(db *sql.DB, path string) *Catalog {
 			return made, err
 		}
 	}
-	c.held = prepare(`SELECT profile, path, ` + inTheTrash + `, archived, ` + deletedForGood + ` FROM library_photos WHERE hash = ?`)
+	asked := `SELECT hash, profile, library_photos.path, ` + inTheTrash + `, archived, ` + deletedForGood
+	c.held = prepare(asked + ` FROM library_photos WHERE hash = ?`)
+	c.heldAll = prepare(asked + ` FROM json_each(?) AS asked CROSS JOIN library_photos ON hash = asked.value`)
 	c.partners = prepare(partnersOf)
 	// Not kept where an older catalog could not be brought up to date.
 	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&c.lives)
