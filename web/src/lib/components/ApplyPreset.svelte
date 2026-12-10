@@ -31,7 +31,7 @@
 	}
 </script>
 
-<Dialog title={text.applyPresetTo(photosIn(photos))}>
+<Dialog title={text.applyPresetTo(photosIn(photos))} oncancel={() => onclose()}>
 	{#if presets.length === 0}<p class="none">{text.noPresets}</p>{/if}
 	<div class="presets" role="radiogroup">
 		{#each presets as p (p.id)}

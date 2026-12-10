@@ -124,7 +124,7 @@
 	// The photos being given a date: those picked, or the tile right-clicked.
 	let dating = $state.raw<GridPhoto[] | null>(null);
 	// ED9: a preset on the photos picked, and what they were, for Undo.
-	let presetting = $state(false);
+	let presetting = $state.raw<GridPhoto[] | null>(null);
 	let applied = $state<{ line: string; undo: Undo } | null>(null);
 	// Offered for the photos it was done to, while they are the ones picked.
 	$effect(() => {
@@ -345,7 +345,7 @@
 					{ icon: 'arrow-counterclockwise', label: text.rotateLeft, title: text.withKey(text.rotateLeft, text.keys.rotateLeft), run: () => turnAll(pickedCopies, false) },
 					{ icon: 'arrow-clockwise', label: text.rotateRight, title: text.withKey(text.rotateRight, text.keys.rotateRight), run: () => turnAll(pickedCopies, true) },
 					{ icon: 'calendar', label: text.changeDateEllipsis, run: () => (dating = pickedCopies) },
-					{ icon: 'palette', label: text.applyPreset, run: () => (presetting = true) },
+					{ icon: 'palette', label: text.applyPreset, run: () => (presetting = pickedCopies) },
 					...(copyable.length > 0 ? [{ icon: 'copy', label: text.makeCopy, run: () => copy(copyable, false) } as Tool] : []),
 					...(negatives ? [{ icon: 'circle-half', label: printedAll ? text.showAsNegative : text.convertNegative, disabled: converting, run: convertPicked } as Tool] : [])
 				]
@@ -684,11 +684,11 @@
 	{/if}
 	{#if presetting}
 		<ApplyPreset
-			photos={pickedCopies}
+			photos={presetting}
 			onclose={(done) => {
-				presetting = false;
+				const photos = presetting ?? [];
+				presetting = null;
 				if (!done) return;
-				const photos = pickedCopies;
 				turned(new Map(photos.map((p, i) => [p.id, done.shown[i]])));
 				// Offered only for what it changed: videos and newer edits are left.
 				if (done.undo.photos?.length) applied = { line: text.presetOn(done.name, photosIn(done.undo.photos)), undo: done.undo };
