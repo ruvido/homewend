@@ -114,6 +114,10 @@ func listenPhones() (*phoneListener, error) {
 			return nil, err
 		}
 	}
+	// No NextProtos: HTTP/1.1 only, a connection for each call at once. Over
+	// HTTP/2 a phone's copies would share one TCP connection, which a far,
+	// lossy line holds to a few tens of KB/s however wide it is
+	// (lossy_test.go).
 	l := &phoneListener{port: port, pin: pin,
 		ln: tls.NewListener(phoneConns{ln}, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})}
 	// No ReadTimeout: a video takes minutes. An idle connection is closed.

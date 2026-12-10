@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,7 +47,8 @@ func envInt(name string, or int) int {
 //
 // LOSSY_LOSS (percent), LOSSY_RATE (netem's, 20mbit), LOSSY_WORKERS copies
 // at once, or LOSSY_RAMP=1 as many as the phone's rule finds pays;
-// LOSSY_BYTES a copy's size. The line is the loopback of a network namespace
+// LOSSY_BYTES a copy's size; LOSSY_THEN=60:2 the loss made 2% after 60 s,
+// the same line grown lossy as the copies go. The line is the loopback of a network namespace
 // of its own: 100 ms each way, the VPN's MTU of 1280, the loss each way, the
 // machine's own TCP (CUBIC, its defaults).
 func TestLossyLink(t *testing.T) {
@@ -67,6 +69,7 @@ func TestLossyLink(t *testing.T) {
 	size := envInt("LOSSY_BYTES", 204_000)
 	seconds := envInt("LOSSY_SECONDS", 60)
 
+	start := time.Now()
 	dir := t.TempDir()
 	files := make([]string, 64)
 	for i := range files {
@@ -96,15 +99,24 @@ func TestLossyLink(t *testing.T) {
 		sendPicture(w, r, thumb, true, nil, true)
 	})
 	l.srv.Handler = mux
+	// The line changes as the copies go: the namespace is this process's.
+	if then, loss, ok := strings.Cut(os.Getenv("LOSSY_THEN"), ":"); ok {
+		after, _ := strconv.Atoi(then)
+		time.AfterFunc(time.Duration(after)*time.Second, func() {
+			out, err := exec.Command("tc", "qdisc", "change", "dev", "lo", "root", "netem", "delay", "100ms", "loss", loss+"%", "rate", envOr("LOSSY_RATE", "20mbit")).CombinedOutput()
+			fmt.Printf("%.0fs: loss %s%% %s%v\n", time.Since(start).Seconds(), loss, out, err)
+		})
+	}
 	go l.srv.Serve(l.ln)
 	t.Cleanup(func() { l.srv.Close() })
 	at := fmt.Sprintf("https://127.0.0.1:%d", l.port)
 
-	// HTTP/1.1 and a pool of kept connections, as OkHttp's.
+	// HTTP/1.1 and a pool of kept connections, as the phone's OkHttp:
+	// sixteen copies and four who look.
 	client := &http.Client{Transport: &http.Transport{
 		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
 		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
-		MaxIdleConnsPerHost: 64,
+		MaxIdleConnsPerHost: rampMost + 4,
 		DisableCompression:  true,
 	}}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(seconds)*time.Second)
@@ -112,7 +124,6 @@ func TestLossyLink(t *testing.T) {
 	var next, bytes, copies, failed atomic.Int64
 	var mu sync.Mutex
 	var took, thumbs []time.Duration
-	start := time.Now()
 	var wg sync.WaitGroup
 	var r *ramp
 	if os.Getenv("LOSSY_RAMP") != "" {
@@ -132,6 +143,8 @@ func TestLossyLink(t *testing.T) {
 				if err != nil {
 					if ctx.Err() == nil {
 						failed.Add(1)
+						// As the phone's next address would be: not at once.
+						time.Sleep(time.Second)
 					}
 					continue
 				}
@@ -185,26 +198,27 @@ func TestLossyLink(t *testing.T) {
 		q(took, 0.5), q(took, 0.9), q(thumbs, 0.5), q(thumbs, 0.9))
 }
 
-// ramp is the phone's rule for how many screen copies it asks at once: 4
-// first, doubled while each copy, at the median of four per worker, keeps
-// coming at more than 5/8 of its speed before (the whole at least a quarter
-// faster), up to 16; a doubling that did not pay goes back.
+// ramp is a copy of the phone's rule for how many screen copies it asks at
+// once (its Ramp): change them together. A network
+// of its own is the one thing the bench has not.
 type ramp struct {
 	sync.Mutex
 	cond    *sync.Cond
 	workers int
-	settled bool
+	over    bool
 	skip    int
 	speeds  []float64
 	before  float64
+	once    bool
+	settled bool
 	said    string
 	start   time.Time
 }
 
-const rampMost = 16
+const rampFirst, rampMost = 4, 16
 
 func newRamp() *ramp {
-	r := &ramp{workers: 4, skip: 16, start: time.Now()}
+	r := &ramp{workers: rampFirst, skip: 4 * rampFirst, start: time.Now()}
 	r.cond = sync.NewCond(r)
 	return r
 }
@@ -212,15 +226,15 @@ func newRamp() *ramp {
 func (r *ramp) lets(i int) bool {
 	r.Lock()
 	defer r.Unlock()
-	for i >= r.workers && !r.settled {
+	for i >= r.workers && !r.over {
 		r.cond.Wait()
 	}
-	return i < r.workers
+	return !r.over
 }
 
 func (r *ramp) stop() {
 	r.Lock()
-	r.settled = true
+	r.over = true
 	r.Unlock()
 	r.cond.Broadcast()
 }
@@ -228,12 +242,10 @@ func (r *ramp) stop() {
 func (r *ramp) came(n int64, took time.Duration) {
 	r.Lock()
 	defer r.Unlock()
-	if r.settled {
+	defer r.cond.Broadcast()
+	if r.over {
 		return
 	}
-	// Not what a count carries: the first copies at it were asked before
-	// it, or on a new connection, in its handshake or in a slow start no
-	// loss had cut yet. Twice as many at first, every connection new.
 	if r.skip > 0 {
 		r.skip--
 		return
@@ -244,16 +256,28 @@ func (r *ramp) came(n int64, took time.Duration) {
 	}
 	slices.Sort(r.speeds)
 	speed := r.speeds[len(r.speeds)/2]
+	r.speeds = nil
 	r.said += fmt.Sprintf("%.0fs %d→%.0fB/s each; ", time.Since(r.start).Seconds(), r.workers, speed)
 	switch {
+	case r.settled:
+		if speed < r.before*5/8 || speed > r.before*8/5 {
+			r.settled, r.once, r.before, r.skip, r.workers = false, false, 0, 4*rampFirst, rampFirst
+			r.said += "again; "
+		}
 	case r.before > 0 && speed < r.before*5/8:
-		r.workers /= 2
-		r.settled = true
+		r.settle(r.workers/2, r.before)
+	case r.before > 0 && !r.once:
+		r.once = true
 	case r.workers >= rampMost:
-		r.settled = true
+		r.settle(r.workers, speed)
 	default:
-		r.before, r.workers, r.speeds = speed, r.workers*2, nil
-		r.skip = 2 * r.workers
+		r.before, r.once, r.skip, r.workers = speed, false, 4*r.workers, 2*r.workers
 	}
-	r.cond.Broadcast()
+}
+
+func (r *ramp) settle(n int, speed float64) {
+	if n != r.workers {
+		r.skip, r.workers = r.workers, n
+	}
+	r.settled, r.before = true, speed
 }

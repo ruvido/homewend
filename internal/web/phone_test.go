@@ -4,9 +4,12 @@
 package web
 
 import (
+	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -200,5 +203,27 @@ func TestThePermitIsHandedOver(t *testing.T) {
 	}
 	if again := pair("install-2"); again["token"] == nil || again["permit"] != nil || again["permit_error"] != "trial_used" {
 		t.Errorf("a trial used: %v", again)
+	}
+}
+
+// A phone that offers HTTP/2 is answered over HTTP/1.1: its calls at once go
+// on connections of their own, which a far, lossy line needs.
+func TestAPhoneIsAnsweredOverHTTP1(t *testing.T) {
+	config(t)
+	l, err := listenPhones()
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- l.srv.Serve(l.ln) }()
+	defer func() { l.srv.Close(); <-served; l.shutdown(context.Background()) }()
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2", "http/1.1"}}, ForceAttemptHTTP2: true}}
+	res, err := client.Get(fmt.Sprintf("https://127.0.0.1:%d/v1/hello", l.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.ProtoMajor != 1 {
+		t.Errorf("answered over %s", res.Proto)
 	}
 }
