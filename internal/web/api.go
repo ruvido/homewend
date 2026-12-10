@@ -702,7 +702,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 	// to try again until it is back.
 	case errors.As(err, new(engine.LibraryGoneError)):
 		http.Error(w, err.Error(), http.StatusGone)
-	case errors.Is(err, engine.ErrJobRunning), errors.Is(err, engine.ErrImportRunning), errors.Is(err, engine.ErrNothingToRunAgain), errors.Is(err, engine.ErrNoUserYet), errors.Is(err, engine.ErrLibraryBusy), errors.Is(err, engine.ErrNoSeat), errors.Is(err, engine.ErrPlanHere):
+	case errors.Is(err, engine.ErrJobRunning), errors.Is(err, engine.ErrImportRunning), errors.Is(err, engine.ErrNothingToRunAgain), errors.Is(err, engine.ErrNoUserYet), errors.Is(err, engine.ErrLibraryBusy), errors.Is(err, engine.ErrOtherPerson), errors.Is(err, engine.ErrPlanHere):
 		http.Error(w, err.Error(), http.StatusConflict)
 	// The license server away: what it keeps cannot be known now.
 	case errors.Is(err, license.ErrNoAnswer):

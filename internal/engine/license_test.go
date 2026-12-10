@@ -64,7 +64,13 @@ func released(t *testing.T, s *licensetest.Server, n int) {
 // pairPhone pairs a phone into ron with install, or fails the test.
 func pairPhone(t *testing.T, install string) Phone {
 	t.Helper()
-	code, err := StartPairing("ron")
+	return pairInto(t, "ron", install)
+}
+
+// pairInto pairs a phone into profile with install, or fails the test.
+func pairInto(t *testing.T, profile, install string) Phone {
+	t.Helper()
+	code, err := StartPairing(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,9 +165,9 @@ func TestNoInstallIDNoTrial(t *testing.T) {
 	}
 }
 
-// With a license, the seat is taken before the QR and its permit handed over
-// at pairing; every seat taken, there is no code to show.
-func TestNoSeatNoCode(t *testing.T) {
+// With a license, the seat is the person's, asked as the phone pairs; with
+// every seat another person's, there is no code to show.
+func TestAnotherPersonNoCode(t *testing.T) {
 	s := licensed(t)
 	key, err := libraryKey(true)
 	if err != nil {
@@ -170,12 +176,56 @@ func TestNoSeatNoCode(t *testing.T) {
 	s.Plans[key.ID()] = "lifetime"
 	phone := pairPhone(t, "install-1")
 	permitOf(t, phone.Permit, phone)
+	if b := s.Bodies["/v1/seat"][0]; b["owner"] != phone.OwnerID || b["install"] != "install-1" || b["phone"] != phone.ID {
+		t.Errorf("seat asked with %v, want owner %s", b, phone.OwnerID)
+	}
 	if s.Count("/v1/trial") != 0 {
 		t.Error("a trial asked with a license")
 	}
-	code, err := StartPairing("ron")
-	if !errors.Is(err, ErrNoSeat) || code != "" || Pairing() {
-		t.Errorf("a second phone on one seat: %q %v, want no code and ErrNoSeat", code, err)
+	// The same person's new phone takes the seat.
+	if again := pairPhone(t, "install-2"); again.Permit == "" || again.PermitError != "" {
+		t.Errorf("ron's second phone: %+v", again)
+	}
+	code, err := StartPairing("luca")
+	if !errors.Is(err, ErrOtherPerson) || code != "" || Pairing() {
+		t.Errorf("a second person on one seat: %q %v, want no code and ErrOtherPerson", code, err)
+	}
+}
+
+// A seat refused as the phone pairs pairs it all the same, with no permit
+// and the reason: a person's fourth phone change in a year, or the seat
+// taken by another person while the QR was shown.
+func TestASeatRefusedStillPairs(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Plans[key.ID()] = "lifetime"
+	for _, install := range []string{"install-1", "install-2", "install-3", "install-4"} {
+		if phone := pairPhone(t, install); phone.Permit == "" {
+			t.Fatalf("%s: %+v", install, phone)
+		}
+	}
+	phone := pairPhone(t, "install-5")
+	if phone.Permit != "" || phone.PermitError != "no_changes" {
+		t.Errorf("permit %q, error %q; want none and no_changes", phone.Permit, phone.PermitError)
+	}
+	s.Lock()
+	s.Plans[key.ID()], s.Changes[key.ID()], s.Seated[key.ID()] = "family", nil, nil
+	s.Unlock()
+	code, err := StartPairing("luca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Lock()
+	for _, o := range []string{"a", "b", "c", "d"} {
+		s.Changes[key.ID()] = append(s.Changes[key.ID()], licensetest.Change{Owner: o, Install: o, Plan: "family", At: time.Now()})
+	}
+	s.Unlock()
+	phone, _, err = Pair(code, "Pixel", "install-9")
+	if err != nil || phone.Permit != "" || phone.PermitError != "other_person" {
+		t.Errorf("%+v %v; want no permit and other_person", phone, err)
+	}
+	if p, _ := LoadPhones(); len(p.Phones) != 6 || p.Phones[5].PermitError != "other_person" {
+		t.Errorf("%d phones paired, the last %+v", len(p.Phones), p.Phones[len(p.Phones)-1])
 	}
 }
 
@@ -185,7 +235,7 @@ func TestHelloNeverWaitsOnTheServer(t *testing.T) {
 	s := licensed(t)
 	key, _ := libraryKey(true)
 	s.Plans[key.ID()] = "lifetime"
-	phone := pairPhone(t, "")
+	phone := pairPhone(t, "install-1")
 	if got := RenewPermit(phone); got.Permit != phone.Permit || s.Count("/v1/refresh") != 0 {
 		t.Error("a permit good for a year renewed")
 	}
@@ -220,8 +270,8 @@ func TestPermitsRenewedDaily(t *testing.T) {
 	s := licensed(t)
 	key, _ := libraryKey(true)
 	s.Plans[key.ID()] = "family"
-	pairPhone(t, "")
-	pairPhone(t, "")
+	pairPhone(t, "install-1")
+	pairPhone(t, "install-2")
 	keepPermits()
 	keepPermits()
 	if n := s.Count("/v1/refresh"); n != 1 {
@@ -242,12 +292,12 @@ func TestUnpairReleasesTheSeat(t *testing.T) {
 	s := licensed(t)
 	key, _ := libraryKey(true)
 	s.Plans[key.ID()] = "lifetime"
-	phone := pairPhone(t, "")
+	phone := pairPhone(t, "install-1")
 	if err := Unpair(phone.ID, "computer"); err != nil {
 		t.Fatal(err)
 	}
 	released(t, s, 1)
-	phone = pairPhone(t, "")
+	phone = pairPhone(t, "install-1")
 	s.Close()
 	if err := Unpair(phone.ID, "phone"); err != nil {
 		t.Fatal(err)
@@ -297,7 +347,7 @@ func TestATrialNotAnsweredIsAskedAgain(t *testing.T) {
 func TestAPhonePairedBeforeLicensesGetsAPermit(t *testing.T) {
 	s := licensed(t)
 	s.Beta = true
-	phone := pairPhone(t, "")
+	phone := pairPhone(t, "install-1")
 	UpdatePhones(func(p *Phones) error { p.Phones[0].Permit = ""; return nil })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -306,7 +356,8 @@ func TestAPhonePairedBeforeLicensesGetsAPermit(t *testing.T) {
 	permitOf(t, p.Phones[0].Permit, phone)
 
 	s.Beta = false
-	other := pairPhone(t, "")
+	s.Used["install-2"] = true
+	other := pairPhone(t, "install-2")
 	before := s.Count("/v1/seat")
 	KeepPermits(ctx)
 	keepPermits()
@@ -327,9 +378,9 @@ func TestATrialUsedAsksNothingAtHello(t *testing.T) {
 	}
 }
 
-// Add a phone opened, cancelled and opened again keeps one seat: the
-// card's phone id is kept while it waits, its seat given back on Cancel.
-func TestAddAPhoneAgainTakesNoMoreSeats(t *testing.T) {
+// Add a phone opened, cancelled and opened again takes no seat: the seat
+// is asked as a phone pairs.
+func TestAddAPhoneTakesNoSeatUntilPaired(t *testing.T) {
 	s := licensed(t)
 	key, _ := libraryKey(true)
 	s.Plans[key.ID()] = "lifetime"
@@ -339,11 +390,11 @@ func TestAddAPhoneAgainTakesNoMoreSeats(t *testing.T) {
 		}
 	}
 	StopPairing()
-	released(t, s, 1)
-	if len(s.Seated[key.ID()]) != 0 {
-		t.Errorf("seats %v after Cancel, want none", s.Seated)
+	if n := s.Count("/v1/seat"); n != 0 {
+		t.Errorf("%d seats asked with no phone paired", n)
 	}
-	permitOf(t, pairPhone(t, "").Permit, Phone{ID: s.Seated[key.ID()][0]})
+	phone := pairPhone(t, "install-1")
+	permitOf(t, phone.Permit, phone)
 }
 
 // A permit one hello won is not wiped by another, a step behind, that was
@@ -412,48 +463,12 @@ func TestATrialAnswerLostArrivesAtTheNextAsk(t *testing.T) {
 	}
 }
 
-// Add a phone cancelled while the server answered shows no code, and gives
-// back the seat it took.
+// Add a phone cancelled while the server answered shows no code.
 func TestAddAPhoneCancelledWhileAsking(t *testing.T) {
 	s := licensed(t)
-	key, _ := libraryKey(true)
-	s.Plans[key.ID()] = "lifetime"
-	s.Seating = StopPairing
+	s.Licensing = StopPairing
 	if code, err := StartPairing("ron"); code != "" || err == nil || Pairing() {
 		t.Fatalf("%q %v, want no code", code, err)
-	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		s.Lock()
-		seats := len(s.Seated[key.ID()])
-		s.Unlock()
-		if seats == 0 {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatalf("%d seats still taken", seats)
-		}
-	}
-}
-
-// A seat taken for a QR goes back when Homewend starts again, had it quit
-// with the card open; a phone paired keeps its own.
-func TestAQRSeatGoesBackAfterAQuit(t *testing.T) {
-	s := licensed(t)
-	key, _ := libraryKey(true)
-	s.Plans[key.ID()] = "family"
-	kept := pairPhone(t, "")
-	if _, err := StartPairing("ron"); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := LoadPhones(); len(p.Minted) != 1 || len(s.Seated[key.ID()]) != 2 {
-		t.Fatalf("minted %v, seats %v", p.Minted, s.Seated)
-	}
-	pairing.code, pairing.phone = "", "" // quit
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	KeepPermits(ctx)
-	if p, _ := LoadPhones(); len(p.Minted) != 0 || len(p.Release) != 0 || !slices.Equal(s.Seated[key.ID()], []string{kept.ID}) {
-		t.Errorf("minted %v, to release %v, seats %v; want only %s", p.Minted, p.Release, s.Seated, kept.ID)
 	}
 }
 
@@ -540,20 +555,35 @@ func TestCheckWords(t *testing.T) {
 	}
 }
 
-// A phone unpaired to make room leaves its seat to the next at once.
+// A beta library that bought Lifetime keeps the seat seen last: a phone
+// pairing into another person's is refused no_seat, and gets the seat as
+// soon as the phone that has it is unpaired (LC5b).
 func TestUnpairMakesRoomAtOnce(t *testing.T) {
 	s := licensed(t)
 	key, _ := libraryKey(true)
+	s.Beta = true
+	pairInto(t, "ron", "install-1")
+	luca := pairInto(t, "luca", "install-2")
+	s.Lock()
 	s.Plans[key.ID()] = "lifetime"
-	phone := pairPhone(t, "")
-	if _, err := StartPairing("ron"); !errors.Is(err, ErrNoSeat) {
-		t.Fatalf("a second phone on one seat: %v", err)
+	s.Unlock()
+	phone := pairInto(t, "ron", "install-3")
+	if phone.Permit != "" || phone.PermitError != "no_seat" {
+		t.Fatalf("permit %q, error %q; want none and no_seat", phone.Permit, phone.PermitError)
 	}
-	if err := Unpair(phone.ID, "computer"); err != nil {
+	if err := Unpair(luca.ID, "computer"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StartPairing("ron"); err != nil {
-		t.Errorf("a phone after one unpaired: %v", err)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		p, _ := LoadPhones()
+		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID })
+		if p.Phones[i].Permit != "" && p.Phones[i].PermitError == "" && !p.Phones[i].waiting() {
+			permitOf(t, p.Phones[i].Permit, phone)
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%+v got no seat once another was unpaired", p.Phones[i])
+		}
 	}
 }
 

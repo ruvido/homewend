@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log"
 	"math"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,9 +27,10 @@ import (
 // plan: that plan would be lost with its key.
 var ErrPlanHere = errors.New("this library has a plan of its own")
 
-// ErrNoSeat is every seat of the library's license taken: no phone pairs
-// until one is removed.
-var ErrNoSeat = errors.New("every seat of the license is taken: remove a phone first")
+// ErrOtherPerson is every seat of the library's license another person's:
+// a phone of this one needs another seat (docs/license.md, "Seats are
+// people").
+var ErrOtherPerson = errors.New("every seat of the license is another person's")
 
 // licenseWait is how long a call to the license server may hold up what
 // waits on it, a phone's hello or a pairing: past it, what is known is used.
@@ -115,57 +117,68 @@ func licenseCall(create bool, call func(context.Context, *license.Key) error) er
 	return call(ctx, key)
 }
 
-// seatFor is phone's seat before its QR is shown: its permit with a license,
-// or whether it is to ask for a trial as it pairs, with none. The key is
-// made here, not at the trial: a library with none yet may have the beta,
-// which asks no trial.
-func seatFor(phone string) (permit string, trial bool, err error) {
+// roomFor is, before a QR is shown for profile, whether its phone is to
+// ask for a trial as it pairs, with no license; ErrOtherPerson when every
+// seat is another person's. The key is made here, not at the trial: a
+// library with none yet may have the beta, which asks no trial.
+func roomFor(profile string) (trial bool, err error) {
 	var s license.Status
 	key := false
 	err = licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
 		key = true
-		if s, err = license.License(ctx, k); err == nil && s.Paid() {
-			permit, err = license.Seat(ctx, k, phone)
-		}
+		s, err = license.License(ctx, k)
 		return err
 	})
 	switch {
-	case license.Refused(err, "no_seat"):
-		return "", false, ErrNoSeat
 	// No key, the library away: the trial is asked as the phone pairs.
-	case !key, license.Refused(err, "no_license"), err == nil && !s.Paid():
-		return "", true, nil
-	// Not answered, the QR is shown all the same and the seat asked for
-	// later (Pair).
+	case !key:
+		return true, nil
+	// Not answered, the QR is shown all the same: as the phone pairs its
+	// seat is asked, or its trial if there is no license.
 	case err != nil:
-		log.Printf("license: a seat for a phone: %v", err)
+		log.Printf("license: before a QR: %v", err)
+		return false, nil
+	case !s.Paid():
+		return true, nil
 	}
-	return permit, false, nil
+	p, err := LoadPhones()
+	if err != nil {
+		return false, err
+	}
+	owner := p.Owners[profile]
+	if len(s.People) >= s.Seats && (owner == "" || !slices.ContainsFunc(s.People, func(x license.Person) bool { return x.Owner == owner })) {
+		return false, ErrOtherPerson
+	}
+	return false, nil
 }
 
-// askPermit asks for the permit phone waits for: its seat, or its trial
-// with no license. Answered, it waits no more, with the permit or the
-// refusal it is told ("trial_used"); not answered, it is as it was, never
-// losing a trial to a server away for a minute.
+// askPermit asks for the permit phone waits for: its person's seat, or its
+// trial with no license. Answered, it waits no more, with the permit or the
+// refusal it is told ("trial_used", "no_seat", "other_person",
+// "no_changes"); not answered, it is as it was, never losing a trial to a
+// server away for a minute. A phone that sends no install id gets neither.
 func askPermit(phone Phone) Phone {
+	owner := ownerFor(phone.Profile)
 	var permit string
 	err := licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
-		if phone.Seat {
-			permit, err = license.Seat(ctx, k, phone.ID)
+		if phone.Seat && phone.Device != "" {
+			permit, err = license.Seat(ctx, k, phone.ID, phone.Device, owner)
 		}
 		if phone.Install != "" && (!phone.Seat || license.Refused(err, "no_license")) {
-			permit, err = license.Trial(ctx, k, phone.ID, phone.Install)
+			permit, err = license.Trial(ctx, k, phone.ID, phone.Install, owner)
 		}
 		return err
 	})
 	if err != nil {
 		log.Printf("license: a permit for a phone: %v", err)
 	}
-	if err != nil && !errors.As(err, new(*license.Error)) {
+	var refused *license.Error
+	if err != nil && !errors.As(err, &refused) {
 		return phone
 	}
-	if license.Refused(err, "trial_used") {
-		phone.PermitError = "trial_used"
+	phone.PermitError = ""
+	if refused != nil && refused.Status == http.StatusConflict {
+		phone.PermitError = refused.Code
 	}
 	phone.Seat, phone.Install, phone.Permit = false, "", cmp.Or(permit, phone.Permit)
 	return phone
@@ -192,6 +205,10 @@ func permitAgain(phone Phone) Phone {
 				p.Phones[i].Permit = got.Permit
 			}
 			got.Permit = p.Phones[i].Permit
+			if got.Permit != "" {
+				got.PermitError = ""
+			}
+			p.Phones[i].PermitError = got.PermitError
 		}
 		return nil
 	})
@@ -265,7 +282,7 @@ func refresh(phones []string) (map[string]string, error) {
 	_, err = UpdatePhones(func(p *Phones) error {
 		for i, ph := range p.Phones {
 			if permit := got[ph.ID]; permit != "" {
-				p.Phones[i].Permit = permit
+				p.Phones[i].Permit, p.Phones[i].PermitError = permit, ""
 			}
 		}
 		return nil
@@ -279,8 +296,6 @@ func refresh(phones []string) (map[string]string, error) {
 // so a computer asleep past a day renews as it wakes.
 func KeepPermits(ctx context.Context) {
 	UpdatePhones(func(p *Phones) error {
-		// The seats of QRs shown when Homewend last quit go back.
-		p.Release, p.Minted = append(p.Release, p.Minted...), nil
 		// A phone with no permit and none asked, as one paired before
 		// licenses, asks its seat, or its trial: once a start, so a phone
 		// refused is not asked every hour.
@@ -327,14 +342,14 @@ func keepPermits() {
 }
 
 // releaseLater gives phone's seat back, in the background: the server
-// away, in a later round.
+// away, in a later round. The phones refused a seat for lack of room then
+// ask again (LC5b).
 func releaseLater(phone string) {
 	UpdatePhones(func(p *Phones) error {
 		p.Release = append(p.Release, phone)
-		p.Minted = slices.DeleteFunc(p.Minted, func(m string) bool { return m == phone })
 		return nil
 	})
-	background.Go(releaseSeats)
+	background.Go(keepPermits)
 }
 
 // releaseSeats gives back the seats of the phones removed: those the
@@ -357,6 +372,12 @@ func releaseSeats() {
 	}
 	UpdatePhones(func(p *Phones) error {
 		p.Release = slices.DeleteFunc(p.Release, func(id string) bool { return slices.Contains(done, id) })
+		// A seat given back, those refused one for lack of room ask again.
+		for i, ph := range p.Phones {
+			if len(done) > 0 && ph.PermitError == "no_seat" {
+				p.Phones[i].Seat = true
+			}
+		}
 		return nil
 	})
 }

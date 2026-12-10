@@ -267,7 +267,8 @@ func askedHash(w http.ResponseWriter, r *http.Request) (string, bool) {
 func phoneRoutes(l *phoneListener) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
-		// Install is the phone's own id, for its trial; an older phone sends none.
+		// Install is the phone's own id, for its seat or trial; an older phone
+		// sends none.
 		var in struct{ Code, Name, Install string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAsk)).Decode(&in); err != nil || strings.TrimSpace(in.Name) == "" {
 			phoneError(w, http.StatusBadRequest, "a code and a name are needed")

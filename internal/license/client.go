@@ -25,7 +25,8 @@ var BaseURL = "https://homewend.app/api/plugins/license"
 var ErrNoAnswer = errors.New("the license server did not answer")
 
 // Error is the server's answer to a call it refused: its code, as
-// docs/license.md names them ("no_seat", "trial_used"…).
+// docs/license.md names them ("no_seat", "other_person", "no_changes",
+// "trial_used"…).
 type Error struct {
 	Status int
 	Code   string
@@ -49,9 +50,19 @@ type Status struct {
 		Phone   string `json:"phone"`
 		Expires int64  `json:"expires"`
 	} `json:"phones"`
+	// People are the persons with a seat under the plan, by owner id, and
+	// the phone changes each has left in the last 12 months.
+	People []Person `json:"people"`
 	// Manage is the seller's page to cancel or change a monthly or yearly
 	// plan; nil for any other.
 	Manage *string `json:"manage"`
+}
+
+// Person is a person with a seat, by the owner id of the profile their
+// phone backs up into.
+type Person struct {
+	Owner   string `json:"owner"`
+	Changes int    `json:"changes"` // phone changes left in the last 12 months
 }
 
 // Paid is a license bought and standing, which gives seats; a trial or none
@@ -91,17 +102,21 @@ func Checkout(ctx context.Context, k *Key, plan string) (string, error) {
 	return out.URL, err
 }
 
-// Trial is the trial's permit for phone, whose own install id is install.
-func Trial(ctx context.Context, k *Key, phone, install string) (string, error) {
-	var out struct{ Permit string }
-	err := call(ctx, k, http.MethodPost, "/v1/trial", map[string]string{"phone": phone, "install": install}, &out)
-	return out.Permit, err
+// Trial is the trial's permit for phone, whose own install id is install,
+// backing up into the person owner.
+func Trial(ctx context.Context, k *Key, phone, install, owner string) (string, error) {
+	return permitFor(ctx, k, "/v1/trial", phone, install, owner)
 }
 
-// Seat is a seat of the license for phone, and its permit.
-func Seat(ctx context.Context, k *Key, phone string) (string, error) {
+// Seat is the seat of the person owner, now phone's, whose own install id is
+// install, and its permit.
+func Seat(ctx context.Context, k *Key, phone, install, owner string) (string, error) {
+	return permitFor(ctx, k, "/v1/seat", phone, install, owner)
+}
+
+func permitFor(ctx context.Context, k *Key, path, phone, install, owner string) (string, error) {
 	var out struct{ Permit string }
-	err := call(ctx, k, http.MethodPost, "/v1/seat", map[string]string{"phone": phone}, &out)
+	err := call(ctx, k, http.MethodPost, path, map[string]string{"phone": phone, "install": install, "owner": owner}, &out)
 	return out.Permit, err
 }
 

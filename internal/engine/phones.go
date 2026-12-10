@@ -51,7 +51,8 @@ type Phone struct {
 	// Permit is the newest the license server gave for it (docs/license.md).
 	Permit string `json:"permit,omitempty"`
 	// Seat and Install are a permit it waits for, the server away as it
-	// paired: its seat, or the trial for its own install id.
+	// paired or a seat given back: its seat, or the trial for its own
+	// install id.
 	Seat    bool   `json:"seat,omitempty"`
 	Install string `json:"install,omitempty"`
 	// Device is the install id it paired with, kept for good, unlike
@@ -63,9 +64,9 @@ type Phone struct {
 	// OwnerID is its profile's owner id (Phones.Owners), as PhoneOf and Pair
 	// give it.
 	OwnerID string `json:"-"`
-	// PermitError is why Pair got it no permit, as the phone is told:
-	// "trial_used".
-	PermitError string `json:"-"`
+	// PermitError is why the server gave it no permit, as the phone is told
+	// at pairing: "trial_used", "no_seat", "other_person", "no_changes".
+	PermitError string `json:"permitError,omitempty"`
 }
 
 // Phones is phones.json: the phones, the port they reach this computer on,
@@ -83,9 +84,6 @@ type Phones struct {
 	// phones removed whose seat the server has not taken back yet.
 	Refreshed time.Time `json:"refreshed,omitzero"`
 	Release   []string  `json:"release,omitempty"`
-	// Minted are the phone ids a QR holds a seat for, not paired yet: given
-	// back as Homewend starts, had it quit with the card open.
-	Minted []string `json:"minted,omitempty"`
 }
 
 // waiting says whether phone waits for a permit the server did not answer.
@@ -101,6 +99,13 @@ func (p *Phones) ownerOf(profile string) (id string, made bool) {
 	}
 	p.Owners[profile] = rand.Text()
 	return p.Owners[profile], true
+}
+
+// ownerFor is profile's owner id, made if it has none yet.
+func ownerFor(profile string) string {
+	var id string
+	UpdatePhones(func(p *Phones) error { id, _ = p.ownerOf(profile); return nil })
+	return id
 }
 
 // Unpaired is a phone no longer paired: what it brought, and who ended it.
@@ -134,13 +139,13 @@ var phonesMu sync.Mutex
 
 // pairing is the one code shown on the computer, and the profile chosen
 // before it: a new code replaces it, a phone that uses it ends it. The
-// phone's id is made with it, for the seat asked before the code is shown;
-// trial is a library with no license, whose phone asks for one as it pairs.
+// phone's id is made with it; trial is a library with no license, whose
+// phone asks for one as it pairs.
 var pairing struct {
 	sync.Mutex
-	code, profile, phone, permit string
-	trial                        bool
-	until                        time.Time
+	code, profile, phone string
+	trial                bool
+	until                time.Time
 }
 
 func phonesPath() (string, error) {
@@ -195,69 +200,51 @@ func UpdatePhones(change func(*Phones) error) (Phones, error) {
 }
 
 // StartPairing makes the code a phone sends to pair, for profile; none
-// when every seat of the library's license is taken (ErrNoSeat).
+// when every seat of the library's license is another person's
+// (ErrOtherPerson). The seat is asked as the phone pairs.
 func StartPairing(profile string) (string, error) {
 	if err := CheckProfile(profile); err != nil {
 		return "", err
 	}
-	// The card opened again keeps the phone's id, and with it its seat:
-	// each opening would take one more.
+	// The card opened again keeps the phone's id: the answer to the one
+	// before is not taken for a cancel.
 	pairing.Lock()
 	phone := cmp.Or(pairing.phone, rand.Text()[:8])
 	pairing.phone = phone
 	pairing.Unlock()
-	// The seats of phones removed go back first: the one asked for may be
-	// theirs (LC5b, a phone unpaired to make room).
+	// The seats of phones removed go back first: the one the phone will ask
+	// for may be theirs (LC5b, a phone unpaired to make room).
 	releaseSeats()
-	permit, trial, err := seatFor(phone)
+	trial, err := roomFor(profile)
 	if err != nil {
 		return "", err
 	}
 	pairing.Lock()
 	defer pairing.Unlock()
-	// Cancelled while the server answered, or used by a phone: no code. A
-	// seat taken for a card cancelled is given back.
+	// Cancelled while the server answered, or used by a phone: no code.
 	if pairing.phone != phone {
-		if p, _ := LoadPhones(); permit != "" && !slices.ContainsFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone }) {
-			releaseLater(phone)
-		}
 		return "", context.Canceled
 	}
-	if !trial {
-		if _, err := UpdatePhones(func(p *Phones) error {
-			if !slices.Contains(p.Minted, phone) {
-				p.Minted = append(p.Minted, phone)
-			}
-			return nil
-		}); err != nil {
-			return "", err
-		}
-	}
 	pairing.code, pairing.profile, pairing.until = rand.Text(), profile, time.Now().Add(codeLife)
-	pairing.permit, pairing.trial = permit, trial
+	pairing.trial = trial
 	return pairing.code, nil
 }
 
-// StopPairing forgets the code: the person closed the card. The seat taken
-// for it is given back.
+// StopPairing forgets the code: the person closed the card.
 func StopPairing() {
 	pairing.Lock()
-	id, seated := pairing.phone, !pairing.trial
 	pairing.code, pairing.phone = "", ""
 	pairing.Unlock()
-	if id != "" && seated {
-		releaseLater(id)
-	}
 }
 
 // Pair takes the code the phone read, once, and gives the phone its token,
-// and its permit: the seat's, or a trial's for its install id. A trial
-// refused pairs it all the same.
+// and its permit: its person's seat, or a trial's for its install id. A
+// permit refused pairs it all the same, the reason in PermitError.
 func Pair(code, name, install string) (Phone, string, error) {
 	pairing.Lock()
 	ok := pairing.code != "" && time.Now().Before(pairing.until) &&
 		subtle.ConstantTimeCompare([]byte(code), []byte(pairing.code)) == 1
-	profile, id, permit, trial := pairing.profile, pairing.phone, pairing.permit, pairing.trial
+	profile, id, trial := pairing.profile, pairing.phone, pairing.trial
 	if ok {
 		pairing.code, pairing.phone = "", ""
 	}
@@ -266,21 +253,13 @@ func Pair(code, name, install string) (Phone, string, error) {
 		return Phone{}, "", ErrBadCode
 	}
 	token := rand.Text()
-	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Permit: permit, Device: install}
-	switch {
-	// A phone that sends no install id can have no trial (docs/license.md).
-	case trial && install != "":
-		phone.Install = install
-		phone = askPermit(phone)
-	// The server away as the code was shown: the seat, or the trial if it
-	// says there is no license, is asked for at hello and by the hour.
-	case !trial && permit == "":
-		phone.Seat, phone.Install = true, install
-	}
+	// The server away, the seat, or the trial if it says there is no
+	// license, is asked for at hello and by the hour.
+	phone := askPermit(Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Device: install,
+		Seat: !trial, Install: install})
 	_, err := UpdatePhones(func(p *Phones) error {
 		phone.Name = p.freeName(profile, name, install)
 		p.Phones = append(p.Phones, phone)
-		p.Minted = slices.DeleteFunc(p.Minted, func(m string) bool { return m == id })
 		phone.OwnerID, _ = p.ownerOf(profile)
 		return nil
 	})

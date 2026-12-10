@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -89,14 +90,14 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	if st, err := license.License(ctx, key); err != nil || st.Plan != "none" || st.Paid() || st.Manage != nil {
 		t.Fatalf("license: %+v %v", st, err)
 	}
-	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
+	if _, err := license.Seat(ctx, key, "p1", "install-1", "ann"); !license.Refused(err, "no_license") {
 		t.Errorf("a seat with no license: %v", err)
 	}
-	permit, err := license.Trial(ctx, key, "p1", "install-1")
+	permit, err := license.Trial(ctx, key, "p1", "install-1", "ann")
 	if p, perr := license.ReadPermit(permit); err != nil || perr != nil || p.Phone != "p1" || p.Library != key.ID() || p.Exp == 0 {
 		t.Errorf("trial: %+v %v %v", p, err, perr)
 	}
-	if got := payloadOf(t, permit); got["license"] != "trial" || got["plan"] != "trial" {
+	if got := payloadOf(t, permit); got["license"] != "trial" || got["plan"] != "trial" || got["owner"] != "ann" || got["install"] != "install-1" {
 		t.Errorf("a trial permit's license: %v", got)
 	}
 	st, err := license.License(ctx, key)
@@ -113,7 +114,7 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	s.Lock()
 	s.Trials[key.ID()] = *st.Expires
 	s.Unlock()
-	if _, err := license.Trial(ctx, key, "p2", "install-2"); !license.Refused(err, "trial_used") {
+	if _, err := license.Trial(ctx, key, "p2", "install-2", "ann"); !license.Refused(err, "trial_used") {
 		t.Errorf("a second trial: %v", err)
 	}
 	if _, err := license.Checkout(ctx, key, "weekly"); !license.Refused(err, "bad_plan") {
@@ -137,11 +138,12 @@ func TestTheClientTalksAsTheContractSays(t *testing.T) {
 	if got, err := license.Plans(ctx); err != nil || len(got) != 4 || got[0] != (license.Price{Plan: "monthly", Price: "4.99", Currency: "EUR"}) {
 		t.Errorf("plans: %+v %v", got, err)
 	}
-	if permit, err := license.Seat(ctx, key, "p2"); err != nil || payloadOf(t, permit)["license"] != "lic-"+key.ID() {
+	if permit, err := license.Seat(ctx, key, "p2", "install-2", "ann"); err != nil || payloadOf(t, permit)["license"] != "lic-"+key.ID() ||
+		payloadOf(t, permit)["owner"] != "ann" || payloadOf(t, permit)["install"] != "install-2" {
 		t.Errorf("a seat: %v %v", payloadOf(t, permit), err)
 	}
-	if _, err := license.Seat(ctx, key, "p3"); !license.Refused(err, "no_seat") {
-		t.Errorf("a second seat on one: %v", err)
+	if _, err := license.Seat(ctx, key, "p3", "install-3", "bob"); !license.Refused(err, "other_person") {
+		t.Errorf("a second person on one seat: %v", err)
 	}
 	if got, err := license.Refresh(ctx, key, []string{"p1", "p2", "p9"}); err != nil || len(got) != 2 || got["p2"] == "" {
 		t.Errorf("refresh: %v %v", got, err)
@@ -221,12 +223,12 @@ func TestAPlanEnded(t *testing.T) {
 	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
 	ctx := context.Background()
 	ended := time.Now().AddDate(0, 0, -9).Unix()
-	s.Plans[key.ID()], s.Ends[key.ID()], s.Seated[key.ID()] = "yearly", ended, []string{"p1"}
+	s.Plans[key.ID()], s.Ends[key.ID()], s.Seated[key.ID()] = "yearly", ended, []licensetest.Seat{{Phone: "p1"}}
 
 	if st, err := license.License(ctx, key); err != nil || st.State != "expired" || st.Paid() || st.Expires == nil || *st.Expires != ended {
 		t.Errorf("license: %+v %v", st, err)
 	}
-	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
+	if _, err := license.Seat(ctx, key, "p1", "install-1", "ann"); !license.Refused(err, "no_license") {
 		t.Errorf("a seat after the end: %v", err)
 	}
 	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || len(got) != 0 {
@@ -242,13 +244,13 @@ func TestAPlanInGrace(t *testing.T) {
 	ctx := context.Background()
 	ended := time.Now().AddDate(0, 0, -2).Unix()
 	graceEnd := ended + 7*24*60*60
-	s.Plans[key.ID()], s.Ends[key.ID()], s.Seated[key.ID()] = "monthly", ended, []string{"p1"}
+	s.Plans[key.ID()], s.Ends[key.ID()], s.Seated[key.ID()] = "monthly", ended, []licensetest.Seat{{Phone: "p1"}}
 
 	if st, err := license.License(ctx, key); err != nil || st.State != "grace" || !st.Paid() || *st.Expires != ended ||
 		len(st.Phones) != 1 || st.Phones[0].Expires != graceEnd {
 		t.Errorf("license: %+v %v", st, err)
 	}
-	if permit, err := license.Seat(ctx, key, "p1"); err != nil || payloadOf(t, permit)["exp"] != float64(graceEnd) {
+	if permit, err := license.Seat(ctx, key, "p1", "install-1", "ann"); err != nil || payloadOf(t, permit)["exp"] != float64(graceEnd) {
 		t.Errorf("a seat in grace: %v %v", payloadOf(t, permit), err)
 	}
 	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || payloadOf(t, got["p1"])["exp"] != float64(graceEnd) {
@@ -269,15 +271,15 @@ func TestTheBeta(t *testing.T) {
 		t.Errorf("license: %+v %v", st, err)
 	}
 	for _, p := range []string{"p1", "p2", "p3", "p4"} {
-		permit, err := license.Seat(ctx, key, p)
+		permit, err := license.Seat(ctx, key, p, "install-"+p, "owner-"+p)
 		got := payloadOf(t, permit)
 		if exp, _ := got["exp"].(float64); err != nil || got["plan"] != "beta" || time.Until(time.Unix(int64(exp), 0)) < 13*24*time.Hour ||
 			time.Until(time.Unix(int64(exp), 0)) > 14*24*time.Hour {
 			t.Errorf("a beta seat: %v %v", got, err)
 		}
 	}
-	if _, err := license.Seat(ctx, key, "p5"); !license.Refused(err, "no_seat") {
-		t.Errorf("a fifth seat: %v", err)
+	if _, err := license.Seat(ctx, key, "p5", "install-p5", "owner-p5"); !license.Refused(err, "other_person") {
+		t.Errorf("a fifth person: %v", err)
 	}
 	if err := license.Release(ctx, key, "p4"); err != nil {
 		t.Errorf("release: %v", err)
@@ -295,11 +297,76 @@ func TestTheBeta(t *testing.T) {
 	if got, err := license.Refresh(ctx, key, []string{"p1"}); err != nil || len(got) != 0 {
 		t.Errorf("refresh, closed: %v %v", got, err)
 	}
-	if _, err := license.Seat(ctx, key, "p1"); !license.Refused(err, "no_license") {
+	if _, err := license.Seat(ctx, key, "p1", "install-p1", "owner-p1"); !license.Refused(err, "no_license") {
 		t.Errorf("a seat, closed: %v", err)
 	}
-	if _, err := license.Trial(ctx, key, "p1", "install-1"); err != nil {
+	if _, err := license.Trial(ctx, key, "p1", "install-1", "owner-p1"); err != nil {
 		t.Errorf("a trial after the beta: %v", err)
+	}
+}
+
+// A seat is a person's: their first phone is free, then 3 changes in 12
+// months; the same phone again is no change; a person new to a full plan
+// needs another seat; a seat from before seats were people takes no place.
+func TestSeatsArePeople(t *testing.T) {
+	s := licensetest.New(t)
+	key, _ := license.NewKey(seedOf(t, "000102030405060708090a0b0c0d0e0f"))
+	ctx := context.Background()
+	lib := key.ID()
+	s.Plans[lib], s.Seated[lib] = "lifetime", []licensetest.Seat{{Phone: "old"}}
+	seat := func(phone, install, owner string) error {
+		_, err := license.Seat(ctx, key, phone, install, owner)
+		return err
+	}
+
+	for i, install := range []string{"pixel", "iphone", "pixel", "fold", "flip"} {
+		if err := seat(fmt.Sprint("p", i), install, "james"); err != nil {
+			t.Fatalf("phone %d of james: %v", i, err)
+		}
+	}
+	if err := seat("p9", "tab", "james"); !license.Refused(err, "no_changes") {
+		t.Errorf("a fourth change: %v", err)
+	}
+	if err := seat("p9", "flip", "james"); err != nil {
+		t.Errorf("the same phone again: %v", err)
+	}
+	if err := seat("p9", "pixel-2", "luca"); !license.Refused(err, "other_person") {
+		t.Errorf("another person: %v", err)
+	}
+	st, err := license.License(ctx, key)
+	if err != nil || len(st.People) != 1 || st.People[0].Owner != "james" || st.People[0].Changes != 0 {
+		t.Errorf("people: %+v %v", st.People, err)
+	}
+	// A year on, the changes come back.
+	s.Lock()
+	for i := range s.Changes[lib] {
+		s.Changes[lib][i].At = s.Changes[lib][i].At.AddDate(-1, 0, -1)
+	}
+	s.Unlock()
+	if err := seat("p9", "tab", "james"); err != nil {
+		t.Errorf("a change a year on: %v", err)
+	}
+	if st, _ := license.License(ctx, key); len(st.People) != 1 || st.People[0].Changes != 2 {
+		t.Errorf("people a year on: %+v", st.People)
+	}
+
+	// More seats than the plan's, as a beta that bought Lifetime keeps: the
+	// one seen last is in use, the other waits for a release.
+	s.Lock()
+	s.Changes[lib] = []licensetest.Change{{Owner: "ann", Install: "a", Plan: "beta", At: time.Now()}}
+	s.Seated[lib] = []licensetest.Seat{{Owner: "ann", Phone: "a", Install: "a", Seen: 1}, {Owner: "bob", Phone: "b", Install: "b"}}
+	s.Unlock()
+	if err := seat("b", "b", "bob"); !license.Refused(err, "no_seat") {
+		t.Errorf("a seat past the plan's: %v", err)
+	}
+	if err := license.Release(ctx, key, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := seat("b", "b", "bob"); err != nil {
+		t.Errorf("a seat once another is released: %v", err)
+	}
+	if err := seat("a", "a", "ann"); !license.Refused(err, "other_person") {
+		t.Errorf("a second person on Lifetime: %v", err)
 	}
 }
 
