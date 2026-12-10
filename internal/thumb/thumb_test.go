@@ -23,6 +23,7 @@ import (
 
 	"github.com/gen2brain/jpegn"
 	"github.com/gen2brain/webp"
+	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 
 	"github.com/ruvido/homewend/internal/edit"
@@ -561,10 +562,10 @@ func TestAPhotoshopFileFfmpegCannotReadShowsItsOwnThumbnail(t *testing.T) {
 	}
 }
 
-// A cut JPEG fails, as image/jpeg's always did, though jpegn would decode it
-// grey below the cut. One followed by more, as a motion photo's video, ends at
-// its own EOI, not at a thumbnail's inside it.
-func TestCutJPEGFails(t *testing.T) {
+// A JPEG cut short shows as far as it goes, as every viewer shows it. One
+// followed by more, as a motion photo's video, ends at its own EOI, not at a
+// thumbnail's inside it.
+func TestCutJPEGShowsWhatIsThere(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
 	for i := range img.Pix {
 		img.Pix[i] = byte(i * 7)
@@ -574,8 +575,16 @@ func TestCutJPEGFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	whole := b.Bytes()
-	if _, err := decodeJPEG(whole[:len(whole)*6/10]); err == nil {
-		t.Error("a cut JPEG decoded")
+	full, err := decodeJPEG(whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut, err := decodeJPEG(whole[:len(whole)*6/10])
+	if err != nil {
+		t.Fatal("a cut JPEG: ", err)
+	}
+	if cut.Bounds() != full.Bounds() || cut.At(5, 2) != full.At(5, 2) {
+		t.Errorf("its top is %v, not %v", cut.At(5, 2), full.At(5, 2))
 	}
 	// An APP1 holding a thumbnail's end, then the photo, then a video.
 	app1 := append([]byte{0xff, 0xe1, 0, 6}, 0xff, 0xd9, 0xff, 0xd9)
@@ -605,5 +614,20 @@ func TestJPEGRefusedByJpegnIsRead(t *testing.T) {
 	}
 	if img, err := decodeJPEG(data); err != nil || img.Bounds().Dx() != 40 {
 		t.Errorf("%v", err)
+	}
+}
+
+// A BMP is read by its content, whatever its name says.
+func TestBMPDecodes(t *testing.T) {
+	var b bytes.Buffer
+	if err := bmp.Encode(&b, image.NewRGBA(image.Rect(0, 0, 40, 30))); err != nil {
+		t.Fatal(err)
+	}
+	img, err := Decode(bytes.NewReader(b.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != 40 {
+		t.Errorf("%v", img.Bounds())
 	}
 }

@@ -5,7 +5,8 @@
 // them. Everything is Go but video: no cgo, so the app still cross-compiles.
 //
 // JPEG is decoded by gen2brain/jpegn, PNG and GIF by the standard library,
-// WebP by gen2brain/webp (libwebp turned into Go) and TIFF by x/image, HEIC by
+// WebP by gen2brain/webp (libwebp turned into Go) and TIFF and BMP by x/image,
+// each known by its content, not its name; HEIC by
 // gen2brain/heic (a Rust decoder run as WASM, or the system's libheif when
 // there is one). The window's pictures are written as JPEG by the standard
 // library, a phone's as WebP by gen2brain/webp. A video's first frame is
@@ -40,6 +41,7 @@ import (
 	"github.com/gen2brain/heic"
 	"github.com/gen2brain/jpegn"
 	"github.com/gen2brain/webp"
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
 
@@ -476,18 +478,18 @@ func Decode(f io.ReadSeeker) (image.Image, error) {
 	return decodeAs(f, c, format)
 }
 
-// decodeJPEG is the picture of the JPEG b holds. jpegn gives the same pixels
-// as image/jpeg in a third of the time, 74 ms against 206 (median of 59 photos
-// of a real library, 10/12), but decodes a cut one, grey below the cut, with
-// no error: it is given a JPEG only up to its end (jpegEnd), and one with no
-// end, cut, is image/jpeg's, which fails on it. One jpegn refuses and
-// image/jpeg reads (a baseline scan saying another spectral end) is
-// image/jpeg's too.
+// decodeJPEG is the picture of the JPEG b holds, up to its end (jpegEnd).
+// jpegn gives the same pixels as image/jpeg in a third of the time, 74 ms
+// against 206 (median of 59 photos of a real library, 10/12), and a file cut
+// short as far as it goes, flat below, as every viewer shows it, where
+// image/jpeg fails. One jpegn refuses and image/jpeg reads (a baseline scan
+// saying another spectral end) is image/jpeg's.
 func decodeJPEG(b []byte) (image.Image, error) {
 	if n := jpegEnd(b); n > 0 {
-		if img, err := jpegn.Decode(bytes.NewReader(b[:n])); err == nil {
-			return img, nil
-		}
+		b = b[:n]
+	}
+	if img, err := jpegn.Decode(bytes.NewReader(b)); err == nil {
+		return img, nil
 	}
 	return jpeg.Decode(bytes.NewReader(b))
 }
