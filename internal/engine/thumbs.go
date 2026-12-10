@@ -152,9 +152,9 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	stop := func() bool {
 		// Those on the screen, and those a phone asks for, first: it works
 		// while no one else does.
-		for (len(thumbSlots) > int(aheadMaking.Load()) || othersAsked.Load() > 0) && ctx.Err() == nil {
-			time.Sleep(50 * time.Millisecond)
-		}
+		waitWhile(ctx, 50*time.Millisecond, func() bool {
+			return len(thumbSlots) > int(aheadMaking.Load()) || othersAsked.Load() > 0
+		})
 		if ctx.Err() != nil {
 			return true
 		}

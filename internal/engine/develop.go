@@ -694,8 +694,8 @@ var developFile = thumb.Develop
 // Stopped (ctx), it goes back to the library's, first.
 func develop(ctx context.Context, j rawJob, background bool) {
 	queuedAs := j
-	for background && len(thumbSlots) > 0 && ctx.Err() == nil {
-		time.Sleep(50 * time.Millisecond)
+	if background {
+		waitWhile(ctx, 50*time.Millisecond, func() bool { return len(thumbSlots) > 0 })
 	}
 	long := thumb.PreviewSize
 	if j.full {

@@ -454,13 +454,9 @@ func screenTurn(ctx context.Context, phone Phone) (end func(), err error) {
 		return nil, err
 	}
 	l := loadOf(phone)
-	for !l.screenGoes() {
-		select {
-		case <-ctx.Done():
-			mine()
-			return nil, ctx.Err()
-		case <-time.After(screenWait):
-		}
+	if err := waitWhile(ctx, screenWait, func() bool { return !l.screenGoes() }); err != nil {
+		mine()
+		return nil, err
 	}
 	all, err := allMaking.take(ctx, "")
 	if err != nil {

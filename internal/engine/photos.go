@@ -701,6 +701,22 @@ func GiveDates(photos []library.Key, when time.Time) (int, error) {
 // thumbSlots keeps thumbnails from taking every core while a grid scrolls.
 var thumbSlots = make(chan struct{}, max(1, runtime.NumCPU()-1))
 
+// waitWhile waits while busy says others' pictures are being made, looking
+// again every so often; ctx's error when it ends first.
+// shortcut: it polls; a signal at each slot, turn and count let go would wake
+// it at once, but one place that forgot to send it would leave it waiting for
+// ever. Worth it if the pause between two pictures is ever measured to matter.
+func waitWhile(ctx context.Context, every time.Duration, busy func() bool) error {
+	for busy() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(every):
+		}
+	}
+	return nil
+}
+
 // Thumbnail returns the file of a photo's thumbnail with the edit asked, ""
 // being none, of the print named positive if a negative, making it the first
 // time; kept says it is what was asked, which never changes.
