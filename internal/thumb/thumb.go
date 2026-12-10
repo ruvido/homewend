@@ -648,7 +648,8 @@ func sameShape(img image.Image, w, h int) bool {
 // than a camera makes one.
 func cameras(data []byte, size int) image.Image {
 	b, err := jpeg.DecodeConfig(bytes.NewReader(data))
-	if long := max(b.Width, b.Height); err != nil || long < size || long > 4*Size {
+	// One cut short is not taken: the photo itself shows whole.
+	if long := max(b.Width, b.Height); err != nil || long < size || long > 4*Size || jpegEnd(data) == 0 {
 		return nil
 	}
 	img, err := decodeJPEG(data)

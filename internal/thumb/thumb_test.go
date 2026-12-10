@@ -586,6 +586,10 @@ func TestCutJPEGShowsWhatIsThere(t *testing.T) {
 	if cut.Bounds() != full.Bounds() || cut.At(5, 2) != full.At(5, 2) {
 		t.Errorf("its top is %v, not %v", cut.At(5, 2), full.At(5, 2))
 	}
+	// A camera's own picture cut short is not taken: the photo is there.
+	if cameras(whole, 64) == nil || cameras(whole[:len(whole)*6/10], 64) != nil {
+		t.Error("a camera's picture taken cut, or not taken whole")
+	}
 	// An APP1 holding a thumbnail's end, then the photo, then a video.
 	app1 := append([]byte{0xff, 0xe1, 0, 6}, 0xff, 0xd9, 0xff, 0xd9)
 	data := append(append(append([]byte{0xff, 0xd8}, app1...), whole[2:]...), "ftypmp42 video"...)
