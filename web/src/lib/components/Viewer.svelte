@@ -781,20 +781,12 @@
 		display: grid;
 		color: #ffffffcc;
 	}
-	.spin {
-		animation: spin var(--motion-spin) linear infinite;
-	}
 	.meta .spin {
 		display: grid;
 		flex: none;
 		margin-left: var(--space-6);
 		font: inherit;
 		color: inherit;
-	}
-	@keyframes spin {
-		to {
-			rotate: 360deg;
-		}
 	}
 	/* W3: whose copy is shown; the others' a press away. */
 	.whose {

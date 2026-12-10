@@ -282,12 +282,6 @@
 	}
 	.spin {
 		display: grid;
-		animation: spin var(--motion-spin) linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 	.pill.warn {
 		background: var(--warn-soft);

@@ -63,17 +63,6 @@
 	.spin {
 		display: grid;
 		margin-left: -4px;
-		animation: spin var(--motion-spin) linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.spin {
-			animation: none;
-		}
 	}
 	.tile {
 		width: 36px;

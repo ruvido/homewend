@@ -56,14 +56,6 @@
 			opacity: 0.35;
 		}
 	}
-	.icon.spin {
-		animation: spin var(--motion-spin) linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
-	}
 	.icon.warn {
 		color: var(--warn);
 	}

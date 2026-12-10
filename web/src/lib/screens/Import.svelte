@@ -777,12 +777,6 @@
 	}
 	.spin {
 		display: grid;
-		animation: spin var(--motion-spin) linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 	.sources {
 		width: 100%;

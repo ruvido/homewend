@@ -214,12 +214,6 @@
 	}
 	.spin {
 		display: inline-flex;
-		animation: spin var(--motion-spin) linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 	header {
 		display: flex;
