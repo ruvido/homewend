@@ -561,6 +561,7 @@ func TestAnOlderVersionsDevelopedAreDeleted(t *testing.T) {
 		kept = append(kept, file)
 	}
 	forgetUnfinished()
+	forgetJPEGScreens()
 	for i, file := range kept {
 		if _, err := os.Stat(file); (err == nil) != (i >= 4) {
 			t.Errorf("%s: %v", file, err)

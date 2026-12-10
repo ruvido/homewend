@@ -407,9 +407,19 @@ func (d *queue) start() {
 	go developAll()
 }
 
+// forgetJPEGScreens deletes the screen copies made as JPEG before a phone's
+// were WebP; at the app's start, as a library may have nothing to develop.
+func forgetJPEGScreens() {
+	if cache, err := picturesDir(""); err == nil {
+		jpegs, _ := filepath.Glob(filepath.Join(cache, "screens*"))
+		for _, dir := range jpegs {
+			os.RemoveAll(dir)
+		}
+	}
+}
+
 // forgetUnfinished deletes what a development cut short, by the app's end,
-// left half written, what an older raw.Version developed, and the screen
-// copies made as JPEG before they were WebP.
+// left half written, and what an older raw.Version developed.
 func forgetUnfinished() {
 	if cache, err := picturesDir(""); err == nil {
 		old, _ := filepath.Glob(filepath.Join(cache, "developed*"))
@@ -417,10 +427,6 @@ func forgetUnfinished() {
 			if !slices.Contains(developedDirs, filepath.Base(dir)) {
 				os.RemoveAll(dir)
 			}
-		}
-		jpegs, _ := filepath.Glob(filepath.Join(cache, "screens*"))
-		for _, dir := range jpegs {
-			os.RemoveAll(dir)
 		}
 	}
 	for _, dir := range developedDirs {

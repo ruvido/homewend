@@ -48,6 +48,7 @@ var thumbsEvery = 2 * time.Second
 // changes it without pause, listing it takes no more than a twentieth of the
 // time.
 func KeepThumbnails(ctx context.Context) {
+	forgetJPEGScreens()
 	// Tried and not made, a file no decoder reads: not again this run.
 	failed := map[string]bool{}
 	seen := ""
