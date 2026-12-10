@@ -131,14 +131,15 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	if err == nil && len(paired) > 0 {
 		phoneKept = thumb.Kept(phones)
 	}
-	smallAs := func(p library.Photo) string { return phoneThumbsDir.name + "/" + p.Hash }
+	// failedAs is the name p's copy in dir, not made, is remembered by.
+	failedAs := func(dir madeDir, p library.Photo) string { return dir.name + "/" + shownName(p.Hash, "", p.Negative) }
 	var smalls []library.Photo
 	developLibrary(root, photos)
 	for _, p := range photos {
 		if n := name(p); kept[n] == nil && !failed[n] {
 			todo = append(todo, p)
 		}
-		if phoneKept != nil && raw.Is(p.Name) && p.Negative == "" && phoneKept[p.Hash] == nil && !failed[smallAs(p)] && slices.Contains(paired, p.Profile) {
+		if phoneKept != nil && raw.Is(p.Name) && p.Negative == "" && phoneKept[p.Hash] == nil && !failed[failedAs(phoneThumbsDir, p)] && slices.Contains(paired, p.Profile) {
 			smalls = append(smalls, p)
 		}
 	}
@@ -196,7 +197,7 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 		if stop() {
 			return listing, true
 		}
-		if _, _, err := phoneCopy(Ahead(ctx), phoneThumbsDir, root, p.Key(), "", nil); err != nil && ctx.Err() == nil && !fail(smallAs(p)) {
+		if _, _, err := phoneCopy(Ahead(ctx), phoneThumbsDir, root, p.Key(), "", nil); err != nil && ctx.Err() == nil && !fail(failedAs(phoneThumbsDir, p)) {
 			return listing, false
 		}
 	}
@@ -221,11 +222,9 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 				newest = append(newest, p)
 			}
 		}
-		// failedAs is the name p's copy not made is remembered by.
-		failedAs := func(p library.Photo) string { return dir.name + "/" + shownName(p.Hash, "", p.Negative) }
 		var left []library.Photo
 		for _, p := range slices.Backward(newest) {
-			if made[shownName(p.Hash, "", p.Negative)] == nil && !failed[failedAs(p)] {
+			if made[shownName(p.Hash, "", p.Negative)] == nil && !failed[failedAs(dir, p)] {
 				left = append(left, p)
 			}
 		}
@@ -258,7 +257,7 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 					}
 					// Ahead: a raw file still developed has the camera's picture, and
 					// waits for the library's development rather than going before it.
-					if _, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, turn); err != nil && ctx.Err() == nil && !fail(failedAs(p)) {
+					if _, _, err := phoneCopy(Ahead(ctx), dir, root, p.Key(), p.Negative, turn); err != nil && ctx.Err() == nil && !fail(failedAs(dir, p)) {
 						away.Store(true)
 						ended.Store(true)
 					}
