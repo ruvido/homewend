@@ -166,9 +166,14 @@ func newCatalog(db *sql.DB, path string) *Catalog {
 	c.held = prepare(asked + ` FROM library_photos WHERE hash = ?`)
 	c.heldAll = prepare(asked + ` FROM json_each(?) AS asked CROSS JOIN library_photos ON hash = asked.value`)
 	c.partners = prepare(partnersOf)
-	// Not kept where an older catalog could not be brought up to date.
-	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&c.lives)
 	return c
+}
+
+// livesIn is whether the catalog keeps Live Photos' pairs: not where an older
+// one could not be brought up to date.
+func livesIn(db *sql.DB) (lives bool) {
+	db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_paired')`).Scan(&lives)
+	return lives
 }
 
 const schema = `
@@ -421,12 +426,30 @@ func OpenCatalog(path string) (*Catalog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the catalog: %w", err)
 	}
+	c := newCatalog(db, path)
+	info, statErr := os.Stat(path)
+	if was, ok := upToDate.Load(path); ok && statErr == nil && os.SameFile(was.(os.FileInfo), info) && was.(os.FileInfo).ModTime().Equal(info.ModTime()) {
+		c.lives = true
+		return c, nil
+	}
 	if err := patient(func() error { return upgrade(db, path) }); err != nil {
 		closePool(path)
 		return nil, fmt.Errorf("preparing the catalog: %w", err)
 	}
-	return newCatalog(db, path), nil
+	// Brought up to date, a catalog stays so: its version only goes up.
+	if c.lives = livesIn(db); c.lives {
+		if info, err := os.Stat(path); err == nil {
+			upToDate.Store(path, info)
+		}
+	}
+	return c, nil
 }
+
+// upToDate are the catalogs OpenCatalog found up to date this run, by path,
+// with their file: one written since is looked at again, as one put in its
+// place may have the number of the file deleted. A request opens the catalog
+// each time, and the look was two thirds of it.
+var upToDate sync.Map
 
 // offsets is an SQL expression of taken, an instant in Unix seconds between
 // first and last: the seconds that turn it into the clock of zone, as
@@ -506,7 +529,9 @@ func OpenCatalogReadOnly(path string) (*Catalog, error) {
 		closePool(path)
 		return nil, fmt.Errorf("opening the catalog: %w", err)
 	}
-	return newCatalog(db, path), nil
+	c := newCatalog(db, path)
+	c.lives = livesIn(db)
+	return c, nil
 }
 
 func (c *Catalog) Close() (err error) {

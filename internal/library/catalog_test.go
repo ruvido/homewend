@@ -800,3 +800,29 @@ func TestAWriteWaitsOutAnotherPastItsWait(t *testing.T) {
 		t.Fatalf("turned away: %v", err)
 	}
 }
+
+// A catalog found up to date is not looked at again, unless another file was
+// put in its place: that one is prepared as a new one.
+func TestACatalogReplacedIsPreparedAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	for range 2 {
+		c, err := OpenCatalog(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := upToDate.Load(path); !ok || !c.lives {
+			t.Fatalf("up to date %v, lives %v", ok, c.lives)
+		}
+		c.Close()
+	}
+	os.Remove(path)
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var n int
+	if err := c.db.QueryRow(`SELECT count(*) FROM library_photos`).Scan(&n); err != nil {
+		t.Fatalf("the new catalog was not prepared: %v", err)
+	}
+}
