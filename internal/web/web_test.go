@@ -314,3 +314,21 @@ func TestUnpairedPhonesThroughTheAPI(t *testing.T) {
 		t.Errorf("unpaired %+v, want New then Old", u)
 	}
 }
+
+// The paths of many photos come in one ask, in their order, "" for one not
+// held.
+func TestPathsInOneAsk(t *testing.T) {
+	lib := newLibrary(t)
+	hash := shelve(t, lib, "ron/2026/11/IMG_1.JPG", []byte("a photo"), november)
+	page := httptest.NewServer(apiRoutes(nil, nil, nil, nil))
+	defer page.Close()
+	res, err := http.Post(page.URL+"/api/paths", "application/json", strings.NewReader(`[{"hash":"`+hash+`","profile":"sam"},{"hash":"`+hash+`","profile":"ron"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var got struct{ Paths []string }
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil || len(got.Paths) != 2 || got.Paths[0] != "" || got.Paths[1] != filepath.Join(lib, "ron", "2026", "11", "IMG_1.JPG") {
+		t.Errorf("%d %+v %v", res.StatusCode, got, err)
+	}
+}

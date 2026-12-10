@@ -1038,19 +1038,38 @@ var makePicture = thumb.Make
 
 // PathOf is where a photo is on the disk, or was.
 func PathOf(k library.Key) (string, error) {
-	c, root, err := openLibrary()
+	paths, err := PathsOf([]library.Key{k})
+	if err == nil && paths[0] == "" {
+		err = fs.ErrNotExist
+	}
 	if err != nil {
 		return "", err
 	}
+	return paths[0], nil
+}
+
+// PathsOf is PathOf of each of keys, in their order, "" for one the library
+// does not hold: the catalog opened once, for a whole library copied at once.
+func PathsOf(keys []library.Key) ([]string, error) {
+	c, root, err := openLibrary()
+	if err != nil {
+		return nil, err
+	}
 	if c == nil {
-		return "", fs.ErrNotExist
+		return nil, fs.ErrNotExist
 	}
 	defer c.Close()
-	rel, ok, err := c.PathOf(k)
-	if err != nil || !ok {
-		return "", errors.Join(err, fs.ErrNotExist)
+	paths := make([]string, len(keys))
+	for i, k := range keys {
+		rel, ok, err := c.PathOf(k)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			paths[i] = filepath.Join(root, filepath.FromSlash(library.At(root, rel)))
+		}
 	}
-	return filepath.Join(root, filepath.FromSlash(library.At(root, rel))), nil
+	return paths, nil
 }
 
 // Folder is where a place of the library is on disk: a profile, a year, the

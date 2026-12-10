@@ -470,6 +470,17 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		path, err := engine.PathOf(photoOf(r))
 		reply(w, map[string]string{"path": path}, err)
 	})
+	// Where many photos are, in one ask: a whole library copied to the
+	// clipboard is one request, not one each. "" for one not held.
+	mux.HandleFunc("POST /api/paths", func(w http.ResponseWriter, r *http.Request) {
+		var keys []library.Key
+		if err := json.NewDecoder(r.Body).Decode(&keys); err != nil {
+			http.Error(w, "photos are needed", http.StatusBadRequest)
+			return
+		}
+		paths, err := engine.PathsOf(keys)
+		reply(w, map[string][]string{"paths": paths}, err)
+	})
 	mux.HandleFunc("GET /api/folder", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		// A takeout's folder is its profile's, which may no longer be its

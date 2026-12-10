@@ -254,19 +254,17 @@ async function open() {
 		const ours = (u, route) =>
 			typeof u === 'string' && URL.canParse(u) && new URL(u).origin === new URL(url).origin && new URL(u).pathname.startsWith(route);
 		if (!Array.isArray(files) || !files.every((f) => ours(f, '/api/path/')) || (picture && !ours(picture, '/api/preview/'))) return false;
-		// Asked a few at a time: a whole library selected would open thousands
-		// of connections at once. A file gone from the disk is left out.
-		const uris = [];
-		for (let i = 0; i < files.length; i += 32) {
-			const some = await Promise.all(
-				files.slice(i, i + 32).map(async (f) => {
-					const r = await fetch(f);
-					const p = r.ok ? (await r.json())?.path : undefined;
-					return typeof p === 'string' && (await fs.promises.access(p).then(() => true, () => false)) ? pathToFileURL(p).href : '';
-				})
-			);
-			uris.push(...some.filter(Boolean));
-		}
+		// Asked in one request: a whole library selected is one ask, not one
+		// per photo. A file gone from the disk is left out.
+		const keys = files.map((f) => {
+			const u = new URL(f);
+			return { hash: decodeURIComponent(u.pathname.slice('/api/path/'.length)), profile: u.searchParams.get('profile') ?? '' };
+		});
+		const r = await fetch(new URL('/api/paths', url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(keys) });
+		const paths = r.ok ? (await r.json())?.paths : undefined;
+		if (!Array.isArray(paths)) return false;
+		const here = await Promise.all(paths.map((p) => typeof p === 'string' && p !== '' && fs.promises.access(p).then(() => true, () => false)));
+		const uris = paths.filter((_, i) => here[i]).map((p) => pathToFileURL(p).href);
 		if (!uris.length) return false;
 		const item = { 'text/uri-list': uris.join('\r\n') };
 		// GTK 3 file managers (Thunar, Nemo, Caja) paste only their own format.
