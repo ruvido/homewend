@@ -10,11 +10,14 @@
 	let {
 		options,
 		selected = $bindable(),
-		iconOnly = false
+		iconOnly = false,
+		label
 	}: {
 		options: { value: T; label: string; icon?: IconName; title?: string }[];
 		selected: T;
 		iconOnly?: boolean;
+		/** The group's name, for a reader of the screen. */
+		label?: string;
 	} = $props();
 
 	// ← → move the choice, as a native one.
@@ -28,7 +31,7 @@
 	}
 </script>
 
-<div role="tablist" tabindex="0" onkeydown={key}>
+<div role="tablist" tabindex="0" aria-label={label} onkeydown={key}>
 	{#each options as o (o.value)}
 		<button
 			role="tab"

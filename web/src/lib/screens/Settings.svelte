@@ -135,7 +135,7 @@
 					<h3>{text.theme}</h3>
 					<p>{text.themeDesc}</p>
 				</div>
-				<Segmented options={choices} bind:selected={() => theme.value, setTheme} />
+				<Segmented label={text.theme} options={choices} bind:selected={() => theme.value, setTheme} />
 			</div>
 		</div>
 	</section>
