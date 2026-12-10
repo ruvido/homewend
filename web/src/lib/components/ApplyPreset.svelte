@@ -32,13 +32,13 @@
 	}
 </script>
 
-<Dialog title={text.applyPresetTo(photosIn(photos))} oncancel={() => onclose()}>
+<Dialog title={text.applyPresetTo(photosIn(photos))} oncancel={() => busy || onclose()}>
 	{#if presets.length}
 		<Choices label={text.presets} items={presets.map((p) => ({ key: p.id, label: p.name }))} chosen={picked?.id ?? ''} onpick={(k) => (picked = presets.find((p) => p.id === k))} />
 	{:else if !failed}<p class="none">{text.noPresets}</p>{/if}
 	{#if failed}<p class="failed">{failed}</p>{/if}
 	{#snippet actions()}
-		<SecondaryButton onclick={() => onclose()}>{text.cancel}</SecondaryButton>
+		<SecondaryButton disabled={busy} onclick={() => onclose()}>{text.cancel}</SecondaryButton>
 		<PrimaryButton disabled={busy || !picked} onclick={apply}>{text.apply}</PrimaryButton>
 	{/snippet}
 </Dialog>

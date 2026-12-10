@@ -32,7 +32,7 @@
 	}
 </script>
 
-<Dialog title={text.takeOutAsk(count)} oncancel={() => onclose(false)}>
+<Dialog title={text.takeOutAsk(count)} oncancel={() => busy || onclose(false)}>
 	<p>{text.takeOutAskLead}</p>
 	<label>
 		<input type="checkbox" bind:checked={keepOut} />

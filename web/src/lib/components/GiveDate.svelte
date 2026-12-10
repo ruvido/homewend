@@ -36,7 +36,7 @@
 	}
 </script>
 
-<Dialog title={text.changeDateOf(photosIn(photos))} oncancel={() => onclose(false)}>
+<Dialog title={text.changeDateOf(photosIn(photos))} oncancel={() => busy || onclose(false)}>
 	<DatePicker bind:value={when} />
 	{#if failed}<p class="failed">{failed}</p>{/if}
 	{#snippet actions()}
