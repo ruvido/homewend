@@ -156,12 +156,23 @@ func TestATrialUsedStillPairs(t *testing.T) {
 	}
 }
 
-// A phone that sends no install id pairs with no trial asked, and no reason.
-func TestNoInstallIDNoTrial(t *testing.T) {
+// A phone that sends no install id pairs with no trial or seat asked, and
+// no reason: a permit never carries an empty install id. Nor does the
+// start's round ask one for it.
+func TestNoInstallIDNoTrialNoSeat(t *testing.T) {
 	s := licensed(t)
 	phone := pairPhone(t, "")
 	if phone.Permit != "" || phone.PermitError != "" || s.Count("/v1/trial") != 0 {
 		t.Errorf("permit %q, error %q, %d trials asked", phone.Permit, phone.PermitError, s.Count("/v1/trial"))
+	}
+	key, _ := libraryKey(false)
+	s.Plans[key.ID()] = "lifetime"
+	phone = pairPhone(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	KeepPermits(ctx)
+	if p, _ := LoadPhones(); phone.Permit != "" || p.Phones[1].Permit != "" || p.Phones[1].waiting() || s.Count("/v1/seat") != 0 {
+		t.Errorf("%+v, %d seats asked", p.Phones[1], s.Count("/v1/seat"))
 	}
 }
 

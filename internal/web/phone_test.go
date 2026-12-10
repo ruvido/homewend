@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -200,6 +201,15 @@ func TestThePermitIsHandedOver(t *testing.T) {
 	}
 	if have := call("POST", "/v1/have", token, `{"hashes":[]}`); have["library"] != paired["library"] || have["permit"] != paired["permit"] {
 		t.Errorf("have: %v", have)
+	}
+	// The permit names its person: pair and hello always say who it is, so
+	// the phone can check it.
+	var payload struct{ Owner, Install string }
+	parts := strings.Split(paired["permit"].(string), ".")
+	raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	json.Unmarshal(raw, &payload)
+	if payload.Owner == "" || paired["ownerId"] != payload.Owner || hello["ownerId"] != payload.Owner || payload.Install != "install-1" {
+		t.Errorf("permit for %+v; pair says %v, hello %v", payload, paired["ownerId"], hello["ownerId"])
 	}
 	if again := pair("install-2"); again["token"] == nil || again["permit"] != nil || again["permit_error"] != "trial_used" {
 		t.Errorf("a trial used: %v", again)
