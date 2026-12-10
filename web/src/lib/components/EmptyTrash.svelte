@@ -41,7 +41,7 @@
 <Dialog title={busy ? text.emptyingTrash : text.emptyTrashAsk} actions={busy ? undefined : buttons} oncancel={() => busy || onclose()}>
 	{#if busy}
 		<p>{text.emptyingTrashDone(far.done, far.of)}</p>
-		<div class="track" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={text.emptyingTrash} aria-valuemin={0} aria-valuenow={far.done} aria-valuemax={far.of}>
+		<div class="progress" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={text.emptyingTrash} aria-valuemin={0} aria-valuenow={far.done} aria-valuemax={far.of}>
 			<b style:width="{(far.done / far.of) * 100}%"></b>
 		</div>
 	{:else}
@@ -56,18 +56,7 @@
 		line-height: 1.5;
 		color: var(--muted);
 	}
-	/* The app's progress bar, as the sidebar's thumbnails show it. */
-	.track {
+	.progress {
 		height: var(--space-8);
-		border-radius: var(--radius-full);
-		background: var(--field);
-		overflow: hidden;
-	}
-	.track b {
-		display: block;
-		height: 100%;
-		border-radius: var(--radius-full);
-		background: var(--accent);
-		transition: width var(--motion-ambient) var(--ease-out);
 	}
 </style>

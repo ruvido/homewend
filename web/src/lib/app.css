@@ -88,6 +88,22 @@ a {
 	font-size: var(--text-callout);
 }
 
+/* The window's progress bar, sized where it is drawn: the share done in the
+   accent, over the field. */
+.progress {
+	display: block;
+	border-radius: var(--radius-full);
+	background: var(--field);
+	overflow: hidden;
+}
+.progress b {
+	display: block;
+	height: 100%;
+	border-radius: var(--radius-full);
+	background: var(--accent);
+	transition: width var(--motion-ambient) var(--ease-out);
+}
+
 /* What is being waited for: its arrows turning. */
 .spin {
 	animation: spin var(--motion-spin) linear infinite;

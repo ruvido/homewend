@@ -121,6 +121,13 @@
 	const toggle = (id: string) => (rail ? onexpand?.() : many && ontoggle?.(id));
 </script>
 
+{#snippet work(label: string, far: { done: number; of: number })}
+	<div class="work" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuenow={far.done} aria-valuemax={far.of} title={rail ? label : undefined}>
+		<span class="label">{label}<i>{text.ofTotal(far.done, far.of)}</i></span>
+		<div class="progress"><b style:width="{(far.done / far.of) * 100}%"></b></div>
+	</div>
+{/snippet}
+
 <nav class:rail>
 	<div class="scroll">
 		<div class="group">
@@ -318,25 +325,10 @@
 
 	<div class="pinned">
 		<!-- U2: a phone backing up, the same line, its name and its count. -->
-		{#each app.backups.filter((b) => !b.state) as b (b.id)}
-			<div class="work" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={b.name} aria-valuemin={0} aria-valuenow={b.done} aria-valuemax={b.of} title={rail ? b.name : undefined}>
-				<span class="label">{b.name}<i>{text.ofTotal(b.done, b.of)}</i></span>
-				<div class="track"><b style:width="{(b.done / b.of) * 100}%"></b></div>
-			</div>
-		{/each}
-		{#if app.thumbs}
-			<!-- U1: work in the background, quiet, on every page. -->
-			<div class="work" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={text.thumbnails} aria-valuemin={0} aria-valuenow={app.thumbs.done} aria-valuemax={app.thumbs.of} title={rail ? text.thumbnails : undefined}>
-				<span class="label">{text.thumbnails}<i>{text.ofTotal(app.thumbs.done, app.thumbs.of)}</i></span>
-				<div class="track"><b style:width="{(app.thumbs.done / app.thumbs.of) * 100}%"></b></div>
-			</div>
-		{/if}
-		{#if app.developingLine}
-			<div class="work" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={text.developing} aria-valuemin={0} aria-valuenow={app.developingLine.done} aria-valuemax={app.developingLine.of} title={rail ? text.developing : undefined}>
-				<span class="label">{text.developing}<i>{text.ofTotal(app.developingLine.done, app.developingLine.of)}</i></span>
-				<div class="track"><b style:width="{(app.developingLine.done / app.developingLine.of) * 100}%"></b></div>
-			</div>
-		{/if}
+		{#each app.backups.filter((b) => !b.state) as b (b.id)}{@render work(b.name, b)}{/each}
+		<!-- U1: work in the background, quiet, on every page. -->
+		{#if app.thumbs}{@render work(text.thumbnails, app.thumbs)}{/if}
+		{#if app.developingLine}{@render work(text.developing, app.developingLine)}{/if}
 		<button
 			class="row"
 			class:selected={is({ kind: 'phones' })}
@@ -667,18 +659,8 @@
 		color: var(--faint);
 		font-variant-numeric: tabular-nums;
 	}
-	.track {
+	.progress {
 		height: var(--space-2);
-		border-radius: var(--radius-full);
-		background: var(--field);
-		overflow: hidden;
-	}
-	.track b {
-		display: block;
-		height: 100%;
-		border-radius: var(--radius-full);
-		background: var(--accent);
-		transition: width var(--motion-ambient) var(--ease-out);
 	}
 
 	/* The rail: the same rows, labels hidden, so nothing moves between the two. */

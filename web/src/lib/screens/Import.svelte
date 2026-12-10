@@ -418,7 +418,7 @@
 		<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importReading(name)}</span>
 		<h1>{text.importReadingTitle}</h1>
 		<p class="lead">{catalog ? text.importCatalogLead : text.importReadingLead}</p>
-		<div class="track"><b style:width="{share * 100}%"></b></div>
+		<div class="progress"><b style:width="{share * 100}%"></b></div>
 		<!-- An app's library is read twice over, records then files: one number, as the bar, not a count started again. -->
 		{#if im.catalogued}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b><span>{text.lookDone}</span></div></div>
 		{:else if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.filesRead}</span></div></div>{/if}
@@ -549,7 +549,7 @@
 				<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</span>
 				<h1 class="hero">{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
 				{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
-				<div class="track"><b style:width="{share * 100}%"></b></div>
+				<div class="progress"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">
 					{#if finishing}<div><b>{im.n.toLocaleString('en')}</b><span>{text.importFinishingFiles(im.of.toLocaleString('en'))}</span></div>
@@ -846,19 +846,9 @@
 		color: var(--warn);
 	}
 	/* A download's bar (A4). */
-	.track {
+	.progress {
 		width: 100%;
-		height: 8px;
-		border-radius: 999px;
-		background: var(--line);
-		overflow: hidden;
-	}
-	.track b {
-		display: block;
-		height: 100%;
-		border-radius: 999px;
-		background: var(--accent);
-		transition: width var(--motion-ambient) var(--ease-out);
+		height: var(--space-8);
 	}
 	.how {
 		width: 100%;

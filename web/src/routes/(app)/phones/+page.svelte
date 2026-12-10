@@ -244,7 +244,7 @@
 								<td>
 									{#if b && !b.state}
 										<!-- P1s: backing up is the bar alone, gliding as photos arrive. -->
-										<span class="bar" role="progressbar" aria-label={s.status(p)} aria-valuemin={0} aria-valuenow={b.done} aria-valuemax={b.of}><b style:width="{(b.done / b.of) * 100}%"></b></span>
+										<span class="progress" role="progressbar" aria-label={s.status(p)} aria-valuemin={0} aria-valuenow={b.done} aria-valuemax={b.of}><b style:width="{(b.done / b.of) * 100}%"></b></span>
 									{:else}
 										<span class="status {s.tone}"><i></i><b>{s.status(p)}</b></span>
 									{/if}
@@ -364,20 +364,9 @@
 		flex-direction: column;
 		gap: var(--space-8);
 	}
-	.bar {
-		display: block;
+	.progress {
 		width: var(--size-slot-w);
 		height: var(--space-8);
-		border-radius: var(--radius-full);
-		background: var(--field);
-		overflow: hidden;
-	}
-	.bar b {
-		display: block;
-		height: 100%;
-		border-radius: var(--radius-full);
-		background: var(--accent);
-		transition: width var(--motion-ambient) var(--ease-out);
 	}
 	.err {
 		color: var(--err);

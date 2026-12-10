@@ -25,7 +25,7 @@
 <span class="what">{headline(job)}</span>
 {#if email}<span class="who"><Avatar account={{ id: account, name: email, email, shown: true }} index={personOfAccount(account)} />{email}</span>{/if}
 {#if job.total > 0}
-	<span class="track"><b style:width="{fraction(job) * 100}%"></b></span>
+	<span class="progress"><b style:width="{fraction(job) * 100}%"></b></span>
 	<span class="numbers"
 		>{text.gbOf(bytes(job.done), bytes(job.total))}{left ? ` · ${text.aboutTime(text.left(roughly(left)))}` : ''}</span
 	>
@@ -79,19 +79,10 @@
 		font-weight: 600;
 		white-space: nowrap;
 	}
-	.track {
+	.progress {
 		width: 160px;
-		height: 8px;
+		height: var(--space-8);
 		flex-shrink: 0;
-		border-radius: 999px;
-		background: var(--line);
-		overflow: hidden;
-	}
-	.track b {
-		display: block;
-		height: 100%;
-		border-radius: 999px;
-		background: var(--accent);
 	}
 	.numbers {
 		color: var(--muted);

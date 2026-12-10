@@ -166,7 +166,7 @@
 					<div><b>{text.sevenDays}</b><span>{text.keepsOnceReady}</span></div>
 				</div>
 			{:else if job.total > 0}
-				<div class="track"><b style:width="{fraction(job) * 100}%"></b></div>
+				<div class="progress"><b style:width="{fraction(job) * 100}%"></b></div>
 				<div class="numbers">
 					<div><b>{text.gbOf(bytes(job.done), bytes(job.total))}</b><span>{text.downloaded}</span></div>
 					<div><b>{(app.overview?.total ?? 0).toLocaleString('en')}</b><span>{text.inFolder}</span></div>
@@ -218,7 +218,7 @@
 						<span class="count" class:done>{y.arrived.toLocaleString('en')} / {y.of.toLocaleString('en')}</span>
 						{#if !done && job.running}<span class="spin turning"><Icon name="arrow-repeat" size={16} /></span>{/if}
 						<span class="state">
-							{#if done}<Icon name="check-circle" size={18} />{:else}<span class="bar"><b style:width="{share * 100}%"></b></span>{/if}
+							{#if done}<Icon name="check-circle" size={18} />{:else}<span class="progress"><b style:width="{share * 100}%"></b></span>{/if}
 						</span>
 					</div>
 				{/each}
@@ -324,19 +324,9 @@
 		color: var(--fg);
 		font-weight: 600;
 	}
-	.track {
+	.progress {
 		width: 100%;
-		height: 8px;
-		border-radius: 999px;
-		background: var(--line);
-		overflow: hidden;
-	}
-	.track b,
-	.bar b {
-		display: block;
-		height: 100%;
-		border-radius: 999px;
-		background: var(--accent);
+		height: var(--space-8);
 	}
 	.steps {
 		list-style: none;
@@ -483,11 +473,8 @@
 	.year .turning {
 		color: var(--accent);
 	}
-	.bar {
+	.year .progress {
 		width: 40px;
-		height: 4px;
-		border-radius: 999px;
-		background: var(--line);
-		overflow: hidden;
+		height: var(--space-4);
 	}
 </style>
