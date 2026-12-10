@@ -316,6 +316,22 @@ func TestKeepPermitsRunsOneAtATime(t *testing.T) {
 	}
 }
 
+// A phone that knows its owner asks a permit without writing phones.json.
+func TestAskPermitOfAnOwnerWritesNoPhones(t *testing.T) {
+	licensed(t)
+	phone := pairPhone(t, "install-1")
+	if phone.OwnerID == "" {
+		t.Fatal("a phone paired with no owner")
+	}
+	path, _ := phonesPath()
+	before, _ := os.Stat(path)
+	phone.Seat = true
+	askPermit(phone)
+	if after, _ := os.Stat(path); !os.SameFile(before, after) {
+		t.Error("phones.json written by a phone with its owner")
+	}
+}
+
 // A phone removed gives its seat back; the server down, as soon as it is up.
 func TestUnpairReleasesTheSeat(t *testing.T) {
 	s := licensed(t)

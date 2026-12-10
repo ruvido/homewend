@@ -154,7 +154,11 @@ func roomFor(profile string) error {
 // "no_changes"); not answered, it is as it was, never losing a trial to a
 // server away for a minute. A phone that sends no install id gets neither.
 func askPermit(phone Phone) Phone {
-	owner := cmp.Or(phone.OwnerID, ownerFor(phone.Profile))
+	// Not cmp.Or: ownerFor writes phones.json, so only a phone with no owner asks it.
+	owner := phone.OwnerID
+	if owner == "" {
+		owner = ownerFor(phone.Profile)
+	}
 	var permit string
 	err := licenseCall(true, func(ctx context.Context, k *license.Key) (err error) {
 		if phone.Seat && phone.Device != "" {
