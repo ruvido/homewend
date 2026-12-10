@@ -145,10 +145,14 @@
 		// one taken out put back.
 		const unwatch = watchCards();
 		getLibrary().then((l) => (free = l.free), () => {});
-		const t = setInterval(() => {
-			if (im?.running) load();
-		}, 1000);
-		return () => (clearInterval(t), unwatch());
+		let t: ReturnType<typeof setTimeout>;
+		let gone = false;
+		const loop = async () => {
+			if (im?.running) await load();
+			if (!gone) t = setTimeout(loop, 1000);
+		};
+		t = setTimeout(loop, 1000);
+		return () => ((gone = true), clearTimeout(t), unwatch());
 	});
 
 	// What came in is in the sidebar's counts and years at once, and its

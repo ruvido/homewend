@@ -153,9 +153,15 @@ export function watchJobs(): () => void {
 		if (running !== wasRunning) window.shell?.keepAwake(running);
 		wasRunning = running;
 	};
-	tick();
-	const t = setInterval(tick, 1000);
-	return () => clearInterval(t);
+	// Asked again a second after the answer, never over one still on its way.
+	let t: ReturnType<typeof setTimeout>;
+	let gone = false;
+	const loop = async () => {
+		await tick().catch(() => {});
+		if (!gone) t = setTimeout(loop, 1000);
+	};
+	loop();
+	return () => ((gone = true), clearTimeout(t));
 }
 
 /** Starts an account's download and keeps the state it starts in: the page
