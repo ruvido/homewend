@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ruvido/homewend/internal/engine/enginetest"
 	"github.com/ruvido/homewend/internal/library"
 )
 
@@ -79,5 +80,55 @@ func TestAnAccountsProfileComesFirst(t *testing.T) {
 	}
 	if library.ValidProfile("ron ") || library.ValidProfile(" ron") {
 		t.Error("a name with spaces around it would be a second ron")
+	}
+}
+
+// Opening the catalog, as every request does: the settings, phones.json and
+// the catalog's version read each time.
+func BenchmarkOpenLibrary(b *testing.B) {
+	enginetest.Config(b)
+	b.Cleanup(Settle)
+	if err := SetDefaultLibrary(b.TempDir()); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := UpdatePhones(func(p *Phones) error {
+		p.Phones = append(p.Phones, Phone{ID: "a", Name: "Ann's phone"}, Phone{ID: "b", Name: "Ron's phone"})
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	root, _ := ChosenLibrary()
+	os.MkdirAll(filepath.Dir(catalogPath(root)), 0o755)
+	c, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer c.Close() // kept open, as the window's own opening keeps the pool
+	for b.Loop() {
+		c, _, err := openLibrary()
+		if err != nil || c == nil {
+			b.Fatal(err)
+		}
+		c.Close()
+	}
+}
+
+// The settings read again are as last written, here or by another program.
+func TestSettingsKeptAreNeverStale(t *testing.T) {
+	config(t)
+	for _, theme := range []string{"dark", "light"} {
+		if _, err := UpdateSettings(func(s *Settings) { s.Theme = theme }); err != nil {
+			t.Fatal(err)
+		}
+		if s, _ := LoadSettings(); s.Theme != theme {
+			t.Fatalf("theme %q after writing %q", s.Theme, theme)
+		}
+	}
+	path, _ := settingsPath()
+	if err := os.WriteFile(path, []byte(`{"theme": "system"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := LoadSettings(); s.Theme != "system" {
+		t.Fatalf("theme %q after another program wrote system", s.Theme)
 	}
 }
