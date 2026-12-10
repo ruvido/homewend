@@ -5,7 +5,7 @@
 // the selection, the viewer and an album's page do to them, in one place.
 // The sidebar shows each change at once; the engine's list follows.
 import { goto } from '$app/navigation';
-import { app, say } from '#lib/app.svelte.js';
+import { app, refresh, say } from '#lib/app.svelte.js';
 import { albumOnPhone, changeAlbums, photosIn, type PhotoKey } from '#lib/api.js';
 import type { Album } from '#lib/library.js';
 import type { MenuItem } from '#lib/components/Menu.svelte';
@@ -112,8 +112,10 @@ export async function keepName(typed: string) {
 
 /** Photos put in the album id. */
 export async function addTo(id: string, photos: PhotoKey[]) {
-	await move(photos, '', id);
+	await changeAlbums([{ id, in: photos }]);
 	used(id);
+	// Counted by the engine: photos already in the album are not added twice.
+	await refresh();
 }
 
 // Photos moved out of one album into another, either may be none, the
