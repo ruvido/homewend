@@ -320,7 +320,7 @@ func TestAnOlderProgramsSecondProfileIsFoundByTheEngine(t *testing.T) {
 	if _, err := UpdatePhones(func(p *Phones) error { p.Phones = []Phone{ann}; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := findLinksNow(root, nil, Settings{}); err != nil {
+	if err := findLinksNow(context.Background(), root, nil, Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	haveIs(t, ann, hash, "have")

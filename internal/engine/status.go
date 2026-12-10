@@ -107,6 +107,52 @@ var background sync.WaitGroup
 // a folder it writes in is not taken away under it.
 func Settle() { background.Wait() }
 
+// stopping ends the work begun in the background so far (StopBackground).
+var stopping struct {
+	sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// backgroundCtx is the context of the work begun in the background now.
+func backgroundCtx() context.Context {
+	stopping.Lock()
+	defer stopping.Unlock()
+	if stopping.ctx == nil {
+		stopping.ctx, stopping.cancel = context.WithCancel(context.Background())
+	}
+	return stopping.ctx
+}
+
+// StopBackground ends the work begun in the background so far at its next
+// turn of the library, and waits for it while ctx lasts: at quitting, no
+// file of a library may be moving with its catalog open.
+func StopBackground(ctx context.Context) error {
+	stopping.Lock()
+	if stopping.cancel != nil {
+		stopping.cancel()
+		stopping.ctx = nil
+	}
+	stopping.Unlock()
+	settled := make(chan struct{})
+	go func() { Settle(); close(settled) }()
+	select {
+	case <-settled:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// backgroundTurn is the library's turn for work in the background: none
+// once ctx has ended, though the library is free.
+func backgroundTurn(ctx context.Context, root string) (unlock func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return waitLibrary(ctx, root, nil)
+}
+
 // datedByName are the libraries whose photos with no date were given the
 // one their name says, in this run. Once is enough: every way in reads the
 // name since.
@@ -140,9 +186,10 @@ func dateByName(root string) error {
 	if len(photos) == 0 {
 		return catalog.Close()
 	}
+	ctx := backgroundCtx()
 	background.Go(func() {
 		defer catalog.Close()
-		if err := library.DateByName(root, catalog, photos, func() (func(), error) { return yieldingTurn(root) }); err != nil {
+		if err := library.DateByName(root, catalog, photos, func() (func(), error) { return yieldingTurn(ctx, root) }); err != nil {
 			// Tried again at the next start.
 			log.Printf("dates from names: %v", err)
 		}
@@ -163,29 +210,30 @@ func findLinks(root string, accounts []AccountInfo, s Settings) {
 	if _, begun := linksFound.LoadOrStore(root, true); begun {
 		return
 	}
+	ctx := backgroundCtx()
 	background.Go(func() {
-		if err := findLinksNow(root, accounts, s); err != nil {
+		if err := findLinksNow(ctx, root, accounts, s); err != nil {
 			// Tried again at the next start.
 			log.Printf("photos of a second profile: %v", err)
 		}
 	})
 }
 
-func findLinksNow(root string, accounts []AccountInfo, s Settings) error {
+func findLinksNow(ctx context.Context, root string, accounts []AccountInfo, s Settings) error {
 	profiles, err := knownProfiles(accounts, s)
 	if err != nil {
 		return err
 	}
 	return library.FindLinks(root, catalogPath(root), profiles, s.ProfileFor, func() (func(), error) {
-		return waitLibrary(context.Background(), root, nil)
+		return backgroundTurn(ctx, root)
 	})
 }
 
 // yieldingTurn is the library's turn, for one photo of many: whoever waits
 // for it asks in the pause before.
-func yieldingTurn(root string) (unlock func(), err error) {
+func yieldingTurn(ctx context.Context, root string) (unlock func(), err error) {
 	time.Sleep(2 * lockPoll)
-	return waitLibrary(context.Background(), root, nil)
+	return backgroundTurn(ctx, root)
 }
 
 // settled are the libraries settle was done for in this run, and the profile

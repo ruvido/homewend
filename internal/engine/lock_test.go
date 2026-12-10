@@ -80,7 +80,7 @@ func TestAManyPhotosRunLetsAnotherIn(t *testing.T) {
 				return
 			default:
 			}
-			unlock, err := yieldingTurn(root)
+			unlock, err := yieldingTurn(context.Background(), root)
 			if err != nil {
 				t.Error(err)
 				return
@@ -98,4 +98,30 @@ func TestAManyPhotosRunLetsAnotherIn(t *testing.T) {
 	}
 	close(stop)
 	<-done
+}
+
+// Work in the background stops at its next turn when the program quits,
+// though the library is free; work begun after has turns again.
+func TestStopBackgroundEndsTheTurns(t *testing.T) {
+	root := t.TempDir()
+	ctx := backgroundCtx()
+	background.Go(func() {
+		for {
+			unlock, err := yieldingTurn(ctx, root)
+			if err != nil {
+				return
+			}
+			unlock()
+		}
+	})
+	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := StopBackground(shut); err != nil {
+		t.Fatalf("the background work went on: %v", err)
+	}
+	unlock, err := backgroundTurn(backgroundCtx(), root)
+	if err != nil {
+		t.Fatalf("no turn after: %v", err)
+	}
+	unlock()
 }

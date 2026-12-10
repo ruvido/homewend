@@ -131,7 +131,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	// An import stops between two files: what is in stays in, the file
 	// being copied is copied again next time.
 	<-s.importing.Stop()
-	return err
+	// The dates from names and the links found end at their next photo.
+	return errors.Join(err, engine.StopBackground(ctx))
 }
 
 func (s *Server) handler() http.Handler {
