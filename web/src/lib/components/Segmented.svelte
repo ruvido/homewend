@@ -1,15 +1,21 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- macOS's segmented control: two to four choices that switch what shows,
-     the chosen one raised. An icon alone carries its title as its name. -->
+     the chosen one raised. An option's icon stands before its label, or alone
+     with iconOnly, carrying its title as its name. -->
 <script lang="ts" generics="T extends string">
 	import Icon from './Icon.svelte';
 	import type { IconName } from '#lib/icons.js';
 
 	let {
 		options,
-		selected = $bindable()
-	}: { options: { value: T; label: string; icon?: IconName; title?: string }[]; selected: T } = $props();
+		selected = $bindable(),
+		iconOnly = false
+	}: {
+		options: { value: T; label: string; icon?: IconName; title?: string }[];
+		selected: T;
+		iconOnly?: boolean;
+	} = $props();
 
 	// ← → move the choice, as a native one.
 	function key(e: KeyboardEvent) {
@@ -27,13 +33,13 @@
 		<button
 			role="tab"
 			tabindex="-1"
-			class:only={!!o.icon}
+			class:only={iconOnly}
 			aria-selected={o.value === selected}
-			aria-label={o.icon ? o.label : undefined}
+			aria-label={iconOnly ? o.label : undefined}
 			title={o.title ?? o.label}
 			onclick={() => (selected = o.value)}
 		>
-			{#if o.icon}<Icon name={o.icon} />{:else}{o.label}{/if}
+			{#if o.icon}<Icon name={o.icon} />{/if}{#if !iconOnly}{o.label}{/if}
 		</button>
 	{/each}
 </div>
@@ -57,6 +63,7 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		gap: var(--space-6);
 		padding: 0 var(--space-8);
 		border-radius: var(--radius-6);
 		color: var(--text);

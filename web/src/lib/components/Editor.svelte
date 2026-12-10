@@ -491,6 +491,7 @@
 		<span class="gap"></span>
 		<Segmented
 			bind:selected={tab}
+			iconOnly
 			options={[
 				{ value: 'adjust', label: text.adjust, icon: 'sliders', title: text.withKey(text.adjust, text.keys.adjust) },
 				{ value: 'crop', label: text.crop, icon: 'crop', title: text.withKey(text.crop, text.keys.crop) }

@@ -13,6 +13,7 @@
 	import { app, refresh, sidebarOf, personOfAccount } from '#lib/app.svelte.js';
 	import { getLibrary, getVersion, logout, putLibrary, type Theme } from '#lib/api.js';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
+	import Segmented from '#lib/components/Segmented.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import PlanDialog from '#lib/components/PlanDialog.svelte';
@@ -134,16 +135,7 @@
 					<h3>{text.theme}</h3>
 					<p>{text.themeDesc}</p>
 				</div>
-				<div class="segments" role="radiogroup" aria-label={text.theme}>
-					{#each choices as c (c.value)}
-						<button
-							role="radio"
-							aria-checked={theme.value === c.value}
-							class:on={theme.value === c.value}
-							onclick={() => setTheme(c.value)}><Icon name={c.icon} size={14} />{c.label}</button
-						>
-					{/each}
-				</div>
+				<Segmented options={choices} bind:selected={() => theme.value, setTheme} />
 			</div>
 		</div>
 	</section>
@@ -264,37 +256,6 @@
 		font-family: var(--font-mono);
 		overflow-wrap: anywhere;
 		user-select: text;
-	}
-	.segments {
-		display: flex;
-		gap: 2px;
-		padding: 2px;
-		border-radius: 8px;
-		background: var(--soft);
-		border: 1px solid var(--border);
-	}
-	.segments button {
-		height: 28px;
-		padding: 0 12px;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		border-radius: 6px;
-		font-size: var(--text-callout);
-		font-weight: 500;
-		color: var(--text);
-	}
-	.segments button :global(svg) {
-		color: var(--muted);
-	}
-	.segments button.on {
-		background: var(--surface);
-		box-shadow: 0 1px 2px #0a0a1a1f;
-		color: var(--fg);
-		font-weight: 600;
-	}
-	.segments button.on :global(svg) {
-		color: var(--fg);
 	}
 	.danger,
 	.link {
