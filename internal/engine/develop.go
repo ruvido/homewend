@@ -698,7 +698,7 @@ var developFile = thumb.Develop
 func develop(ctx context.Context, j rawJob, background bool) {
 	queuedAs := j
 	if background {
-		waitWhile(ctx, 50*time.Millisecond, func() bool { return len(thumbSlots) > 0 })
+		waitWhile(ctx, func() bool { return len(thumbSlots) > 0 })
 	}
 	long := thumb.PreviewSize
 	if j.full {

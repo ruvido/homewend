@@ -701,20 +701,50 @@ func GiveDates(photos []library.Key, when time.Time) (int, error) {
 // thumbSlots keeps thumbnails from taking every core while a grid scrolls.
 var thumbSlots = make(chan struct{}, max(1, runtime.NumCPU()-1))
 
+// letGo wakes those waitWhile holds back. Every place that lets go of what
+// a busy reads calls it: a slot of thumbSlots, a turn counted in othersAsked
+// or aheadMaking, a screen copy ended.
+var letGo = struct {
+	sync.Mutex
+	c chan struct{} // closed at the next let go; nil while no one waits
+}{}
+
+// wakeWaiters wakes the waiters of letGo.
+func wakeWaiters() {
+	letGo.Lock()
+	if letGo.c != nil {
+		close(letGo.c)
+		letGo.c = nil
+	}
+	letGo.Unlock()
+}
+
+// letGoBackstop is how often waitWhile looks again with nothing let go: a
+// place that forgot wakeWaiters would only slow it, never hold it for ever.
+const letGoBackstop = time.Second
+
 // waitWhile waits while busy says others' pictures are being made, looking
-// again every so often; ctx's error when it ends first.
-// shortcut: it polls; a signal at each slot, turn and count let go would wake
-// it at once, but one place that forgot to send it would leave it waiting for
-// ever. Worth it if the pause between two pictures is ever measured to matter.
-func waitWhile(ctx context.Context, every time.Duration, busy func() bool) error {
-	for busy() {
+// again each time something is let go (wakeWaiters); ctx's error when it ends
+// first.
+func waitWhile(ctx context.Context, busy func() bool) error {
+	for {
+		// Taken before busy looks, so a let go between the two still wakes it.
+		letGo.Lock()
+		if letGo.c == nil {
+			letGo.c = make(chan struct{})
+		}
+		woken := letGo.c
+		letGo.Unlock()
+		if !busy() {
+			return nil
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(every):
+		case <-woken:
+		case <-time.After(letGoBackstop):
 		}
 	}
-	return nil
 }
 
 // Thumbnail returns the file of a photo's thumbnail with the edit asked, ""
@@ -999,7 +1029,7 @@ func cached(ctx context.Context, dir madeDir, k library.Key, with drawing, sourc
 	case <-ctx.Done():
 		return "", false, ctx.Err()
 	}
-	defer func() { <-thumbSlots }()
+	defer func() { <-thumbSlots; wakeWaiters() }()
 	if there(name) { // made while this one waited
 		return dst, kept, nil
 	}

@@ -423,26 +423,25 @@ func (l *phoneLoad) screenEnded() {
 	l.Lock()
 	l.screens--
 	l.Unlock()
+	wakeWaiters()
 }
-
-// screenWait is how often a screen copy held back looks again.
-const screenWait = 20 * time.Millisecond
 
 // phoneTurn waits for phone's turn to have a picture made, or a file read.
 func phoneTurn(ctx context.Context, phone Phone) (end func(), err error) {
 	othersAsked.Add(1)
+	answered := func() { othersAsked.Add(-1); wakeWaiters() }
 	mine, err := making.take(ctx, phone.ID)
 	if err != nil {
-		othersAsked.Add(-1)
+		answered()
 		return nil, err
 	}
 	all, err := allMaking.take(ctx, "")
 	if err != nil {
 		mine()
-		othersAsked.Add(-1)
+		answered()
 		return nil, err
 	}
-	return func() { all(); mine(); othersAsked.Add(-1) }, nil
+	return func() { all(); mine(); answered() }, nil
 }
 
 // screenTurn is phoneTurn for a screen copy: as many of a phone's at once as
@@ -454,7 +453,7 @@ func screenTurn(ctx context.Context, phone Phone) (end func(), err error) {
 		return nil, err
 	}
 	l := loadOf(phone)
-	if err := waitWhile(ctx, screenWait, func() bool { return !l.screenGoes() }); err != nil {
+	if err := waitWhile(ctx, func() bool { return !l.screenGoes() }); err != nil {
 		mine()
 		return nil, err
 	}

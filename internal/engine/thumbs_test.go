@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,5 +257,36 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 	pass()
 	if kept := thumb.Kept(folder); len(kept) != 0 {
 		t.Errorf("copies made for a size no phone asks: %v", kept)
+	}
+}
+
+// A wait for others' pictures ends as soon as what it waits on is let go,
+// well before the backstop, and at once when its ctx ends.
+func TestWaitWhileWakesWhenLetGo(t *testing.T) {
+	var busy atomic.Bool
+	busy.Store(true)
+	ended := make(chan error, 1)
+	began := time.Now()
+	go func() { ended <- waitWhile(context.Background(), busy.Load) }()
+	time.Sleep(20 * time.Millisecond)
+	busy.Store(false)
+	wakeWaiters()
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took >= letGoBackstop/2 {
+		t.Errorf("woken after %v, not when let go", took)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { ended <- waitWhile(ctx, func() bool { return true }) }()
+	time.Sleep(20 * time.Millisecond)
+	began = time.Now()
+	cancel()
+	if err := <-ended; err != context.Canceled {
+		t.Fatalf("ended with %v, not its ctx's end", err)
+	}
+	if took := time.Since(began); took >= letGoBackstop/2 {
+		t.Errorf("ended %v after its ctx", took)
 	}
 }
