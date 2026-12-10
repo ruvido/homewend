@@ -118,22 +118,23 @@ func BackupPaused(phone Phone, paused bool) {
 // and whether it is paused: written when a run is asked, halts or ends, not
 // at each photo. A left below 0 keeps the one written.
 func noteHalt(id string, left int, paused bool) {
+	errUnchanged := errors.New("nothing to write")
 	_, err := UpdatePhones(func(p *Phones) error {
 		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
 		if i < 0 {
-			return errSeen
+			return errUnchanged
 		}
 		ph := &p.Phones[i]
 		if left < 0 {
 			left = ph.Left
 		}
 		if ph.Left == left && ph.Paused == paused {
-			return errSeen
+			return errUnchanged
 		}
 		ph.Left, ph.Paused = left, paused
 		return nil
 	})
-	if err != nil && !errors.Is(err, errSeen) {
+	if err != nil && !errors.Is(err, errUnchanged) {
 		log.Printf("phone %s: what is left not kept: %v", id, err)
 	}
 }
