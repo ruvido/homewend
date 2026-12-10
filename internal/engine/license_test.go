@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -294,6 +295,24 @@ func TestPermitsRenewedDaily(t *testing.T) {
 	keepPermits()
 	if n := s.Count("/v1/refresh"); n != 2 {
 		t.Errorf("%d refreshes after a day, want 2", n)
+	}
+}
+
+// Rounds started together ask the server once: a seat is released once, the
+// permits refreshed once.
+func TestKeepPermitsRunsOneAtATime(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Plans[key.ID()] = "family"
+	pairPhone(t, "install-1")
+	UpdatePhones(func(p *Phones) error { p.Release = []string{"gone"}; return nil })
+	var rounds sync.WaitGroup
+	for range 4 {
+		rounds.Go(keepPermits)
+	}
+	rounds.Wait()
+	if r, f := s.Count("/v1/release"), s.Count("/v1/refresh"); r != 1 || f != 1 {
+		t.Errorf("%d releases and %d refreshes, want 1 and 1", r, f)
 	}
 }
 

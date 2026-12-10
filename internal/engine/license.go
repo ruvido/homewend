@@ -312,7 +312,13 @@ func KeepPermits(ctx context.Context) {
 	}
 }
 
+// keeping lets one keepPermits run at a time: the hourly round, a release
+// and a restore may start it together, and each would ask the server again.
+var keeping sync.Mutex
+
 func keepPermits() {
+	keeping.Lock()
+	defer keeping.Unlock()
 	releaseSeats()
 	p, err := LoadPhones()
 	if err != nil {
