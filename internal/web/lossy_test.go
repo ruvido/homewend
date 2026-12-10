@@ -259,13 +259,20 @@ func (r *ramp) came(n int64, took time.Duration) {
 	r.speeds = nil
 	r.said += fmt.Sprintf("%.0fs %d→%.0fB/s each; ", time.Since(r.start).Seconds(), r.workers, speed)
 	switch {
+	case r.settled && r.before == 0:
+		r.before = speed
 	case r.settled:
-		if speed < r.before*5/8 || speed > r.before*8/5 {
+		switch {
+		case speed >= r.before*5/8 && (r.workers >= rampMost || speed <= r.before*8/5):
+			r.once = false
+		case r.once:
 			r.settled, r.once, r.before, r.skip, r.workers = false, false, 0, 4*rampFirst, rampFirst
 			r.said += "again; "
+		default:
+			r.once = true
 		}
 	case r.before > 0 && speed < r.before*5/8:
-		r.settle(r.workers/2, r.before)
+		r.settle(r.workers/2, 0)
 	case r.before > 0 && !r.once:
 		r.once = true
 	case r.workers >= rampMost:
@@ -276,8 +283,8 @@ func (r *ramp) came(n int64, took time.Duration) {
 }
 
 func (r *ramp) settle(n int, speed float64) {
+	r.settled, r.once, r.before = true, false, speed
 	if n != r.workers {
-		r.skip, r.workers = r.workers, n
+		r.skip, r.workers, r.before = r.workers, n, 0
 	}
-	r.settled, r.before = true, speed
 }
