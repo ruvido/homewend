@@ -8,17 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ruvido/homewend/internal/engine/enginetest"
 )
 
-// config makes a config directory of its own for the test, and returns
-// homewend's folder in it. os.UserConfigDir reads XDG_CONFIG_HOME on Linux,
-// HOME on macOS and AppData on Windows: each is pointed away from the user's.
+// config makes a config directory of its own for the test
+// (enginetest.Config), and returns homewend's folder in it.
 func config(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", root)
+	enginetest.Config(t)
 	// Runs before the TempDirs go: their removal was set first.
 	t.Cleanup(Settle)
 	dir, err := configDir()

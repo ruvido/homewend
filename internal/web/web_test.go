@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 
 	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/engine/enginetest"
 	"github.com/ruvido/homewend/internal/session"
 )
 
@@ -24,10 +25,7 @@ import (
 // waits for its work in the background before the folder goes.
 func config(t *testing.T) {
 	t.Helper()
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AppData", cfg)
+	enginetest.Config(t)
 	t.Cleanup(engine.Settle)
 }
 
