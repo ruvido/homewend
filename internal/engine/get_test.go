@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -100,5 +101,27 @@ func TestADownloadRefusesAProfileOutsideTheLibrary(t *testing.T) {
 		if _, err := g.Run(context.Background(), nil, nil); !errors.Is(err, ErrBadProfile) {
 			t.Errorf("profile %q: %v, want ErrBadProfile", profile, err)
 		}
+	}
+}
+
+// A file half written by a crash before this run goes at the next write
+// beside it; one being written now stays.
+func TestWriteJSONTidiesWhatACrashLeft(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "phones.json")
+	old, now := path+".123.tmp", path+".456.tmp"
+	for _, f := range []string{old, now} {
+		os.WriteFile(f, nil, 0o600)
+	}
+	before := started.Add(-time.Hour)
+	os.Chtimes(old, before, before)
+	if err := writeJSON(path, map[string]int{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the crash's file stayed")
+	}
+	if _, err := os.Stat(now); err != nil {
+		t.Error("a file being written went")
 	}
 }
