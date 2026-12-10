@@ -96,7 +96,8 @@ func permitOf(t *testing.T, permit string, phone Phone) license.Permit {
 func TestATrialAsAPhonePairs(t *testing.T) {
 	s := licensed(t)
 	phone := pairPhone(t, "install-1")
-	if s.Count("/v1/license") != 1 || s.Count("/v1/seat") != 0 || s.Count("/v1/trial") != 1 {
+	// The seat is asked first: refused for no license, the trial.
+	if s.Count("/v1/license") != 1 || s.Count("/v1/seat") != 1 || s.Count("/v1/trial") != 1 {
 		t.Errorf("calls: %v", s.Calls)
 	}
 	permitOf(t, phone.Permit, phone)
@@ -567,35 +568,51 @@ func TestCheckWords(t *testing.T) {
 }
 
 // A beta library that bought Lifetime keeps the seat seen last: a phone
-// pairing into another person's is refused no_seat, and gets the seat as
-// soon as the phone that has it is unpaired (LC5b).
+// pairing into another person's is refused no_seat; each phone unpaired
+// makes it ask again at once, refused again while another still has the
+// seat, and given it once none does (LC5b).
 func TestUnpairMakesRoomAtOnce(t *testing.T) {
 	s := licensed(t)
 	key, _ := libraryKey(true)
 	s.Beta = true
 	pairInto(t, "ron", "install-1")
 	luca := pairInto(t, "luca", "install-2")
+	mia := pairInto(t, "mia", "install-3")
 	s.Lock()
 	s.Plans[key.ID()] = "lifetime"
 	s.Unlock()
-	phone := pairInto(t, "ron", "install-3")
+	phone := pairInto(t, "ron", "install-4")
 	if phone.Permit != "" || phone.PermitError != "no_seat" {
 		t.Fatalf("permit %q, error %q; want none and no_seat", phone.Permit, phone.PermitError)
+	}
+	// settled is the phone once its ask again is answered.
+	settled := func() Phone {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			p, _ := LoadPhones()
+			i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID })
+			if !p.Phones[i].waiting() {
+				return p.Phones[i]
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%+v never asked again", p.Phones[i])
+			}
+		}
 	}
 	if err := Unpair(luca.ID, "computer"); err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		p, _ := LoadPhones()
-		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID })
-		if p.Phones[i].Permit != "" && p.Phones[i].PermitError == "" && !p.Phones[i].waiting() {
-			permitOf(t, p.Phones[i].Permit, phone)
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatalf("%+v got no seat once another was unpaired", p.Phones[i])
-		}
+	if got := settled(); got.Permit != "" || got.PermitError != "no_seat" {
+		t.Errorf("with mia's seat still in use: %+v", got)
 	}
+	if err := Unpair(mia.ID, "computer"); err != nil {
+		t.Fatal(err)
+	}
+	got := settled()
+	if got.Permit == "" || got.PermitError != "" {
+		t.Fatalf("%+v got no seat once none other was in use", got)
+	}
+	permitOf(t, got.Permit, phone)
 }
 
 // The plans' prices are asked once an hour, whoever asks; with no answer

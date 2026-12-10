@@ -139,12 +139,10 @@ var phonesMu sync.Mutex
 
 // pairing is the one code shown on the computer, and the profile chosen
 // before it: a new code replaces it, a phone that uses it ends it. The
-// phone's id is made with it; trial is a library with no license, whose
-// phone asks for one as it pairs.
+// phone's id is made with it.
 var pairing struct {
 	sync.Mutex
 	code, profile, phone string
-	trial                bool
 	until                time.Time
 }
 
@@ -215,8 +213,7 @@ func StartPairing(profile string) (string, error) {
 	// The seats of phones removed go back first: the one the phone will ask
 	// for may be theirs (LC5b, a phone unpaired to make room).
 	releaseSeats()
-	trial, err := roomFor(profile)
-	if err != nil {
+	if err := roomFor(profile); err != nil {
 		return "", err
 	}
 	pairing.Lock()
@@ -226,7 +223,6 @@ func StartPairing(profile string) (string, error) {
 		return "", context.Canceled
 	}
 	pairing.code, pairing.profile, pairing.until = rand.Text(), profile, time.Now().Add(codeLife)
-	pairing.trial = trial
 	return pairing.code, nil
 }
 
@@ -244,7 +240,7 @@ func Pair(code, name, install string) (Phone, string, error) {
 	pairing.Lock()
 	ok := pairing.code != "" && time.Now().Before(pairing.until) &&
 		subtle.ConstantTimeCompare([]byte(code), []byte(pairing.code)) == 1
-	profile, id, trial := pairing.profile, pairing.phone, pairing.trial
+	profile, id := pairing.profile, pairing.phone
 	if ok {
 		pairing.code, pairing.phone = "", ""
 	}
@@ -253,14 +249,13 @@ func Pair(code, name, install string) (Phone, string, error) {
 		return Phone{}, "", ErrBadCode
 	}
 	token := rand.Text()
-	// The server away, the seat, or the trial if it says there is no
-	// license, is asked for at hello and by the hour.
+	// Its seat, or the trial if there is no license; the server away, asked
+	// for at hello and by the hour.
 	phone := askPermit(Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Device: install,
-		Seat: !trial, Install: install})
+		Seat: true, Install: install, OwnerID: ownerFor(profile)})
 	_, err := UpdatePhones(func(p *Phones) error {
 		phone.Name = p.freeName(profile, name, install)
 		p.Phones = append(p.Phones, phone)
-		phone.OwnerID, _ = p.ownerOf(profile)
 		return nil
 	})
 	return phone, token, err

@@ -50,8 +50,7 @@ type Status struct {
 		Phone   string `json:"phone"`
 		Expires int64  `json:"expires"`
 	} `json:"phones"`
-	// People are the persons with a seat under the plan, by owner id, and
-	// the phone changes each has left in the last 12 months.
+	// People are the persons with a seat under the plan.
 	People []Person `json:"people"`
 	// Manage is the seller's page to cancel or change a monthly or yearly
 	// plan; nil for any other.
@@ -61,8 +60,7 @@ type Status struct {
 // Person is a person with a seat, by the owner id of the profile their
 // phone backs up into.
 type Person struct {
-	Owner   string `json:"owner"`
-	Changes int    `json:"changes"` // phone changes left in the last 12 months
+	Owner string `json:"owner"`
 }
 
 // Paid is a license bought and standing, which gives seats; a trial or none
