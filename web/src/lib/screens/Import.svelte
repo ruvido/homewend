@@ -126,6 +126,16 @@
 			// The engine answers within a second; the next ask will do.
 		}
 	}
+	// Stop: the engine answers where it stands, the look back at the start;
+	// unanswered, the next ask shows it.
+	async function stop(choose = false) {
+		try {
+			im = await stopImport();
+			if (choose) choosing = true;
+		} catch {
+			// The engine answers within a second; the next ask will do.
+		}
+	}
 	// The engine has answered once: the step shown is the right one.
 	let ready = $state(false);
 	onMount(() => {
@@ -412,7 +422,7 @@
 		<!-- An app's library is read twice over, records then files: one number, as the bar, not a count started again. -->
 		{#if im.catalogued}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b><span>{text.lookDone}</span></div></div>
 		{:else if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.filesRead}</span></div></div>{/if}
-		<div class="actions"><SecondaryButton onclick={() => stopImport().then((s) => ((im = s), (choosing = true)))}>{text.importStop}</SecondaryButton></div>
+		<div class="actions"><SecondaryButton onclick={() => stop(true)}>{text.importStop}</SecondaryButton></div>
 	{:else if view === 'plan' && plan && im && picking !== null && plan.groups.some((g) => g.folder === picking)}
 		<ImportPick
 			group={plan.groups.find((g) => g.folder === picking)!}
@@ -547,7 +557,7 @@
 					{#if im.bytes > 0}<div><b>{bytes(im.moved)}</b><span>{text.ofN(bytes(im.bytes))}</span></div>{/if}
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
 				</div>
-				<div class="actions"><SecondaryButton onclick={() => stopImport().then((s) => (im = s))}>{text.importStop}</SecondaryButton></div>
+				<div class="actions"><SecondaryButton onclick={() => stop()}>{text.importStop}</SecondaryButton></div>
 				{#if latest.length > 0 && Object.keys(im.filed ?? {}).length > 0}<Arrived label={text.importArrived} photos={latest} />{/if}
 			</div>
 			{@render filedYears(false)}
@@ -565,7 +575,7 @@
 		<div class="actions">
 			<!-- A card is found again by itself; a disk or a share, once back, is carried on from here. -->
 			{#if !isCard}<PrimaryButton onclick={carryOn}>{text.carryOn}</PrimaryButton>{/if}
-			<SecondaryButton onclick={() => stopImport().then((s) => (im = s))}
+			<SecondaryButton onclick={() => stop()}
 				>{im.kind === 'plan' ? text.importStop : text.importEndWithout}</SecondaryButton
 			>
 		</div>
