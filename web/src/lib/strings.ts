@@ -728,7 +728,7 @@ export const text = {
 	// The plan (docs/license.md; boards LC1–LC7).
 	plan: 'PLAN',
 	planNames: { none: 'No plan', trial: 'Trial', beta: 'Beta', monthly: 'Monthly', yearly: 'Yearly', lifetime: 'Lifetime', family: 'Family' },
-	planPhones: (n: number, of: number) => `${n} of ${count(of, 'phone')}`,
+	planPeople: (n: number, of: number) => `${n} of ${count(of, 'person', 'people')}`,
 	daysLeft: (n: number) => `${count(n, 'day')} left`,
 	betaFree: 'Free during the beta',
 	betaStrip: (on: string) => `The beta ends on ${on}.`,
@@ -750,7 +750,7 @@ export const text = {
 		{ plan: 'monthly', label: 'Monthly', detail: 'Renews every month', per: '/ month' },
 		{ plan: 'yearly', label: 'Yearly', detail: 'Renews every year', per: '/ year' },
 		{ plan: 'lifetime', label: 'Lifetime', detail: 'Pay once', per: '' },
-		{ plan: 'family', label: 'Family', detail: '4 phones · pay once', per: '' }
+		{ plan: 'family', label: 'Family', detail: '4 people · pay once', per: '' }
 	],
 	saves: (detail: string, pct: number) => `${detail} · save ${pct}%`,
 	// LC1g: the beta's offer, each plan from its full price.
@@ -760,7 +760,7 @@ export const text = {
 		monthly: (was: string) => `Until the beta ends, then ${was}`,
 		yearly: (was: string) => `First year, then ${was}`,
 		lifetime: () => 'Pay once, keep it forever',
-		family: () => 'Lifetime, 4 phones'
+		family: () => 'Lifetime, 4 people'
 	},
 	bestValue: (pct: number) => `Best value · −${pct}%`,
 	pricesWithVat: 'Prices include VAT.',
