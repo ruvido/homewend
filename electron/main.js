@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const { cookieOf, pathsAsk, pathsIn } = require('./paths.js');
 const readline = require('node:readline');
 const util = require('node:util');
 const { autoUpdater } = require('electron-updater');
@@ -251,21 +252,12 @@ async function open() {
 	// on Linux), and one write puts every entry on the clipboard at once.
 	// Only the engine's: its paths, and its picture.
 	ipcMain.handle('copy-files', async (_event, files, picture) => {
-		const ours = (u, route) =>
-			typeof u === 'string' && URL.canParse(u) && new URL(u).origin === new URL(url).origin && new URL(u).pathname.startsWith(route);
-		if (!Array.isArray(files) || !files.every((f) => ours(f, '/api/path/')) || (picture && !ours(picture, '/api/preview/'))) return false;
-		// Node's fetch has none of the window's cookies: the engine's token,
-		// from its address, goes as the cookie the engine sets for the page.
-		const ask = (u, init = {}) => fetch(u, { ...init, headers: { ...init.headers, Cookie: 'homewend=' + new URL(url).searchParams.get('t') } });
-		// Asked in one request: a whole library selected is one ask, not one
-		// per photo. A file gone from the disk is left out.
-		const keys = files.map((f) => {
-			const u = new URL(f);
-			return { hash: decodeURIComponent(u.pathname.slice('/api/path/'.length)), profile: u.searchParams.get('profile') ?? '' };
-		});
-		const r = await ask(new URL('/api/paths', url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(keys) });
-		const paths = r.ok ? (await r.json())?.paths : undefined;
-		if (!Array.isArray(paths)) return false;
+		const asked = pathsAsk(url, files, picture);
+		if (!asked) return false;
+		// A file gone from the disk is left out.
+		const r = await fetch(asked.url, asked.init);
+		const paths = r.ok ? pathsIn(await r.json()) : undefined;
+		if (!paths) return false;
 		const here = await Promise.all(paths.map((p) => typeof p === 'string' && p !== '' && fs.promises.access(p).then(() => true, () => false)));
 		const uris = paths.filter((_, i) => here[i]).map((p) => pathToFileURL(p).href);
 		if (!uris.length) return false;
@@ -275,7 +267,7 @@ async function open() {
 		// On macOS the picture would be a pasteboard item of its own beside the
 		// file's, and a mail or a chat would take both: there the file alone.
 		if (picture && process.platform !== 'darwin') {
-			const r = await ask(picture);
+			const r = await fetch(picture, { headers: cookieOf(url) });
 			if (r.ok) item['image/jpeg'] = await r.blob();
 		}
 		await clipboard.write([new ClipboardItem(item)]);

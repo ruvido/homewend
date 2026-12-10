@@ -23,6 +23,7 @@
 		"files": [
 			"main.js",
 			"preload.js",
+			"paths.js",
 			"tokens.json",
 			"build/icon.png"
 		],
