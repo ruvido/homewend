@@ -789,20 +789,21 @@ func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive st
 	// The catalog the edits were read in finds the file too, once: it is
 	// not held while the picture waits for its turn and is drawn.
 	open := c
-	defer func() {
+	release := func() {
 		if open != nil {
 			open.Close()
+			open = nil
 		}
-	}()
+	}
+	defer release()
 	its, all, err := editsOf(c, k, asked)
 	if err != nil {
 		return "", false, err
 	}
 	edited := func() (string, string, error) {
-		if c := open; c != nil {
-			open = nil
-			defer c.Close()
-			return pictureFrom(c, root, k, os.Stat)
+		if open != nil {
+			defer release()
+			return pictureFrom(open, root, k, os.Stat)
 		}
 		return source()
 	}
@@ -815,6 +816,7 @@ func picture(ctx context.Context, dir madeDir, k library.Key, asked, positive st
 			return "", false, err
 		}
 	}
+	release()
 	file, _, err = plain()
 	return file, false, err
 }
