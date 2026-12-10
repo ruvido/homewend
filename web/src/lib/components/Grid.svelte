@@ -457,19 +457,23 @@
 	.video {
 		display: grid;
 		color: var(--on-photo);
-		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 	}
 	.owners {
 		display: flex;
 	}
-	/* The design system's tile marks (GV1): a heart in its shadow, RAW on its scrim. */
+	/* The design system's tile marks (GV1): an icon in its shadow, RAW on its scrim. */
+	.video,
+	.heart,
+	.marks,
+	.pick {
+		filter: drop-shadow(0 0 var(--space-2) var(--scrim)) drop-shadow(0 var(--size-hairline) var(--space-2) var(--scrim));
+	}
 	.heart {
 		position: absolute;
 		left: var(--space-6);
 		bottom: var(--space-6);
 		display: grid;
 		color: var(--on-photo);
-		filter: drop-shadow(0 0 var(--space-2) var(--scrim)) drop-shadow(0 var(--size-hairline) var(--space-2) var(--scrim));
 	}
 	.raw {
 		padding: 0 var(--space-4);
@@ -488,7 +492,6 @@
 		display: flex;
 		gap: var(--space-4);
 		color: var(--on-photo);
-		filter: drop-shadow(0 1px var(--space-2) var(--scrim));
 	}
 	.owners .avatar {
 		width: var(--space-20);
@@ -506,7 +509,6 @@
 		left: var(--space-8);
 		display: grid;
 		color: var(--on-photo);
-		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 	}
 	.tile.on {
 		background: var(--accent-soft);
