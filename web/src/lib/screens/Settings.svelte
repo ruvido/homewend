@@ -46,23 +46,31 @@
 	});
 	const action = $derived(planAction(l));
 
+	// The page has no line for a failure: an engine that does not answer
+	// leaves what was shown.
 	onMount(async () => {
 		lookLicense();
-		({ dir, free } = await getLibrary());
-		version = (await getVersion()).version;
+		try {
+			({ dir, free } = await getLibrary());
+			version = (await getVersion()).version;
+		} catch {}
 	});
 
 	async function change() {
-		const picked = await window.shell?.chooseFolder(dir);
-		if (picked) {
-			await putLibrary(picked);
-			({ dir, free } = await getLibrary());
-		}
+		try {
+			const picked = await window.shell?.chooseFolder(dir);
+			if (picked) {
+				await putLibrary(picked);
+				({ dir, free } = await getLibrary());
+			}
+		} catch {}
 		await refresh();
 	}
 
 	async function purge(id: string) {
-		await logout(id);
+		try {
+			await logout(id);
+		} catch {}
 		await refresh();
 		if ((app.overview?.accounts.length ?? 0) === 0) goto('/');
 	}

@@ -199,8 +199,14 @@
 		if (!p) return;
 		const photo = p;
 		zoomed = asked = null;
-		onturned?.(photo.id, await turnPhoto(photo, right));
+		try {
+			onturned?.(photo.id, await turnPhoto(photo, right));
+		} catch {
+			notTurned = photo.id;
+		}
 	}
+	// The photo whose turn was not kept: said while it is shown.
+	let notTurned = $state('');
 	let pan = $state<HTMLDivElement>();
 	let asked = $state<{ src: string; fx: number; fy: number } | null>(null);
 	// w × h the picture as shown, turned; iw × ih the picture itself.
@@ -312,11 +318,14 @@
 		const at = id;
 		const of = untrack(() => p);
 		wasAt = '';
+		about = null;
 		if (!of) return;
 		if (missing)
-			pathOf(of).then((r) => {
-				if (id === at) wasAt = r.path;
-			});
+			pathOf(of)
+				.then((r) => {
+					if (id === at) wasAt = r.path;
+				})
+				.catch(() => {});
 		getAbout(of).then((a) => {
 			if (id !== at) return;
 			about = a;
@@ -422,7 +431,7 @@
 				<button class="pill" onclick={() => (takingOut = true)}>{text.takeOutOne}</button>
 			{:else}
 				<!-- Clicked, it gives the focus back: ←, → and Space are the viewer's keys. -->
-				{#if failed}<span class="failed">{failed}</span>{/if}
+				{#if failed || notTurned === id}<span class="failed">{failed || text.notSaved}</span>{/if}
 				<!-- Pressed, it keeps no focus: Space is the viewer's. -->
 				{#if p.live}
 					<button class="pill live" aria-pressed={playing} onpointerenter={() => (playing = true)} onpointerdown={(e) => (e.preventDefault(), (playing = true))} onpointerleave={() => (playing = false)}><Icon name="broadcast" size={14} />{text.live}</button>

@@ -155,7 +155,10 @@
 		picked = i;
 		setTimeout(() => {
 			back();
-			item.run();
+			// What an item could not do, it says itself where it can; the rest is not left unhandled.
+			Promise.resolve()
+				.then(item.run)
+				.catch(() => {});
 		}, ms('motion-fast'));
 	}
 </script>

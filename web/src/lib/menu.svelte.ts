@@ -22,6 +22,8 @@ export class Opener<T> {
 		try {
 			const value = await load();
 			if (this.#opening === anchor && anchor.isConnected) this.menu = { ...value, anchor };
+		} catch {
+			// The engine did not answer: no menu opens.
 		} finally {
 			removeEventListener('pointerdown', dismiss, { capture: true });
 			removeEventListener('keydown', dismiss, { capture: true });
