@@ -112,7 +112,7 @@ export async function keepName(typed: string) {
 
 /** Photos put in the album id. */
 export async function addTo(id: string, photos: PhotoKey[]) {
-	await changeAlbums([{ id, in: photos }]);
+	await move(photos, '', id);
 	used(id);
 }
 
