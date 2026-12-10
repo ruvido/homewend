@@ -108,13 +108,15 @@ func libraryKey(create bool) (*license.Key, error) {
 }
 
 // licenseCall is a call to the license server with the chosen library's
-// key, bounded by licenseWait; none when the library has no key.
+// key, bounded by licenseWait, and ended at quitting (StopBackground): the
+// server away, the app does not wait for it to close; none when the library
+// has no key.
 func licenseCall(create bool, call func(context.Context, *license.Key) error) error {
 	key, err := libraryKey(create)
 	if err != nil || key == nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), licenseWait)
+	ctx, cancel := context.WithTimeout(backgroundCtx(), licenseWait)
 	defer cancel()
 	return call(ctx, key)
 }

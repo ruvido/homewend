@@ -6,6 +6,8 @@ package engine
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
 	"slices"
@@ -329,6 +331,31 @@ func TestAskPermitOfAnOwnerWritesNoPhones(t *testing.T) {
 	askPermit(phone)
 	if after, _ := os.Stat(path); !os.SameFile(before, after) {
 		t.Error("phones.json written by a phone with its owner")
+	}
+}
+
+// Quitting while the server does not answer ends the round at once, and the
+// seat still to give back stays to give back.
+func TestQuittingEndsAPermitRound(t *testing.T) {
+	licensed(t)
+	libraryKey(true)
+	hung := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-hung }))
+	defer slow.Close()
+	defer close(hung)
+	was := license.BaseURL
+	license.BaseURL = slow.URL
+	defer func() { license.BaseURL = was }()
+	UpdatePhones(func(p *Phones) error { p.Release = []string{"gone"}; return nil })
+	background.Go(keepPermits)
+	time.Sleep(100 * time.Millisecond) // the release asked
+	shut, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := StopBackground(shut); err != nil {
+		t.Fatalf("quitting waited for the server: %v", err)
+	}
+	if p, _ := LoadPhones(); len(p.Release) != 1 {
+		t.Errorf("to release %v, want gone kept", p.Release)
 	}
 }
 
