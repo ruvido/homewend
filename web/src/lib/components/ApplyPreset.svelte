@@ -5,6 +5,7 @@
 <script lang="ts">
 	import { adjustPhotos, getSettings, photosIn, type GridPhoto, type Preset, type Shown, type Undo } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
+	import Choices from './Choices.svelte';
 	import Dialog from './Dialog.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
@@ -32,12 +33,9 @@
 </script>
 
 <Dialog title={text.applyPresetTo(photosIn(photos))} oncancel={() => onclose()}>
-	{#if presets.length === 0 && !failed}<p class="none">{text.noPresets}</p>{/if}
-	<div class="presets" role="radiogroup">
-		{#each presets as p (p.id)}
-			<button role="radio" aria-checked={picked?.id === p.id} onclick={() => (picked = p)}>{p.name}</button>
-		{/each}
-	</div>
+	{#if presets.length}
+		<Choices label={text.presets} items={presets.map((p) => ({ key: p.id, label: p.name }))} chosen={picked?.id ?? ''} onpick={(k) => (picked = presets.find((p) => p.id === k))} />
+	{:else if !failed}<p class="none">{text.noPresets}</p>{/if}
 	{#if failed}<p class="failed">{failed}</p>{/if}
 	{#snippet actions()}
 		<SecondaryButton onclick={() => onclose()}>{text.cancel}</SecondaryButton>
@@ -46,25 +44,6 @@
 </Dialog>
 
 <style>
-	.presets {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-4);
-	}
-	button {
-		height: var(--size-row-single);
-		padding: 0 var(--space-12);
-		border-radius: var(--radius-8);
-		text-align: left;
-		color: var(--fg);
-		font-size: var(--text-body);
-		transition: background var(--motion-fast) var(--ease-out);
-	}
-	button[aria-checked='true'] {
-		background: var(--accent-soft);
-		color: var(--accent);
-		font-weight: var(--weight-semibold);
-	}
 	.none {
 		color: var(--muted);
 	}
