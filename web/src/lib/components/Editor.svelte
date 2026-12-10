@@ -443,11 +443,8 @@
 	}
 
 	function key(e: KeyboardEvent) {
-		// A dialog has the keys; Esc is its Cancel.
-		if (naming !== null || deleting) {
-			if (e.key === 'Escape') naming = deleting = null;
-			return;
-		}
+		// A dialog has the keys.
+		if (naming !== null || deleting) return;
 		// A menu has the keys.
 		if (versionsAt || aspectAt || presetMenu) return;
 		const mod = e.metaKey || e.ctrlKey;
@@ -638,7 +635,7 @@
 		<Menu items={[{ label: text.deleteEllipsis, danger: true, run: () => void (deleting = p) }]} anchor={presetMenu.anchor} onclose={() => (presetMenu = null)} />
 	{/if}
 	{#if naming !== null}
-		<Dialog title={text.savePreset}>
+		<Dialog title={text.savePreset} oncancel={() => (naming = null)}>
 			<form onsubmit={(e) => (e.preventDefault(), savePreset())}>
 				<label class="field"><span>{text.presetName}</span><input bind:value={naming} spellcheck="false" autocomplete="off" /></label>
 			</form>
@@ -650,7 +647,7 @@
 	{/if}
 	{#if deleting}
 		{@const p = deleting}
-		<Dialog title={text.deletePresetAsk(p.name)}>
+		<Dialog title={text.deletePresetAsk(p.name)} oncancel={() => (deleting = null)}>
 			<p class="why">{text.deletePresetWhy}</p>
 			{#snippet actions()}
 				<SecondaryButton onclick={() => (deleting = null)}>{text.cancel}</SecondaryButton>

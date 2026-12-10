@@ -113,7 +113,6 @@
 	let takingOut = $state(false);
 	// The photos the Trash showed as Empty was asked: one put in it meanwhile is not deleted.
 	let emptying = $state.raw<PhotoKey[] | null>(null);
-	let emptyBusy = $state(false);
 	let reload = $state(0);
 	// The people hidden: another of them is another list, as a reload is.
 	const hidden = $derived((app.settings.hidden ?? []).join('/'));
@@ -378,13 +377,13 @@
 		reload++;
 		await refresh();
 	}
-	// Esc closes the date's dialog, else lets the photos go, else closes the search; the viewer has its own.
+	// Esc lets the photos go, else closes the search; the viewer and the dialogs have their own.
 	// Ctrl+A or ⌘A picks all the photos shown, Ctrl+F or ⌘F searches them;
 	// Ctrl+[ and Ctrl+] (⌘ on a Mac) turn the ones picked, as in Lightroom;
 	// Delete or ⌫ (⌘⌫ too, as in Photos) asks to delete them.
 	function key(e: KeyboardEvent) {
 		// A dialog or a menu of another part of the window (Rename, whose photos) takes the keys too.
-		const free = open === null && !dating && !asking && !takingOut && !emptying && place.kind !== 'missing' && !document.querySelector('[role=dialog],[role=menu]');
+		const free = open === null && place.kind !== 'missing' && !document.querySelector('[role=dialog],[role=menu]');
 		const ctrl = e.ctrlKey || e.metaKey;
 		if (e.key.toLowerCase() === 'f' && ctrl && free && finder.offered) {
 			e.preventDefault();
@@ -424,14 +423,8 @@
 		}
 		// A menu open takes its own Esc.
 		if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element).closest?.('[role=menu]')) return;
-		if (asking) {
-			e.preventDefault();
-			return void (asking = null);
-		}
-		if (emptying) return void (emptyBusy || (emptying = null));
 		if (open !== null) return;
-		if (dating) dating = null;
-		else if (finder.open && (selected.size === 0 || e.target === finder.input)) finder.close();
+		if (finder.open && (selected.size === 0 || e.target === finder.input)) finder.close();
 		else if (selected.size > 0) selected = new Set();
 	}
 
@@ -673,7 +666,7 @@
 		<!-- A copy is deleted alone, for good (CP5); with photos, they go to the Trash. -->
 		{@const files = asking.photos.filter((p) => !p.copy)}
 		{@const copies = asking.photos.length - files.length}
-		<Dialog title={files.length ? text.trashAsk(photosIn(files)) : text.deleteCopiesAsk(copies)}>
+		<Dialog title={files.length ? text.trashAsk(photosIn(files)) : text.deleteCopiesAsk(copies)} oncancel={() => (asking = null)}>
 			<p>{files.length ? text.trashAskLead + (copies ? ' ' + text.copiesGoLead : '') : text.deleteCopiesLead(copies)}</p>
 			{#if markFailed}<p class="failed">{markFailed}</p>{/if}
 			{#snippet actions()}
@@ -707,7 +700,6 @@
 	{#if emptying}
 		<EmptyTrash
 			photos={emptying}
-			bind:busy={emptyBusy}
 			onclose={() => (emptying = null)}
 			onemptied={(left) => {
 				emptying = left.length > 0 ? left : null;

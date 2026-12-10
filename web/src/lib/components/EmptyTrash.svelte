@@ -11,7 +11,8 @@
 	import SecondaryButton from './SecondaryButton.svelte';
 	import Dialog from './Dialog.svelte';
 
-	let { photos, busy = $bindable(), onclose, onemptied }: { photos: PhotoKey[]; busy: boolean; onclose: () => void; onemptied: (left: PhotoKey[]) => void } = $props();
+	let { photos, onclose, onemptied }: { photos: PhotoKey[]; onclose: () => void; onemptied: (left: PhotoKey[]) => void } = $props();
+	let busy = $state(false);
 	let failed = $state('');
 	// Until the engine says how far it is, none done.
 	const far = $derived(app.emptying ?? { done: 0, of: photos.length });
@@ -37,7 +38,7 @@
 	<PrimaryButton danger onclick={empty}>{text.emptyTrash}</PrimaryButton>
 {/snippet}
 
-<Dialog title={busy ? text.emptyingTrash : text.emptyTrashAsk} actions={busy ? undefined : buttons}>
+<Dialog title={busy ? text.emptyingTrash : text.emptyTrashAsk} actions={busy ? undefined : buttons} oncancel={() => busy || onclose()}>
 	{#if busy}
 		<p>{text.emptyingTrashDone(far.done, far.of)}</p>
 		<div class="track" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={text.emptyingTrash} aria-valuemin={0} aria-valuenow={far.done} aria-valuemax={far.of}>

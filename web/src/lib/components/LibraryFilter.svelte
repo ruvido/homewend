@@ -58,11 +58,9 @@
 		filter = next;
 		asking = null;
 	}
-	// The calendar takes the page's keys; Esc closes it.
+	// The calendar takes the page's keys.
 	function key(e: KeyboardEvent) {
-		if (!asking) return;
-		e.stopPropagation();
-		if (e.key === 'Escape') asking = null;
+		if (asking) e.stopPropagation();
 	}
 </script>
 
@@ -114,7 +112,7 @@
 	{/if}
 </dl>
 {#if asking}
-	<Dialog title={label[asking]}>
+	<Dialog title={label[asking]} oncancel={() => (asking = null)}>
 		<DatePicker bind:value time={false} />
 		{#snippet actions()}
 			<SecondaryButton onclick={() => (asking = null)}>{text.cancel}</SecondaryButton>

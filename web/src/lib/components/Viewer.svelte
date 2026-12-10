@@ -344,11 +344,8 @@
 		// Nor one the menu open takes.
 		if (held || editing || e.defaultPrevented || (e.target as Element).closest?.('[role=menu]')) return;
 		if (index === null) return;
-		// A dialog over it takes the keys; Esc closes it.
-		if (dating || takingOut) {
-			if (e.key === 'Escape') dating = takingOut = false;
-			return;
-		}
+		// A dialog over it takes the keys.
+		if (dating || takingOut) return;
 		// On a button of its own, Space presses it.
 		if (e.key === ' ' && (e.target as Element).closest?.('.viewer button')) return;
 		// Space closes it, as it closes Quick Look.
