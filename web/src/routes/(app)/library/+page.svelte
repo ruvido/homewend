@@ -52,7 +52,8 @@
 		const shown = (app.overview?.profiles ?? []).filter((p) => !app.settings.hidden?.includes(p));
 		return shown.length < 2 ? [] : shown.filter((p) => counts['@' + p] || filter.people.includes(p)).map((p) => ({ id: p, label: p, count: counts['@' + p] ?? 0 }));
 	});
-	const photos = $derived(search(list, filter, badges));
+	// The badges are counted only for a search: a list loaded is not walked again for none.
+	const photos = $derived(search(list, filter, isFiltering(filter) ? badges : []));
 	const dated = $derived(!(place.kind === 'year' && place.label === text.noDate));
 	// Every person unchecked shows nothing, as the checkboxes say: not an empty library.
 	const nobody = $derived(!!app.overview?.profiles.length && app.overview.profiles.every((p) => app.settings.hidden?.includes(p)));
