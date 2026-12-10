@@ -16,6 +16,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/raw"
@@ -557,7 +558,8 @@ func TestAskedStopsTheBackground(t *testing.T) {
 }
 
 // What an older version developed, its screen copies made as JPEG, and the
-// pictures left half written in any folder are deleted once the app starts.
+// pictures left half written in any folder before it are deleted once the
+// app starts.
 func TestAnOlderVersionsDevelopedAreDeleted(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("LocalAppData", t.TempDir())
@@ -568,9 +570,17 @@ func TestAnOlderVersionsDevelopedAreDeleted(t *testing.T) {
 		os.MkdirAll(filepath.Dir(file), 0o755)
 		os.WriteFile(file, nil, 0o644)
 		os.WriteFile(file+".tmp", nil, 0o644)
+		os.Chtimes(file+".tmp", started.Add(-time.Minute), started.Add(-time.Minute))
 		kept, unfinished = append(kept, file), append(unfinished, file+".tmp")
 	}
+	// One being written since the start, by a request served meanwhile, stays.
+	folder, _ := picturesDir(thumbsDir.name)
+	writing := thumb.Path(folder, "abce") + ".tmp"
+	os.WriteFile(writing, nil, 0o644)
 	forgetOld()
+	if _, err := os.Stat(writing); err != nil {
+		t.Error("a picture being made was deleted")
+	}
 	for i, file := range kept {
 		if _, err := os.Stat(file); (err == nil) != (i >= 4) {
 			t.Errorf("%s: %v", file, err)

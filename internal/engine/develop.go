@@ -411,10 +411,14 @@ func (d *queue) start() {
 	go developAll()
 }
 
+// started is when the app started: a .tmp written since is a picture being
+// made, by a request served meanwhile.
+var started = time.Now()
+
 // forgetOld deletes what the cache keeps for nothing, as the app starts: the
 // screen copies made as JPEG before a phone's were WebP, what an older
 // raw.Version developed, and the pictures a crash or the app's end left half
-// written (thumb's .tmp), which no budget counts.
+// written (thumb's .tmp, from before started), which no budget counts.
 func forgetOld() {
 	cache, err := picturesDir("")
 	if err != nil {
@@ -430,7 +434,9 @@ func forgetOld() {
 	for _, dir := range cacheDirs() {
 		unfinished, _ := filepath.Glob(filepath.Join(cache, dir, "*", "*.tmp"))
 		for _, file := range unfinished {
-			os.Remove(file)
+			if info, err := os.Stat(file); err == nil && info.ModTime().Before(started) {
+				os.Remove(file)
+			}
 		}
 	}
 }

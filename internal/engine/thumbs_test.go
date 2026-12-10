@@ -222,14 +222,15 @@ func TestScreenCopiesAreMadeForAPairedPhone(t *testing.T) {
 		t.Errorf("a phone's small copies %v; want anna's", kept)
 	}
 	// Lost, a phone's small copies are not made ahead alone, but with the
-	// screen copies made again.
+	// screen copies made again; a raw file's, the camera's, alone, as its
+	// screen copy is not (or is the developed one's).
 	os.RemoveAll(small)
 	large, _ := picturesDir(screenDir(1440).name)
 	os.RemoveAll(large)
 	decodes = 0
 	pass()
-	if kept := thumb.Kept(small); decodes != 3 || len(kept) != 2 || kept["old"] == nil || kept["new"] == nil {
-		t.Errorf("%d decodes, small copies %v; want 3, old's and new's", decodes, kept)
+	if kept := thumb.Kept(small); decodes != 3+1 || len(kept) != 3 || kept["old"] == nil || kept["new"] == nil || kept["raw"] == nil {
+		t.Errorf("%d decodes, small copies %v; want 4, anna's", decodes, kept)
 	}
 	// Found in the cache, and counted in its budget.
 	if !slices.Contains(boundedDirs(), screenDir(1440).name) || !bounded(thumb.Path(large, "old")) {

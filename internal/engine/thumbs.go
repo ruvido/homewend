@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ruvido/homewend/internal/library"
+	"github.com/ruvido/homewend/internal/raw"
 	"github.com/ruvido/homewend/internal/thumb"
 )
 
@@ -117,10 +118,28 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 	// With its edit, as the window shows it: a phone's small copy is made
 	// with it (cached), never alone.
 	name := func(p library.Photo) string { return thumb.Edited(shownName(p.Hash, "", p.Negative), p.Edit) }
+	// A phone's small copy of a raw file is the camera's, and the window's
+	// decode of it, developed or of an older pass, may not leave one: made
+	// from the camera's JPEG, a small decode. Any other photo's is not
+	// decoded again for it.
+	var paired []string
+	for _, profiles := range screens {
+		paired = append(paired, profiles...)
+	}
+	var phoneKept map[string]fs.DirEntry
+	phones, err := picturesDir(phoneThumbsDir.name)
+	if err == nil && len(paired) > 0 {
+		phoneKept = thumb.Kept(phones)
+	}
+	smallAs := func(p library.Photo) string { return phoneThumbsDir.name + "/" + p.Hash }
+	var smalls []library.Photo
 	developLibrary(root, photos)
 	for _, p := range photos {
 		if n := name(p); kept[n] == nil && !failed[n] {
 			todo = append(todo, p)
+		}
+		if phoneKept != nil && raw.Is(p.Name) && p.Negative == "" && phoneKept[p.Hash] == nil && !failed[smallAs(p)] && slices.Contains(paired, p.Profile) {
+			smalls = append(smalls, p)
 		}
 	}
 	set := func(done int) { setThumbs(Thumbs{Done: done, Of: len(photos)}) }
@@ -173,6 +192,14 @@ func makeThumbnails(ctx context.Context, changes string, screens map[int][]strin
 		}
 	}
 	set(len(photos))
+	for _, p := range smalls {
+		if stop() {
+			return listing, true
+		}
+		if _, _, err := phoneCopy(Ahead(ctx), phoneThumbsDir, root, p.Key(), "", nil); err != nil && ctx.Err() == nil && !fail(smallAs(p)) {
+			return listing, false
+		}
+	}
 	// Then the screen copies of the photos a phone keeps, for it to find
 	// them made: of each size, the newest that fit in the cache, made oldest
 	// first, so the cache, deleting those made longest ago, deletes the
