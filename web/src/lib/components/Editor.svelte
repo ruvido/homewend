@@ -116,8 +116,9 @@
 	let bmp: ImageBitmap | undefined;
 	let W = $state(0);
 	let H = $state(0);
+	// Closed: what was still on its way draws nothing.
+	let left = false;
 	onMount(() => {
-		let left = false;
 		(async () => {
 			try {
 				// The photo as the engine edits it: its preview with no edit, upright.
@@ -147,7 +148,7 @@
 		return () => {
 			left = true;
 			dev?.release();
-			thumbDev?.then((d) => d.release());
+			thumbDev?.then((d) => d.release()).catch(() => {});
 		};
 	});
 
@@ -340,11 +341,12 @@
 			return d;
 		});
 		thumbDev.then((d) => {
+			if (left) return;
 			thumbCanvas.width = Math.round(f.fw * s);
 			thumbCanvas.height = Math.round(f.fh * s);
 			const drawn = list.map(({ id, e }) => (d.draw(e, false), [id, thumbCanvas.toDataURL('image/jpeg')]));
 			thumbs = { ...thumbs, ...Object.fromEntries(drawn) };
-		});
+		}, () => (thumbDev = undefined)); // Not made: made again the next time.
 	}
 	// Told apart by value: a change of the tools is no change of it.
 	const cropNow = $derived(JSON.stringify(edit.crop));
