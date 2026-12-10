@@ -64,7 +64,7 @@ test('savings are not a point low from rounding', () => {
 });
 
 test('LC5b: the phones to unpair are those with another person\'s seat, as many as the people past the plan', () => {
-	const phone = (id, profile, permit = 'hw1') => ({ id, profile, permit, name: id, paired: '', photos: 0 });
+	const phone = (id, profile, permit = 'hw1', paired = '2026-12-01T10:00:00Z') => ({ id, profile, permit, name: id, paired, photos: 0 });
 	const waiting = phone('new', 'ron', null);
 	// A beta of 4 become Lifetime: ron's old phone stays, luca's and mia's go.
 	const phones = [phone('old', 'ron'), phone('l', 'luca'), phone('m', 'mia'), phone('m2', 'mia', null), waiting];
@@ -72,4 +72,7 @@ test('LC5b: the phones to unpair are those with another person\'s seat, as many 
 	assert.deepEqual(others.map((p) => p.id), ['l', 'm']);
 	assert.equal(go, 2);
 	assert.equal(module.makeRoom(phones, waiting, 4).go, 1);
+	// Luca's older phone still holds a permit, but his seat is the newer one's.
+	const older = [phone('l0', 'luca', 'hw1', '2026-11-01T10:00:00Z'), ...phones];
+	assert.deepEqual(module.makeRoom(older, waiting, 1).others.map((p) => p.id), ['l', 'm']);
 });

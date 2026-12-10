@@ -33,12 +33,18 @@ export function planAction(l: License | null): 'buy' | 'renew' | 'manage' | null
 	return l.manage ? 'manage' : null;
 }
 
-/** LC5b: the phones holding another person's seat than waiting's, and how
- *  many of them must be unpaired for its person to have one of seats: the
- *  people past the plan's seats, its own person counted. */
+/** LC5b: the phone holding each other person's seat than waiting's, the
+ *  one with a permit paired last, and how many of them must be unpaired for
+ *  its person to have one of seats: the people past the plan's seats, its
+ *  own person counted. */
 export function makeRoom(phones: Phone[], waiting: Phone, seats: number) {
-	const others = phones.filter((p) => p.permit && p.profile !== waiting.profile);
-	return { others, go: Math.max(1, new Set(others.map((p) => p.profile)).size - seats + 1) };
+	const seated = new Map<string, Phone>();
+	for (const p of phones) {
+		const held = seated.get(p.profile);
+		if (p.permit && p.profile !== waiting.profile && (!held || p.paired > held.paired)) seated.set(p.profile, p);
+	}
+	const others = phones.filter((p) => seated.get(p.profile) === p);
+	return { others, go: Math.max(1, others.length - seats + 1) };
 }
 
 /** A price in its currency, as the window writes numbers; amount, its full

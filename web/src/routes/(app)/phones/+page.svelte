@@ -54,9 +54,11 @@
 	let unpairing = $state<Phone | null>(null);
 	let full = $state<Phone | null>(null);
 	let picked = $state<Phone | null>(null);
-	// The phone that asks its seat again once one is unpaired: refused
-	// again, the picker comes back.
-	let makingRoom = $state('');
+	// The phone that asks its seat again once one is unpaired, and the last
+	// look started before: refused again, the picker comes back, told by a
+	// look started after the unpair.
+	let makingRoom = { id: '', after: 0 };
+	let looks = 0;
 	// LC5: why a person has no seat, before the code or once their phone paired.
 	let refused = $state<{ why: 'other_person' | 'no_changes'; person: string } | null>(null);
 	let buying = $state(false);
@@ -67,6 +69,7 @@
 	}
 
 	async function look() {
+		const n = ++looks;
 		try {
 			const p = await getPhones();
 			if (code && !p.pairing) {
@@ -78,8 +81,8 @@
 				if (added) ((code = ''), (adding = false), seatRefused(added));
 				else renew++;
 			}
-			const waited = p.phones.find((q) => q.id === makingRoom && !q.seat);
-			if (waited) ((makingRoom = ''), seatRefused(waited));
+			const waited = n > makingRoom.after && p.phones.find((q) => q.id === makingRoom.id && !q.seat);
+			if (waited) ((makingRoom = { id: '', after: 0 }), seatRefused(waited));
 			phones = p.phones;
 			unpaired = p.unpaired;
 			unreachable = !!p.unreachable;
@@ -176,9 +179,11 @@
 	const lowerFirst = (s: string) => s[0].toLowerCase() + s.slice(1);
 	// The room made, the phone waiting for it takes the seat.
 	async function unpairForRoom(p: Phone) {
-		makingRoom = full?.id ?? '';
+		const id = full?.id ?? '';
 		full = null;
-		await unpairNow(p);
+		await unpair(p.id);
+		makingRoom = { id, after: looks };
+		await look();
 	}
 </script>
 
