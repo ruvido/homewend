@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The library's plan as the window reads it (docs/license.md).
-import type { License, Price } from './api.js';
+import type { License, Phone, Price } from './api.js';
 import { dayIn } from './format.js';
 
 /** The days left until expires, rounded up: a plan still running shows at
@@ -31,6 +31,14 @@ export function planAction(l: License | null): 'buy' | 'renew' | 'manage' | null
 	if (l.plan === 'none' || l.plan === 'trial' || l.plan === 'beta') return 'buy';
 	if (l.state === 'expired') return 'renew';
 	return l.manage ? 'manage' : null;
+}
+
+/** LC5b: the phones holding another person's seat than waiting's, and how
+ *  many of them must be unpaired for its person to have one of seats: the
+ *  people past the plan's seats, its own person counted. */
+export function makeRoom(phones: Phone[], waiting: Phone, seats: number) {
+	const others = phones.filter((p) => p.permit && p.profile !== waiting.profile);
+	return { others, go: Math.max(1, new Set(others.map((p) => p.profile)).size - seats + 1) };
 }
 
 /** A price in its currency, as the window writes numbers; amount, its full

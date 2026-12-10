@@ -299,6 +299,10 @@ export type Phone = {
 	photos: number;
 	left?: number;
 	paused?: boolean;
+	/** The newest permit the license server gave it. */
+	permit?: string;
+	/** A seat it waits for the server to answer. */
+	seat?: boolean;
 	/** Why the license server gave it no permit (docs/license.md, "Who does what"). */
 	permitError?: 'trial_used' | 'no_seat' | 'other_person' | 'no_changes';
 };
@@ -318,8 +322,6 @@ export type License = {
 	expires: number | null;
 	seats: number;
 	phones: { phone: string; expires: number }[] | null;
-	/** The persons with a seat, by owner id, and the phone changes each has left. */
-	people: { owner: string; changes: number }[] | null;
 	/** The seller's page to cancel or change a monthly or yearly plan. */
 	manage: string | null;
 };

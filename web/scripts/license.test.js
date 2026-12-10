@@ -62,3 +62,14 @@ test('an offer saves what its full price says, rounded down; none without one', 
 test('savings are not a point low from rounding', () => {
 	assert.equal(module.offerSaves({ plan: 'lifetime', price: '90', currency: 'EUR', was: '100' }), 10);
 });
+
+test('LC5b: the phones to unpair are those with another person\'s seat, as many as the people past the plan', () => {
+	const phone = (id, profile, permit = 'hw1') => ({ id, profile, permit, name: id, paired: '', photos: 0 });
+	const waiting = phone('new', 'ron', null);
+	// A beta of 4 become Lifetime: ron's old phone stays, luca's and mia's go.
+	const phones = [phone('old', 'ron'), phone('l', 'luca'), phone('m', 'mia'), phone('m2', 'mia', null), waiting];
+	const { others, go } = module.makeRoom(phones, waiting, 1);
+	assert.deepEqual(others.map((p) => p.id), ['l', 'm']);
+	assert.equal(go, 2);
+	assert.equal(module.makeRoom(phones, waiting, 4).go, 1);
+});

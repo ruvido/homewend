@@ -18,6 +18,7 @@
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import PlanDialog from '#lib/components/PlanDialog.svelte';
 	import { plan, lookLicense } from '#lib/license.svelte.js';
+	import { makeRoom } from '#lib/license.js';
 	import { ApiError, getPhones, startPairing, stopPairing, unpair, type Phone, type Unpaired } from '#lib/api.js';
 	import { ago, kept, span } from '#lib/format.js';
 	import { text } from '#lib/strings.js';
@@ -53,6 +54,9 @@
 	let unpairing = $state<Phone | null>(null);
 	let full = $state<Phone | null>(null);
 	let picked = $state<Phone | null>(null);
+	// The phone that asks its seat again once one is unpaired: refused
+	// again, the picker comes back.
+	let makingRoom = $state('');
 	// LC5: why a person has no seat, before the code or once their phone paired.
 	let refused = $state<{ why: 'other_person' | 'no_changes'; person: string } | null>(null);
 	let buying = $state(false);
@@ -74,6 +78,8 @@
 				if (added) ((code = ''), (adding = false), seatRefused(added));
 				else renew++;
 			}
+			const waited = p.phones.find((q) => q.id === makingRoom && !q.seat);
+			if (waited) ((makingRoom = ''), seatRefused(waited));
 			phones = p.phones;
 			unpaired = p.unpaired;
 			unreachable = !!p.unreachable;
@@ -169,7 +175,8 @@
 	// "Today, 09:14" inside a sentence.
 	const lowerFirst = (s: string) => s[0].toLowerCase() + s.slice(1);
 	// The room made, the phone waiting for it takes the seat.
-	async function makeRoom(p: Phone) {
+	async function unpairForRoom(p: Phone) {
+		makingRoom = full?.id ?? '';
 		full = null;
 		await unpairNow(p);
 	}
@@ -273,9 +280,13 @@
 	</Dialog>
 {/if}
 {#if full}
-	{@const others = (phones ?? []).filter((p) => p.id !== full?.id)}
+	{@const { others, go } = makeRoom(phones ?? [], full, plan.license?.seats ?? 1)}
+	{@const l = plan.license}
 	<Dialog title={text.noRoom} oncancel={() => (full = null)}>
-		<p class="lead">{text.noRoomLead(others.length, plan.license?.seats ?? others.length)}</p>
+		{#if l}<p class="lead">
+				{text.planCovers(text.planNames[l.plan], l.seats)}
+				{text.noRoomLead(go)}
+			</p>{/if}
 		<Choices
 			label={text.noRoom}
 			items={others.map((p) => ({ key: p.id, label: p.name, detail: p.backup && text.lastBackup(lowerFirst(kept(new Date(p.backup)))), icon: 'phone' as const }))}
@@ -284,17 +295,23 @@
 		/>
 		{#snippet actions()}
 			<SecondaryButton onclick={() => (full = null)}>{text.cancel}</SecondaryButton>
-			<PrimaryButton danger disabled={!picked} onclick={() => picked && makeRoom(picked)}>{picked ? text.unpairPhone(picked.name) : text.unpair}</PrimaryButton>
+			<PrimaryButton danger disabled={!picked} onclick={() => picked && unpairForRoom(picked)}>{picked ? text.unpairPhone(picked.name) : text.unpair}</PrimaryButton>
 		{/snippet}
 	</Dialog>
 {/if}
 {#if refused?.why === 'other_person'}
 	<!-- LC5: unpairing would free no seat for another person: no Unpair here. -->
+	{@const l = plan.license}
 	<Dialog title={text.noRoomPerson} oncancel={() => (refused = null)}>
-		<p class="lead">{text.planCovers(text.planNames[plan.license?.plan ?? 'none'], plan.license?.seats ?? 0)}</p>
+		{#if l}<p class="lead">{text.planCovers(text.planNames[l.plan], l.seats)}</p>{/if}
 		{#snippet actions()}
-			<SecondaryButton onclick={() => (refused = null)}>{text.cancel}</SecondaryButton>
-			<PrimaryButton onclick={() => ((refused = null), (buying = true))}>{text.getFamily}</PrimaryButton>
+			<!-- Family already: nothing to buy. -->
+			{#if l?.plan === 'family'}
+				<PrimaryButton onclick={() => (refused = null)}>{text.close}</PrimaryButton>
+			{:else}
+				<SecondaryButton onclick={() => (refused = null)}>{text.cancel}</SecondaryButton>
+				<PrimaryButton onclick={() => ((refused = null), (buying = true))}>{text.getFamily}</PrimaryButton>
+			{/if}
 		{/snippet}
 	</Dialog>
 {:else if refused}
@@ -302,7 +319,7 @@
 	<Dialog title={text.noChanges} oncancel={() => (refused = null)}>
 		<p class="lead">{text.noChangesLead(r.person)}</p>
 		{#snippet actions()}
-			<PrimaryButton onclick={() => (refused = null)}>{text.ok}</PrimaryButton>
+			<PrimaryButton onclick={() => (refused = null)}>{text.close}</PrimaryButton>
 		{/snippet}
 	</Dialog>
 {/if}
