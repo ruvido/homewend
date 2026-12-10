@@ -116,6 +116,9 @@ function of(p: PhotoKey) {
 	if (end === undefined) ends.set(p.profile, (end = '?profile=' + encodeURIComponent(p.profile)));
 	return p.hash + end;
 }
+// With its copy: for what the engine keeps of each copy, its turn and its edit.
+// The pictures' addresses leave it out: a copy's picture is told by its edit.
+const ofCopy = (p: PhotoKey) => of(p) + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : '');
 
 /** Its picture as it is shown, small or at the size of a screen; and its own file. */
 export const pictureOf = (p: PhotoKey & Shown, what: 'thumb' | 'preview' = 'thumb') =>
@@ -394,12 +397,12 @@ export const isNegative = (p: { film?: boolean; positive?: string }) => !!p.film
 export const convertNegatives = (photos: PhotoKey[], on: boolean) => call<unknown>('POST', '/api/negative', { photos: photos.map(keyOf), on });
 /** A quarter turn anticlockwise, or with right clockwise. */
 export const turn = (p: PhotoKey, right: boolean) =>
-	call<Shown>('POST', `/api/turn/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : '') + (right ? '&right' : ''));
+	call<Shown>('POST', `/api/turn/${ofCopy(p)}` + (right ? '&right' : ''));
 /** A copy of each photo, as it is shown: the copies made. */
 export const makeCopies = (photos: PhotoKey[]) => call<{ copies: PhotoKey[] }>('POST', '/api/copy', { photos: photos.map(keyOf) });
 /** A photo's edit, or its copy's, as its JSON object (null for none), the turn the computer gave the photo, drawn while it has none, and its versions, oldest first. */
 export const getEdit = (p: PhotoKey) =>
-	call<{ value: object | null; turn: number; versions: { at: number; value: object }[] }>('GET', `/api/edit/${of(p)}` + (p.copy ? `&copy=${encodeURIComponent(p.copy)}` : ''));
+	call<{ value: object | null; turn: number; versions: { at: number; value: object }[] }>('GET', `/api/edit/${ofCopy(p)}`);
 /** Auto's six light tools for a photo, read under the crop of edit, its JSON (null for none), on its preview as the editor draws it. */
 export const autoOf = (p: PhotoKey & Shown, edit: string | null) =>
 	call<Record<string, number>>('POST', `/api/auto/${of(p)}` + (p.positive ? `&positive=${p.positive}` : ''), edit === null ? null : JSON.parse(edit));
