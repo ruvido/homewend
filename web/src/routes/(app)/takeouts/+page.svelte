@@ -128,7 +128,7 @@
 		if (t.status === 'preparing') return { status: text.statusPreparing, detail: '', tone: 'warn', act: 'timer' };
 		if (all && missing(t) > 0) return { status: text.statusMissing(missing(t).toLocaleString('en')), detail: until, tone: 'err', act: 'retry' };
 		if (all) return { status: text.statusAllHere, detail: until, tone: 'ok', act: 'more' };
-		if (l) return { status: text.statusPaused, detail: text.partsOf(l.parts, l.of), tone: 'accent', act: 'resume' };
+		if (l) return { status: text.paused, detail: text.partsOf(l.parts, l.of), tone: 'accent', act: 'resume' };
 		return { status: text.statusReady, detail: until, tone: 'ok', act: 'download' };
 	}
 
@@ -189,7 +189,7 @@
 <div class="listing">
 	<header>
 		<div>
-			<h1>{text.takeoutsTitle}</h1>
+			<h1>{text.takeouts}</h1>
 			{#if line}<p class="line" in:reveal out:reveal={{ leaving: true }}>{line}</p>{/if}
 		</div>
 	</header>

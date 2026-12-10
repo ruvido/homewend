@@ -77,7 +77,7 @@
 </script>
 
 <div class="page">
-	<h1>{text.settingsTitle}</h1>
+	<h1>{text.settings}</h1>
 
 	<section>
 		<h2>{text.plan}</h2>

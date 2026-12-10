@@ -26,7 +26,6 @@ const mod = mac ? '⌘' : 'Ctrl+';
 export const text = {
 	brand: 'Homewend',
 	menu: 'Show or hide the sidebar',
-	importFolder: 'Import',
 	importTitle: 'Import photos',
 	importWhere: 'Where are they?',
 	sourceCard: 'Memory card',
@@ -95,7 +94,6 @@ export const text = {
 	fewer: 'Show fewer',
 	showPerson: (name: string) => `Show ${name}'s photos`,
 
-	settingsTitle: 'Settings',
 	appearance: 'APPEARANCE',
 	theme: 'Theme',
 	themeDesc: "System follows your computer's light or dark mode.",
@@ -215,7 +213,6 @@ export const text = {
 	leftAtSpeed: 'left at this speed',
 	aboutTime: (s: string) => `about ${s}`,
 
-	takeoutsTitle: 'Takeouts',
 	phones: 'Phones',
 	thumbnails: 'Thumbnails',
 	developing: 'Developing',
@@ -266,7 +263,6 @@ export const text = {
 	statusNotDownloaded: 'Not downloaded',
 	statusDownloading: 'Downloading',
 	statusAllHere: 'All here',
-	statusPaused: 'Paused',
 	statusMissing: (n: string) => `${n} missing`,
 	partsOf: (n: number, of: number) => `${n} of ${of} parts`,
 	retry: 'Retry',
@@ -725,7 +721,6 @@ export const text = {
 	allHere: 'all here',
 	missing: (n: string) => `${n} missing from the takeout`,
 	arriving: 'arriving with the next parts',
-	stepChooseLabel: 'Choose',
 	choseEverything: 'Chose everything',
 	choseTakeout: 'Chose a takeout',
 	choseYear: (y: number) => `Chose ${y}`,

@@ -43,7 +43,7 @@
 				? text.choseTakeout
 				: job
 					? text.choseEverything
-					: text.stepChooseLabel
+					: text.stepChoose
 	);
 
 	// Said once each, when it happens, in D2's words; said again when it
@@ -102,7 +102,7 @@
 		<Titlebar menu={false} />
 		{@render strip()}
 		<Steps
-			steps={[text.stepSignIn, page.url.pathname.startsWith('/choose') ? text.stepChooseLabel : chose, text.stepBringHome]}
+			steps={[text.stepSignIn, page.url.pathname.startsWith('/choose') ? text.stepChoose : chose, text.stepBringHome]}
 			at={page.url.pathname.startsWith('/choose') ? 1 : 2}
 		/>
 		<div class="body">{@render children()}</div>

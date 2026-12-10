@@ -50,7 +50,7 @@
 		</div>
 	{/if}
 	<!-- I0: one way in, the sources in a dialog. -->
-	<button class="import" aria-label={text.importFolder} aria-haspopup="dialog" onclick={() => (sources = true)}><Icon name="plus-lg" size={14} /><span>{text.importFolder}</span></button>
+	<button class="import" aria-label={text.bringIn} aria-haspopup="dialog" onclick={() => (sources = true)}><Icon name="plus-lg" size={14} /><span>{text.bringIn}</span></button>
 </header>
 
 {#if sources}<ImportSources onclose={() => (sources = false)} />{/if}
