@@ -675,6 +675,48 @@ func TestUnpairMakesRoomAtOnce(t *testing.T) {
 	permitOf(t, got.Permit, phone)
 }
 
+// A phone's hello refused no_seat after a phone is unpaired, before its seat
+// is given back, asks again once it is.
+func TestAHelloBeforeTheReleaseAsksAgainAfterIt(t *testing.T) {
+	s := licensed(t)
+	key, _ := libraryKey(true)
+	s.Beta = true
+	pairInto(t, "ron", "install-1")
+	luca := pairInto(t, "luca", "install-2")
+	mia := pairInto(t, "mia", "install-3")
+	s.Lock()
+	s.Plans[key.ID()] = "lifetime"
+	s.Unlock()
+	phone := pairInto(t, "ron", "install-4")
+	if err := Unpair(luca.ID, "computer"); err != nil {
+		t.Fatal(err)
+	}
+	released(t, s, 1)
+	keeping.Lock() // the release of mia's seat waits
+	if err := Unpair(mia.ID, "computer"); err != nil {
+		keeping.Unlock()
+		t.Fatal(err)
+	}
+	p, _ := LoadPhones()
+	i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID })
+	helloAgain()
+	hello := RenewPermit(p.Phones[i])
+	keeping.Unlock()
+	if hello.Permit != "" || hello.PermitError != "no_seat" {
+		t.Fatalf("the hello before the release: %+v", hello)
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		p, _ := LoadPhones()
+		if got := p.Phones[i]; got.Permit != "" {
+			permitOf(t, got.Permit, phone)
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%+v never asked again after the release", p.Phones[i])
+		}
+	}
+}
+
 // The plans' prices are asked once an hour, whoever asks; with no answer
 // there are none, and the next ask tries again.
 func TestPlansAskedOnceAnHour(t *testing.T) {

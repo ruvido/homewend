@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ruvido/homewend/internal/library"
@@ -189,6 +190,7 @@ func askPermit(phone Phone) Phone {
 // permitAgain is askPermit of a paired phone, its answer kept: a permit
 // another hello won meanwhile is never replaced by none.
 func permitAgain(phone Phone) Phone {
+	before := seatsReleased.Load()
 	got := askPermit(phone)
 	if got.waiting() {
 		return phone
@@ -211,6 +213,10 @@ func permitAgain(phone Phone) Phone {
 				got.PermitError = ""
 			}
 			p.Phones[i].PermitError = got.PermitError
+			if got.PermitError == "no_seat" && seatsReleased.Load() != before {
+				p.Phones[i].Seat = true
+				background.Go(keepPermits)
+			}
 		}
 		return nil
 	})
@@ -355,15 +361,24 @@ func keepPermits() {
 func releaseLater(phone string) {
 	UpdatePhones(func(p *Phones) error {
 		p.Release = append(p.Release, phone)
-		for i, ph := range p.Phones {
-			if ph.PermitError == "no_seat" {
-				p.Phones[i].Seat = true
-			}
-		}
+		askRoomAgain(p)
 		return nil
 	})
 	background.Go(keepPermits)
 }
+
+// askRoomAgain makes the phones refused a seat for lack of room ask again.
+func askRoomAgain(p *Phones) {
+	for i, ph := range p.Phones {
+		if ph.PermitError == "no_seat" {
+			p.Phones[i].Seat = true
+		}
+	}
+}
+
+// seatsReleased counts the rounds of releaseSeats that gave a seat back: a
+// no_seat asked before one and kept after it is out of date.
+var seatsReleased atomic.Int64
 
 // releaseSeats gives back the seats of the phones removed: those the
 // server did not answer for stay, for the next time.
@@ -385,6 +400,12 @@ func releaseSeats() {
 	}
 	UpdatePhones(func(p *Phones) error {
 		p.Release = slices.DeleteFunc(p.Release, func(id string) bool { return slices.Contains(done, id) })
+		// A hello refused no_seat since releaseLater, the room not yet given
+		// back, asks again now that it is.
+		if len(done) > 0 {
+			askRoomAgain(p)
+			seatsReleased.Add(1)
+		}
 		return nil
 	})
 }
