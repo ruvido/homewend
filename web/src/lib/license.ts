@@ -52,19 +52,20 @@ export function makeRoom(phones: Phone[], waiting: Phone, seats: number) {
 export const priceOf = (p: Price, amount = p.price) =>
 	new Intl.NumberFormat('en', { style: 'currency', currency: p.currency }).format(Number(amount));
 
-/** How much less an offer costs than its full price, in whole percent rounded
- *  down (never more than it is); null with no full price. */
-export function offerSaves(p: Price): number | null {
-	const pct = p.was ? Math.floor((100 * (Number(p.was) - Number(p.price))) / Number(p.was)) : 0;
+// How much less price is than full, in whole percent rounded down (never
+// more than it is); null when it is not less.
+function saves(full: number, price: number): number | null {
+	const pct = Math.floor((100 * (full - price)) / full);
 	return pct > 0 ? pct : null;
 }
 
-/** How much less a year costs paid yearly than monthly, in whole percent
- *  rounded down (never more than it is); null without both prices. */
+/** How much less an offer costs than its full price; null with no full price. */
+export const offerSaves = (p: Price): number | null => (p.was ? saves(Number(p.was), Number(p.price)) : null);
+
+/** How much less a year costs paid yearly than monthly; null without both prices. */
 export function yearlySaves(prices: Price[]): number | null {
 	const m = prices.find((p) => p.plan === 'monthly');
 	const y = prices.find((p) => p.plan === 'yearly');
 	if (!m || !y || m.currency !== y.currency) return null;
-	const pct = Math.floor((100 * (12 * Number(m.price) - Number(y.price))) / (12 * Number(m.price)));
-	return pct > 0 ? pct : null;
+	return saves(12 * Number(m.price), Number(y.price));
 }
