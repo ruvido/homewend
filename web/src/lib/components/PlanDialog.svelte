@@ -17,12 +17,17 @@
 	import { reveal } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
 
-	let { kit = false, onclose }: { /** The kit alone, nothing bought. */ kit?: boolean; onclose: () => void } = $props();
+	let {
+		kit = false,
+		start = 'lifetime',
+		onclose
+	}: { /** The kit alone, nothing bought. */ kit?: boolean; /** The plan chosen as it opens. */ start?: Plan; onclose: () => void } = $props();
 
 	// Where it starts only: the dialog then goes its own way.
 	// svelte-ignore state_referenced_locally
 	let step = $state<'choose' | 'wait' | 'kit'>(kit ? 'kit' : 'choose');
-	let chosen = $state<Plan>('lifetime');
+	// svelte-ignore state_referenced_locally
+	let chosen = $state<Plan>(start);
 	let url = '';
 	let failed = $state('');
 	let words = $state<string[]>([]);

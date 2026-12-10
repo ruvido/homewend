@@ -1,7 +1,8 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- P1–P3, P5: the phones paired with this computer, and those no longer; Add a phone shows the code.
-     LC5b, LC6: a phone unpaired to make room on the plan, or from its row's menu. -->
+     LC5b, LC6: a phone unpaired to make room on the plan, or from its row's menu.
+     LC5: no seat for another person, or no phone change left. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
@@ -15,6 +16,7 @@
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Choices from '#lib/components/Choices.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
+	import PlanDialog from '#lib/components/PlanDialog.svelte';
 	import { plan, lookLicense } from '#lib/license.svelte.js';
 	import { ApiError, getPhones, startPairing, stopPairing, unpair, type Phone, type Unpaired } from '#lib/api.js';
 	import { ago, kept, span } from '#lib/format.js';
@@ -46,19 +48,30 @@
 		adding = true;
 	}
 	let menu = $state<{ items: MenuItem[]; anchor: HTMLElement } | null>(null);
-	// LC6: the phone asked about before it is unpaired. LC5b: every seat
-	// taken, the phone picked to make room.
+	// LC6: the phone asked about before it is unpaired. LC5b: the phone just
+	// paired that has no seat, and the one picked to make room for it.
 	let unpairing = $state<Phone | null>(null);
-	let full = $state(false);
+	let full = $state<Phone | null>(null);
 	let picked = $state<Phone | null>(null);
+	// LC5: why a person has no seat, before the code or once their phone paired.
+	let refused = $state<{ why: 'other_person' | 'no_changes'; person: string } | null>(null);
+	let buying = $state(false);
+	function seatRefused(p: Phone) {
+		if (p.permitError === 'no_seat') ((full = p), (picked = null));
+		else if (p.permitError === 'other_person' || p.permitError === 'no_changes') refused = { why: p.permitError, person: p.profile };
+		if (p.permitError) lookLicense();
+	}
 
 	async function look() {
 		try {
 			const p = await getPhones();
 			if (code && !p.pairing) {
-				// A phone used the code: the card gives way to its row. No new
-				// phone: the code expired, and a new one takes its place.
-				if (p.phones.length > (phones?.length ?? 0)) ((code = ''), (adding = false));
+				// A phone used the code: the card gives way to its row, and
+				// says why it has no seat. No new phone: the code expired, and
+				// a new one takes its place.
+				const before = new Set((phones ?? []).map((q) => q.id));
+				const added = p.phones.find((q) => !before.has(q.id));
+				if (added) ((code = ''), (adding = false), seatRefused(added));
 				else renew++;
 			}
 			phones = p.phones;
@@ -94,9 +107,9 @@
 		startPairing(p).then(
 			(r) => adding && profile === p && (code = r.qr),
 			(e) => {
-				// 409 is the one refusal of a code: every seat of the plan taken.
+				// 409 is the one refusal of a code: every seat another person's.
 				if (e instanceof ApiError && e.status === 409) {
-					((full = true), (picked = null), lookLicense());
+					(cancel(), (refused = { why: 'other_person', person: p }), lookLicense());
 				} else failed = e instanceof ApiError && e.status === 422 ? text.profileCase : String(e);
 			}
 		);
@@ -155,11 +168,10 @@
 	}
 	// "Today, 09:14" inside a sentence.
 	const lowerFirst = (s: string) => s[0].toLowerCase() + s.slice(1);
-	// The room made, the code the person was waiting for comes.
+	// The room made, the phone waiting for it takes the seat.
 	async function makeRoom(p: Phone) {
-		full = false;
+		full = null;
 		await unpairNow(p);
-		renew++;
 	}
 </script>
 
@@ -261,20 +273,40 @@
 	</Dialog>
 {/if}
 {#if full}
-	<Dialog title={text.noRoom} oncancel={cancel}>
-		<p class="lead">{text.noRoomLead(phones?.length ?? 0, plan.license?.seats ?? phones?.length ?? 0)}</p>
+	{@const others = (phones ?? []).filter((p) => p.id !== full?.id)}
+	<Dialog title={text.noRoom} oncancel={() => (full = null)}>
+		<p class="lead">{text.noRoomLead(others.length, plan.license?.seats ?? others.length)}</p>
 		<Choices
 			label={text.noRoom}
-			items={(phones ?? []).map((p) => ({ key: p.id, label: p.name, detail: p.backup && text.lastBackup(lowerFirst(kept(new Date(p.backup)))), icon: 'phone' as const }))}
+			items={others.map((p) => ({ key: p.id, label: p.name, detail: p.backup && text.lastBackup(lowerFirst(kept(new Date(p.backup)))), icon: 'phone' as const }))}
 			chosen={picked?.id ?? ''}
-			onpick={(id) => (picked = phones?.find((p) => p.id === id) ?? null)}
+			onpick={(id) => (picked = others.find((p) => p.id === id) ?? null)}
 		/>
 		{#snippet actions()}
-			<SecondaryButton onclick={cancel}>{text.cancel}</SecondaryButton>
+			<SecondaryButton onclick={() => (full = null)}>{text.cancel}</SecondaryButton>
 			<PrimaryButton danger disabled={!picked} onclick={() => picked && makeRoom(picked)}>{picked ? text.unpairPhone(picked.name) : text.unpair}</PrimaryButton>
 		{/snippet}
 	</Dialog>
 {/if}
+{#if refused?.why === 'other_person'}
+	<!-- LC5: unpairing would free no seat for another person: no Unpair here. -->
+	<Dialog title={text.noRoomPerson} oncancel={() => (refused = null)}>
+		<p class="lead">{text.planCovers(text.planNames[plan.license?.plan ?? 'none'], plan.license?.seats ?? 0)}</p>
+		{#snippet actions()}
+			<SecondaryButton onclick={() => (refused = null)}>{text.cancel}</SecondaryButton>
+			<PrimaryButton onclick={() => ((refused = null), (buying = true))}>{text.getFamily}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{:else if refused}
+	{@const r = refused}
+	<Dialog title={text.noChanges} oncancel={() => (refused = null)}>
+		<p class="lead">{text.noChangesLead(r.person)}</p>
+		{#snippet actions()}
+			<PrimaryButton onclick={() => (refused = null)}>{text.ok}</PrimaryButton>
+		{/snippet}
+	</Dialog>
+{/if}
+{#if buying}<PlanDialog start="family" onclose={() => ((buying = false), lookLicense())} />{/if}
 {#if menu}<Menu items={menu.items} anchor={menu.anchor} onclose={() => (menu = null)} />{/if}
 
 <style>

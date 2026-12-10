@@ -289,7 +289,19 @@ export interface YearCounts {
 export const getYears = (account: string) => call<YearCounts>('GET', `/api/years?${q({ account })}`);
 export const countYears = (account: string) => call<Record<string, never>>('POST', `/api/years?${q({ account })}`);
 /** A phone paired with this computer (docs/phone.md). */
-export type Phone = { id: string; name: string; profile: string; paired: string; seen?: string; backup?: string; photos: number; left?: number; paused?: boolean };
+export type Phone = {
+	id: string;
+	name: string;
+	profile: string;
+	paired: string;
+	seen?: string;
+	backup?: string;
+	photos: number;
+	left?: number;
+	paused?: boolean;
+	/** Why the license server gave it no permit (docs/license.md, "Who does what"). */
+	permitError?: 'trial_used' | 'no_seat' | 'other_person' | 'no_changes';
+};
 /** A phone no longer paired: what it brought, and where it was unpaired. */
 export type Unpaired = { name: string; profile: string; paired: string; unpaired: string; photos: number; by: 'phone' | 'computer' };
 export const getPhones = () => call<{ phones: Phone[]; unpaired: Unpaired[]; pairing: boolean; unreachable?: boolean }>('GET', '/api/phones');
@@ -306,6 +318,8 @@ export type License = {
 	expires: number | null;
 	seats: number;
 	phones: { phone: string; expires: number }[] | null;
+	/** The persons with a seat, by owner id, and the phone changes each has left. */
+	people: { owner: string; changes: number }[] | null;
 	/** The seller's page to cancel or change a monthly or yearly plan. */
 	manage: string | null;
 };
