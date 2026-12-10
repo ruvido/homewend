@@ -27,6 +27,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { askAgain } from '#lib/retry.js';
 	import { tick, untrack, type Snippet } from 'svelte';
+	import { createSubscriber } from 'svelte/reactivity';
 	import { copiesOf, pictureOf, turned, type GridPhoto } from '#lib/api.js';
 	import Menu, { type MenuItem } from './Menu.svelte';
 	import { Opener } from '#lib/menu.svelte.js';
@@ -95,8 +96,32 @@
 		if (items.length) opener.open(e, async () => ({ items, at: { x: e.clientX, y: e.clientY } }), on);
 	}
 
-	// The tile under the pointer.
-	let over = $state('');
+	// The tile under the pointer. Each tile shown watches only its own id,
+	// so the pointer crossing from one to the next wakes those two tiles,
+	// not every tile shown.
+	let over = '';
+	const watching = new Map<string, { subscribe: () => void; update?: () => void }>();
+	function isOver(id: string) {
+		let w = watching.get(id);
+		if (!w) {
+			const made: { subscribe: () => void; update?: () => void } = {
+				subscribe: createSubscriber((update) => {
+					made.update = update;
+					return () => watching.get(id) === made && watching.delete(id);
+				})
+			};
+			watching.set(id, (w = made));
+		}
+		w.subscribe();
+		return over === id;
+	}
+	function setOver(id: string) {
+		if (id === over) return;
+		const was = over;
+		over = id;
+		watching.get(was)?.update?.();
+		watching.get(id)?.update?.();
+	}
 	const selecting = $derived(!!selected && selected.size > 0);
 	// A click opens the photo; on its circle, or while picking, or with
 	// Shift, Ctrl or ⌘ as in any desktop grid, it picks it instead.
@@ -294,10 +319,10 @@
 		style:height="{layout.total}px"
 		style:--cols={cols}
 		style:--tile="{tile}px"
-		onpointerover={(e) => (over = idAt(e))}
+		onpointerover={(e) => setOver(idAt(e))}
 		onpointerleave={(e) => {
 			// A finger leaves before its click: the circle stays to be hit.
-			if (e.pointerType !== 'touch') over = '';
+			if (e.pointerType !== 'touch') setOver('');
 		}}
 		onclick={click}
 		onkeydown={arrows}
@@ -359,7 +384,7 @@
 							{/if}
 							{#if p.missing}<span class="gone" title={text.notOnDisk}><Icon name="file-earmark-x" size={14} /></span>{/if}
 							<!-- Only where it can be seen: a tile is as little as it can be. -->
-							{#if onselect && (selecting || over === p.id)}
+							{#if onselect && (selecting || isOver(p.id))}
 								<span class="pick" in:swap>{#if selected?.has(p.id)}<Icon name="check-circle" size={20} />{:else}<Icon name="circle" size={20} />{/if}</span>
 							{/if}
 						</button>
