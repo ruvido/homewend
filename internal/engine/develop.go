@@ -784,7 +784,7 @@ func forgetPrintsBut(hash string, shown []string) {
 	for _, dir := range cacheDirs() {
 		folder, err := picturesDir(dir)
 		if err != nil {
-			return
+			continue
 		}
 		files, _ := filepath.Glob(thumb.Path(folder, hash+"*"+positiveMark+"*"))
 		for _, file := range files {
@@ -814,7 +814,7 @@ func forgetUndeveloped(name, edit string) {
 	for _, dir := range madeDirs() {
 		folder, err := picturesDir(dir.name)
 		if err != nil {
-			return
+			continue
 		}
 		if dir.size > thumb.Size {
 			os.Remove(thumb.Path(folder, name))
