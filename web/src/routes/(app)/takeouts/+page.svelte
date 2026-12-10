@@ -224,7 +224,7 @@
 	{:else}
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		{#if here.length}
-			<div class="table" in:reveal out:reveal={{ leaving: true }}>
+			<div class="squeeze" in:reveal out:reveal={{ leaving: true }}>
 				<table>
 					{@render head(text.takeoutCol)}
 					<tbody>
@@ -272,7 +272,7 @@
 
 <!-- Rows told from this computer: how each ended here, nothing to do. -->
 {#snippet past(name: string, rows: Takeout[])}
-	<div class="table" in:reveal out:reveal={{ leaving: true }}>
+	<div class="squeeze" in:reveal out:reveal={{ leaving: true }}>
 		<table>
 			{@render head(name)}
 			<tbody>
@@ -331,13 +331,10 @@
 	}
 	/* Too narrow for six columns on one line: a time and a count of parts go
 	   under what they belong to, as the id is under the name. */
-	.table {
-		container-type: inline-size;
-	}
 	.sep {
 		white-space: pre;
 	}
-	@container (max-width: 860px) {
+	@container style(--squeezed: 1) {
 		.sep {
 			display: none;
 		}

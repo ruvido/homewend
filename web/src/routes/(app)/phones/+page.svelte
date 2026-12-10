@@ -227,7 +227,7 @@
 	<!-- Inside the first answer's block: what it brings does not move in. -->
 	{#if phones}
 		{#if phones.length}
-			<div class="paired" in:reveal out:reveal={{ leaving: true }}>
+			<div class="paired squeeze fit" in:reveal out:reveal={{ leaving: true }}>
 				<table>
 					<thead>
 						<tr><th>{text.phoneCol}</th><th>{text.accountCol}</th><th>{text.lastBackupCol}</th><th>{text.backedUpCol}</th><th>{text.statusCol}</th><th></th></tr>
@@ -263,7 +263,7 @@
 			</div>
 		{/if}
 		{#if unpaired.length}
-			<div class="unpaired" in:reveal>
+			<div class="unpaired squeeze fit" in:reveal>
 				<table>
 					<thead>
 						<tr><th>{text.unpairedCol}</th><th>{text.accountCol}</th><th>{text.pairedCol}</th><th>{text.broughtCol}</th><th>{text.byCol}</th><th></th></tr>
@@ -385,21 +385,13 @@
 	:is(th, td):nth-child(6) {
 		width: 96px;
 	}
-	/* Too narrow for equal columns to hold the two dates (135px with their
-	   gap), or a status whole: each takes its content, the empty one nothing. */
-	.paired,
-	.unpaired {
-		container-type: inline-size;
-	}
 	/* Empty, it has no baseline: a row is as tall as the paired ones. */
 	.unpaired .slot {
 		vertical-align: top;
 	}
-	@container (max-width: 860px) {
-		table,
-		tr:global([inert]) {
-			table-layout: auto;
-		}
+	/* Too narrow for equal columns to hold the two dates (135px with their
+	   gap), or a status whole: each takes its content, the empty one nothing. */
+	@container style(--squeezed: 1) {
 		.unpaired :is(th, td):nth-child(6) {
 			width: 0;
 			padding-right: 0;

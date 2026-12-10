@@ -146,6 +146,24 @@ a {
 .listing .muted {
 	color: var(--muted);
 }
+/* A table that may lack the width for its columns on one line: under 860px
+   what is inside sets --squeezed, read with @container style(--squeezed: 1),
+   and a .fit table lays its columns out by their content (a style query
+   cannot reach the table, whose parent is the container). The width is a
+   literal, written once here: a container's condition cannot read a custom
+   property. */
+.squeeze {
+	container-type: inline-size;
+}
+@container (max-width: 860px) {
+	.squeeze > * {
+		--squeezed: 1;
+	}
+	.squeeze.fit > table,
+	.squeeze.fit tr[inert] {
+		table-layout: auto;
+	}
+}
 /* Fixed columns: every row's status and action fall on the same lines. */
 .listing table {
 	width: 100%;
