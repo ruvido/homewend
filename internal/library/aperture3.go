@@ -179,9 +179,10 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 // resolveAperture3 takes in, of the previews of the folder's Aperture 3
 // libraries, those whose original is nowhere in the folder: in their
 // library's Masters or anywhere outside the libraries, by its name and its
-// size or date (apertureMaster.is). The others are kept with the library's
-// files; an original found, given no marks, takes those of its version.
-func (f *Folder) resolveAperture3() {
+// size or date (apertureMaster.is), and its picture (glances.same). The
+// others are kept with the library's files; an original found, given no
+// marks, takes those of its version.
+func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	if len(f.aperture3) == 0 {
 		return
 	}
@@ -194,10 +195,29 @@ func (f *Folder) resolveAperture3() {
 		name := strings.ToLower(filepath.Base(path))
 		others[name] = append(others[name], path)
 	}
-	for _, p := range f.aperture3 {
-		found := slices.ContainsFunc(others[p.master.name], p.master.is)
+	// Those of its name and size or date, then their pictures, seen at once.
+	candidates := make([][]string, len(f.aperture3))
+	var want []sight
+	for n, p := range f.aperture3 {
+		for _, path := range others[p.master.name] {
+			candidates[n] = append(candidates[n], path)
+		}
 		for _, i := range items[p.master.name] {
-			if !p.master.is(f.Items[i].Path) {
+			candidates[n] = append(candidates[n], f.Items[i].Path)
+		}
+		candidates[n] = slices.DeleteFunc(candidates[n], func(path string) bool { return !p.master.is(path) })
+		for _, path := range candidates[n] {
+			want = append(want, sight{path: p.item.Path}, sightOf(path, p.marks.look))
+		}
+	}
+	seen := hashes.glance(ctx, want)
+	for n, p := range f.aperture3 {
+		is := func(path string) bool {
+			return slices.Contains(candidates[n], path) && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look))
+		}
+		found := slices.ContainsFunc(others[p.master.name], is)
+		for _, i := range items[p.master.name] {
+			if !is(f.Items[i].Path) {
 				continue
 			}
 			found = true
@@ -440,7 +460,8 @@ func aperture3Adjustments(db *sql.DB) (map[string][]Adjustment, error) {
 func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
 	look, drawn := edit.Whole, false
 	look.Aspect = w / h
-	tilt := 0.0
+	// The tilt's sine and cosine, none until a straighten.
+	sin, cos := 0.0, 1.0
 	cropped := false
 	for _, a := range adjustments {
 		if !a.On || rawDecoding[a.Name] {
@@ -462,19 +483,19 @@ func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
 		drawn = true
 		switch a.Name {
 		case "RKStraightenCropOperation":
-			if tilt = in("inputRotation"); !(w > 0 && h > 0) {
+			tilt := in("inputRotation")
+			if !(w > 0 && h > 0) {
 				return nil, false
 			}
 			if look.Angle = int(math.Round(-2 * tilt)); cropped || look.Angle < -90 || look.Angle > 90 {
 				return nil, false
 			}
 			// The largest frame of the picture's shape the tilt keeps whole.
-			sin, cos := math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
+			sin, cos = math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
 			k := min(w/(w*cos+h*sin), h/(w*sin+h*cos))
 			look.W, look.H = k, k
 		case "RKCropOperation":
 			x, y, cw, ch := in("inputXOrigin"), in("inputYOrigin"), in("inputWidth"), in("inputHeight")
-			sin, cos := math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
 			bw, bh := w*cos+h*sin, w*sin+h*cos
 			if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= bw+0.5 && y+ch <= bh+0.5) || !(w > 0 && h > 0) {
 				return nil, false
@@ -551,24 +572,7 @@ func aperture3Words(db *sql.DB, dir string) (map[int64]Described, error) {
 			continue
 		}
 		d := out[id]
-		switch key.String {
-		case "ObjectName":
-			d.Title = value.String
-		case "Caption/Abstract":
-			d.Caption = value.String
-		case "Keywords":
-			// The keywords written into the file: those the record lacks.
-			for _, k := range strings.Split(value.String, ",") {
-				if k = strings.TrimSpace(k); k != "" && !slices.Contains(d.Keywords, k) {
-					d.Keywords = append(d.Keywords, k)
-				}
-			}
-		default:
-			if d.Fields == nil {
-				d.Fields = map[string]any{}
-			}
-			d.Fields[key.String] = value.String
-		}
+		d.addIPTC(key.String, value.String)
 		out[id] = d
 	}
 	rows.Close()

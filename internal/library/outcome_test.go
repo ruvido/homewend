@@ -32,7 +32,7 @@ func TestALookAndItsCopyEndAlike(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestALookAndItsCopyEndAlike(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(card, "code")); err != nil {
 		t.Fatal(err)
 	}
-	if folder, err = ReadFolder(context.Background(), card, nil); err != nil {
+	if folder, err = ReadFolder(context.Background(), card, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	ends(OutcomeDeleted)
@@ -135,7 +135,7 @@ func TestAPhotoNotOnTheDiskIsTakenOutOrKeptOut(t *testing.T) {
 		t.Errorf("%+v; kept out, want it left out as deleted", done)
 	}
 	// Brought back on a full disk, it is kept out still, not shown again.
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

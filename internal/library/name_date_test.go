@@ -154,7 +154,7 @@ func TestPhotosAlreadyInWithNoDateTakeTheOneInTheirName(t *testing.T) {
 func TestThePlanFilesANameDateAsTheCopyWill(t *testing.T) {
 	card := t.TempDir()
 	write(t, card, "DCIM/Screenshot_20260826-152150.png", []byte("no exif here"))
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

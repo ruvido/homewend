@@ -44,7 +44,7 @@ func cameraCard(t *testing.T) string {
 
 func TestAFolderListsItsMediaAndWhatElseIsThere(t *testing.T) {
 	card := cameraCard(t)
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestThePlanCountsByYearAndFindsWhatIsAlreadyThere(t *testing.T) {
 	// And the card holds one photo twice.
 	write(t, card, "DCIM/101_FUJI/DSCF0002.JPG", exifPhoto("2018:01:01 00:01:36", "two"))
 
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestThePlanCountsByYearAndFindsWhatIsAlreadyThere(t *testing.T) {
 
 func TestAnEmptyLibraryTakesEverything(t *testing.T) {
 	card := cameraCard(t)
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestAFileThatCannotBeReadIsPassedOver(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(locked, 0o644) })
 
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestAFileThatCannotBeReadIsPassedOver(t *testing.T) {
 func TestAFolderNameIsNotADate(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "Photos from 2019/IMG_1.jpg", []byte("no camera date"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestTheCatalogIsOnlyRead(t *testing.T) {
 // The files are listed with their camera's dates.
 func TestASecondLookReadsNothingAgain(t *testing.T) {
 	card := cameraCard(t)
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestWhatStaysOutIsNamedTenAtMost(t *testing.T) {
 	for i := range 12 {
 		write(t, dir, fmt.Sprintf("doc%02d.pdf", i), []byte("not a photo"))
 	}
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestALookReadsOnlyWhatCouldBeAnother(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestALookAfterTheCopyFindsThePhotosIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

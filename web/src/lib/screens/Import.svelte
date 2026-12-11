@@ -428,7 +428,7 @@
 		</div>
 	{:else if view === 'reading' && im}
 		<!-- I2: every file read once, to know it; nothing copied yet. -->
-		<Pill tone="accent" dot={false}><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importReading(name)}</Pill>
+		<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importReading(name)}</Pill>
 		<h1>{text.importReadingTitle}</h1>
 		<p class="lead">{catalog ? text.importCatalogLead : text.importReadingLead}</p>
 		<div class="progress"><b style:width="{share * 100}%"></b></div>
@@ -451,7 +451,7 @@
 		<!-- I3: what comes in, folder by folder and by year, beside what happens. -->
 		<div class="plan">
 			<section class="main">
-				<Pill tone="accent" dot={false}>{name}</Pill>
+				<Pill tone="accent">{name}</Pill>
 				<h1>{estimated && plan.photos + plan.videos > 0 ? text.toCopyEstimated(plan.photos, plan.videos) : text.toCopy(plan.photos, plan.videos)}</h1>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
 				<!-- One lead: how it ends, then, when it is an estimate, that the copy checks. -->
@@ -500,7 +500,7 @@
 									</small>
 									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
 								</span>
-								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'} dot={false}>{text.groupKind[g.kind]}</Pill></span>
+								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'}>{text.groupKind[g.kind]}</Pill></span>
 								<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{(g.photos + g.videos).toLocaleString('en')}</span>
 							</div>
 						{/each}
@@ -563,7 +563,7 @@
 		<!-- J2: each file copied and read back, one at a time; the years fill beside, as a download's. -->
 		<div class="end">
 			<div class="main">
-				<Pill tone="accent" dot={false}><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</Pill>
+				<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importBringing(name)}</Pill>
 				<h1 class="hero">{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
 				{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
 				<div class="progress"><b style:width="{share * 100}%"></b></div>
@@ -581,7 +581,7 @@
 		</div>
 	{:else if view === 'taken-out' && im}
 		<!-- I7: the card came out; put back, the copy carries on by itself. -->
-		<Pill tone="warn" dot={false}>{text.importWaitingFor(name)}</Pill>
+		<Pill tone="warn">{text.importWaitingFor(name)}</Pill>
 		<h1>{text.importTakenOut(name)}</h1>
 		<p class="lead">{im.kind === 'plan' ? text.importTakenOutReadingLead : text.importTakenOutLead}</p>
 		{#if im.imported}
@@ -603,7 +603,7 @@
 		{@const placed = done?.placed ?? 0}
 		<div class="end">
 			<div class="main">
-				<Pill tone={view === 'done' ? 'ok' : 'accent'} dot={false}>{#if view === 'done'}<Icon name="check-circle" size={14} />{/if}{name}</Pill>
+				<Pill tone={view === 'done' ? 'ok' : 'accent'}>{#if view === 'done'}<Icon name="check-circle" />{/if}{name}</Pill>
 				<!-- How it ended, as the engine says it. -->
 				{#if view === 'stopped'}
 					<h1 class="hero">{text.importStopped}</h1>
@@ -666,7 +666,7 @@
 			{@render filedYears(true)}
 		</div>
 	{:else if im}
-		<Pill tone="err" dot={false}>{name}</Pill>
+		<Pill tone="err">{name}</Pill>
 		<h1>{text.importFailed}</h1>
 		<p class="lead">
 			{im.problem === 'no-space'

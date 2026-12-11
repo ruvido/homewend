@@ -26,8 +26,9 @@ func (e LibraryGoneError) Error() string { return "the library folder " + e.Root
 // readFolder is what is under dir, a link to a folder followed. The folder
 // is made whole: a name given as the shell completes it, from here or from
 // /, is found below it. A folder not there is a card taken out: the window
-// asks for a card it saw a moment before.
-func readFolder(ctx context.Context, dir string, emit progress.Func) (string, library.Folder, error) {
+// asks for a card it saw a moment before. hashes keeps what is read of the
+// files for a look again (library.ReadFolder).
+func readFolder(ctx context.Context, dir string, hashes library.Hashes, emit progress.Func) (string, library.Folder, error) {
 	dir, err := library.RealPath(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", library.Folder{}, FolderGoneError{Dir: dir}
@@ -35,7 +36,7 @@ func readFolder(ctx context.Context, dir string, emit progress.Func) (string, li
 	if err != nil {
 		return "", library.Folder{}, err
 	}
-	folder, err := library.ReadFolder(ctx, dir, emit)
+	folder, err := library.ReadFolder(ctx, dir, hashes, emit)
 	return dir, folder, err
 }
 
@@ -58,7 +59,7 @@ func LookAt(ctx context.Context, dir string, opt library.PlanOptions, emit progr
 			return nil, err
 		}
 	}
-	dir, folder, err := readFolder(ctx, dir, emit)
+	dir, folder, err := readFolder(ctx, dir, opt.Hashes, emit)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +98,7 @@ func Import(ctx context.Context, dir, profile, id string, how library.ImportOpti
 	c, card := cardAt(dir)
 	top := topOf(dir, c, card)
 	source := sourceOf(top)
-	dir, folder, err := readFolder(ctx, dir, emit)
+	dir, folder, err := readFolder(ctx, dir, how.Hashes, emit)
 	if err != nil {
 		return library.Imported{}, err
 	}

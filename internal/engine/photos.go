@@ -1213,14 +1213,8 @@ type PhotoAbout struct {
 	Dated library.DateSource `json:"dated"`
 	Bytes int64              `json:"bytes"`
 	Path  string             `json:"path"` // in the library
-	// What the app it came from said of it, each "" or none when it did not.
-	Title    string   `json:"title,omitempty"`
-	Caption  string   `json:"caption,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Place    string   `json:"place,omitempty"`
-	// Latitude and Longitude, in degrees, where it was taken.
-	Latitude  *float64 `json:"latitude,omitempty"`
-	Longitude *float64 `json:"longitude,omitempty"`
+	// What the app it came from said of it.
+	library.Described
 }
 
 // PhotoFile is what a photo's file says of itself: its pixels, 0 when not
@@ -1283,7 +1277,6 @@ func About(k library.Key) (PhotoAbout, error) {
 	if err != nil {
 		return about, err
 	}
-	d, err := c.DescribedOf(k)
-	about.Title, about.Caption, about.Keywords, about.Place, about.Latitude, about.Longitude = d.Title, d.Caption, d.Keywords, d.Place, d.Latitude, d.Longitude
+	about.Described, err = c.DescribedOf(k)
 	return about, err
 }

@@ -1,16 +1,15 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The design system's Pill, the only pill: a state in a word, a dot and a
-     label in its tone on the tone's soft ground, on one line. Without the dot
-     it names a thing (the source being imported); a spinner or an icon may
-     lead it instead. -->
+<!-- The design system's Pill, the only pill: a word in its tone on the
+     tone's soft ground, on one line; a spinner or an icon, sized here, may
+     lead it. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { tone, dot = true, children }: { tone: 'ok' | 'warn' | 'err' | 'accent' | 'neutral'; dot?: boolean; children: Snippet } = $props();
+	let { tone, children }: { tone: 'ok' | 'warn' | 'err' | 'accent' | 'neutral'; children: Snippet } = $props();
 </script>
 
-<span class="pill {tone}">{#if dot}<span class="dot"></span>{/if}{@render children()}</span>
+<span class="pill {tone}">{@render children()}</span>
 
 <style>
 	.pill {
@@ -25,12 +24,6 @@
 		font-size: var(--text-callout);
 		font-weight: var(--weight-semibold);
 		white-space: nowrap;
-	}
-	.dot {
-		width: var(--size-dot);
-		height: var(--size-dot);
-		border-radius: var(--radius-full);
-		background: currentColor;
 	}
 	.pill :global(svg) {
 		width: var(--icon-control-sm);

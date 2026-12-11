@@ -122,7 +122,10 @@ func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 // library, the folder or one in it, is read as Aperture keeps it
 // (readAperture); the Google Photos folder of a Takeout unpacked by hand,
 // as a Takeout (readTakeout): appReader says which.
-func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, error) {
+//
+// hashes keeps what is read of the files' pictures, for a look again; nil
+// keeps nothing.
+func ReadFolder(ctx context.Context, dir string, hashes Hashes, emit progress.Func) (Folder, error) {
 	f := Folder{Root: dir, emit: emit}
 	err := walk(dir, func(error) { f.Unreadable++ }, func(path string, entry fs.DirEntry) error {
 		if err := ctx.Err(); err != nil {
@@ -144,7 +147,7 @@ func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, er
 		f.Items = append(f.Items, Item{Path: path, Capture: Capture{Source: NoDate}})
 		return nil
 	})
-	f.resolveAperture3()
+	f.resolveAperture3(ctx, hashes)
 	f.emit = nil
 	return f, err
 }

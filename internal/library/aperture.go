@@ -89,24 +89,7 @@ type apertureWords struct {
 func (w apertureWords) describedOf() *Described {
 	d := Described{Keywords: w.Keywords}
 	for key, v := range w.IPTC {
-		text, _ := v.(string)
-		switch key {
-		case "ObjectName":
-			d.Title = text
-		case "Caption/Abstract":
-			d.Caption = text
-		case "Keywords":
-			for _, k := range strings.Split(text, ",") {
-				if k = strings.TrimSpace(k); k != "" && !slices.Contains(d.Keywords, k) {
-					d.Keywords = append(d.Keywords, k)
-				}
-			}
-		default:
-			if d.Fields == nil {
-				d.Fields = map[string]any{}
-			}
-			d.Fields[key] = v
-		}
+		d.addIPTC(key, v)
 	}
 	lat, latOK := w.EXIF["Latitude"].(float64)
 	lon, lonOK := w.EXIF["Longitude"].(float64)

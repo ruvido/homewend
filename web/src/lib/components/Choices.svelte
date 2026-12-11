@@ -24,7 +24,7 @@
 		<button role="option" aria-selected={chosen === c.key} class:on={chosen === c.key} onclick={() => onpick(c.key)}>
 			{#if c.icon}<span class="icon"><Icon name={c.icon} size={16} /></span>{/if}
 			<span class="text">
-				<span class="label"><b>{c.label}</b>{#if c.badge}<Pill tone="accent" dot={false}>{c.badge}</Pill>{/if}</span>
+				<span class="label"><b>{c.label}</b>{#if c.badge}<Pill tone="accent">{c.badge}</Pill>{/if}</span>
 				{#if c.detail}<small>{c.detail}</small>{/if}
 			</span>
 			{#if c.aside}

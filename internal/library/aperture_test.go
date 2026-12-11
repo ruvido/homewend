@@ -75,7 +75,7 @@ func apertureLibrary(t *testing.T) string {
 
 func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 	lib := apertureLibrary(t)
-	f, err := ReadFolder(context.Background(), lib, nil)
+	f, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 	lib := apertureLibrary(t)
 	pictures := filepath.Dir(lib)
 	write(t, pictures, "loose.jpg", exifPhoto("2010:05:01 10:00:00", "a photo beside the library"))
-	f, err := ReadFolder(context.Background(), pictures, nil)
+	f, err := ReadFolder(context.Background(), pictures, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 func TestAPlainFolderIsNoApertureLibrary(t *testing.T) {
 	card := cameraCard(t)
 	write(t, card, "ApertureData.xml", plistOf(""))
-	if f, _ := ReadFolder(context.Background(), card, nil); len(f.Apps) != 0 {
+	if f, _ := ReadFolder(context.Background(), card, nil, nil); len(f.Apps) != 0 {
 		t.Errorf("a card with an ApertureData.xml and no project is read as %q", f.Apps)
 	}
 }
@@ -193,7 +193,7 @@ func TestPhotosAlreadyInTakeTheirAlbums(t *testing.T) {
 
 func TestADryRunDatesAsTheCopyDoes(t *testing.T) {
 	lib := apertureLibrary(t)
-	f, err := ReadFolder(context.Background(), lib, nil)
+	f, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestApertureMastersAreOneGroup(t *testing.T) {
 	lib := apertureLibrary(t)
 	write(t, lib, "Masters/2010/01/01/a.jpg", exifPhoto("2010:01:01 10:00:00", "a"))
 	write(t, lib, "Masters/2010/01/02/b.jpg", exifPhoto("2010:01:02 10:00:00", "b"))
-	f, err := ReadFolder(context.Background(), lib, nil)
+	f, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
 func TestReadingALibraryStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ReadFolder(ctx, apertureLibrary(t), nil); !errors.Is(err, context.Canceled) {
+	if _, err := ReadFolder(ctx, apertureLibrary(t), nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("read on after a stop: %v", err)
 	}
 }
@@ -389,7 +389,7 @@ func TestTheKeptFilesAreCountedOnceThePhotosAreIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), lib, nil)
+	folder, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,12 +436,14 @@ func aperture3Library(t *testing.T, dir string) string {
 	write(t, lib, "Previews/"+imp+"/v2/DSCF6758 - Version 2.jpg", []byte("its second version's preview"))
 	write(t, lib, "Previews/"+imp+"/v3/DSCF6759.jpg", []byte("the raw's preview"))
 	write(t, lib, "Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg", []byte("a preview, its managed original lost"))
-	write(t, lib, "Previews/2013/09/02/20130902-100000/v5/DSCF7000.jpg", []byte("a preview of an original referenced, beside the library"))
-	write(t, lib, "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg", []byte("a preview of an original referenced, gone"))
+	// The previews of originals elsewhere are their pictures: one is known
+	// by its picture too.
+	write(t, lib, "Previews/2013/09/02/20130902-100000/v5/DSCF7000.jpg", appPreview(t, 7000, 0, 0, 1, 1))
+	write(t, lib, "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg", appPreview(t, 7001, 0, 0, 1, 1))
 	write(t, lib, "Previews/2013/09/02/20130902-100000/v6/thumb_DSCF7001.jpg", []byte("Aperture's thumbnail"))
 	write(t, lib, "Previews/2013/09/03/20130903-100000/v9/other.jpg", []byte("a preview of no version the database knows"))
 	write(t, lib, "Masks/g/mask.png", []byte("a brush's mask"))
-	referenced := exifPhoto("2013:09:02 10:00:00", "the referenced original")
+	referenced := cameraPhoto(t, "2013:09:02 10:00:00", 7000)
 	write(t, dir, "fuji-x100/DSCF7000.JPG", referenced)
 	if err := os.MkdirAll(filepath.Join(lib, "Database", "apdb"), 0o755); err != nil {
 		t.Fatal(err)
@@ -547,10 +549,13 @@ func TestAnOriginalIsKnownByItsSizeOrDate(t *testing.T) {
 		}
 	}
 	write(t, lib, "Previews/2013/09/03/20130903-100000/v10/DSCF0001.jpg", []byte("the preview of a photo lost"))
-	write(t, lib, "Previews/2013/09/03/20130903-100000/v11/DSCF0002.jpg", []byte("the preview of a photo edited elsewhere"))
+	write(t, lib, "Previews/2013/09/03/20130903-100000/v11/DSCF0002.jpg", appPreview(t, 2, 0, 0, 1, 1))
 	write(t, dir, "other-camera/DSCF0001.JPG", exifPhoto("2015:01:01 09:00:00", "another camera's photo of the same name"))
-	write(t, dir, "edited/DSCF0002.JPG", exifPhoto("2013:09:03 10:00:00", "the original, edited elsewhere: another size"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	write(t, dir, "edited/DSCF0002.JPG", cameraPhoto(t, "2013:09:03 10:00:00", 2))
+	// Of the same name, size and date, another picture is no original.
+	write(t, lib, "Previews/2013/09/03/20130903-100000/v10/DSCF0001.jpg", appPreview(t, 1, 0, 0, 1, 1))
+	write(t, dir, "twin/DSCF0001.JPG", cameraPhoto(t, "2013:09:03 10:00:00", 9))
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +604,7 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			if whole {
 				dir = lib
 			}
-			folder, err := ReadFolder(context.Background(), dir, nil)
+			folder, err := ReadFolder(context.Background(), dir, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -712,7 +717,7 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			if p, _ := catalog.Photo(Key{hash, "ron"}); err != nil || !p.Favorite || value != cropped {
 				t.Errorf("in the library the managed original has a heart %v, the edit %s (%v); want a heart, %s", p.Favorite, value, err, cropped)
 			}
-			if d, err := catalog.DescribedOf(Key{hash, "ron"}); err != nil || d.Title != "Dawn" || len(d.Keywords) != 3 || !d.Applied {
+			if d, err := catalog.DescribedOf(Key{hash, "ron"}); err != nil || d.Title != "Dawn" || len(d.Keywords) != 3 || len(d.Adjustments) != 2 {
 				t.Errorf("in the library the managed original says %+v, %v", d, err)
 			}
 			// A search finds it by them.
@@ -731,7 +736,7 @@ func TestAnAperture3LibraryWithADamagedDatabase(t *testing.T) {
 	dir := t.TempDir()
 	lib := aperture3Library(t, dir)
 	write(t, lib, "Database/apdb/Library.apdb", []byte("not a database"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -762,7 +767,7 @@ func TestAnIPhotoLibraryIsReadAsAperture3s(t *testing.T) {
 		if err := os.Rename(aperture3Library(t, dir), lib); err != nil {
 			t.Fatal(err)
 		}
-		folder, err := ReadFolder(context.Background(), dir, nil)
+		folder, err := ReadFolder(context.Background(), dir, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -802,7 +807,7 @@ func TestAperturePhotosComeInWithTheirMarks(t *testing.T) {
 	write(t, lib, group+"/SCAN0001/Version-1.apversion", version("v-scan-edit", `<key>mainRating</key><integer>3</integer><key>rotation</key><integer>90</integer>`))
 	write(t, lib, group+"/IMG_0001/OriginalVersionInfo.apversion", version("v-camera", `<key>mainRating</key><integer>-1</integer>`))
 
-	f, err := ReadFolder(context.Background(), lib, nil)
+	f, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -896,7 +901,7 @@ func TestATwinGivesItsMarks(t *testing.T) {
 	}
 	write(t, pictures, "A camera/IMG_0001.JPG", data)
 
-	f, err := ReadFolder(context.Background(), pictures, nil)
+	f, err := ReadFolder(context.Background(), pictures, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

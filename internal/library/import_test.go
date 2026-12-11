@@ -33,7 +33,7 @@ func importWith(t *testing.T, card, root string, link bool, ctx context.Context,
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestASecondProfileGetsOneNameEach(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		folder, err := ReadFolder(context.Background(), card, nil)
+		folder, err := ReadFolder(context.Background(), card, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +281,7 @@ func TestAPhotoDeletedFromTheLibraryStaysOutUnlessBroughtBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestSmallFilesTellNoBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestADateGivenGoesWithThePhoto(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestADateForANameNotThereIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func importDated(t *testing.T, card, root string, redates []Redate) (Imported, e
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestTheXMPIsWellFormed(t *testing.T) {
 func TestADryRunCountsTheDatesGiven(t *testing.T) {
 	card := t.TempDir()
 	write(t, card, "DCIM/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "four"))
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +544,7 @@ func TestADateInOneLibraryLeavesTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +594,7 @@ func TestADryRunSaysWhatADateWouldMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestADryRunTakesAPathFromHereAndKnowsTheProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,7 +648,7 @@ func TestABareNameIsTheTopFileFirst(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "A.JPG", []byte("top"))
 	write(t, dir, "edited/A.JPG", []byte("edited"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,7 +670,7 @@ func TestAKnownPhotoTakesTheCardAndADeletedTwinStaysOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +706,7 @@ func TestARunTellsItsBytesGoneThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,7 +745,7 @@ func TestOneDeletedPhotoComesBackByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,7 +784,7 @@ func TestTheTwinOfAPhotoBroughtBackComesInWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,7 +817,7 @@ func TestAPhotoInTheTrashStaysOutOfAnImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer catalog.Close()
-	folder, err := ReadFolder(context.Background(), card, nil)
+	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -893,7 +893,7 @@ func TestASharedFileOnADiskWithNoLinksTakesRoom(t *testing.T) {
 			importCard(t, card, root, false)
 			// Sam had the photo of 2018, and deleted it.
 			sam := ImportOptions{Fits: func(int64) error { return nil }}
-			folder, err := ReadFolder(context.Background(), card, nil)
+			folder, err := ReadFolder(context.Background(), card, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

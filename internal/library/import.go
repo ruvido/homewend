@@ -109,7 +109,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 	in := chosen(f, groups, how.Choice)
 	// The originals of previews the library has, and the previews of
 	// originals it has: read once.
-	pairs, err := catalog.pairsOf(f, opt.Profile)
+	pairs, err := catalog.pairsOf(ctx, f, root, opt.Profile, how.Hashes)
 	if err != nil {
 		return done, err
 	}
@@ -206,6 +206,18 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 					return done, err
 				}
 			}
+			// A preview of an original in already: the original takes its
+			// marks and its look, as it does coming in after it.
+			if _, paired := pairs.original[item.Path]; paired && item.preview != nil {
+				file, _, err := catalog.PathOf(key)
+				if err != nil {
+					return done, err
+				}
+				shown := item.preview.showOn(Item{Path: filepath.Join(root, filepath.FromSlash(file)), Marks: item.Marks})
+				if err := catalog.giveMarks(key, shown.Marks); err != nil {
+					return done, err
+				}
+			}
 			// What its app knew of it, when the library knows nothing yet:
 			// a photo in from a plain folder, its library's words after.
 			if err := catalog.noteDescribed(key, item.described); err != nil {
@@ -222,9 +234,8 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
-		if len(previews) > 0 && item.Marks == (AppMarks{}) {
-			(apertureMarks{rotation: previews[0].of.rotation, look: previews[0].of.look}).give(&item)
-			item = item.dated()
+		if len(previews) > 0 {
+			item = previews[0].of.showOn(item)
 		}
 		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described}
 		// The app the photo came through, as its source said, else its name.

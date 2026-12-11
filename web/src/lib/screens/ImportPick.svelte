@@ -79,7 +79,7 @@
 
 <div class="pick">
 	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
-	<Pill tone="accent" dot={false}>{group.folder}</Pill>
+	<Pill tone="accent">{group.folder}</Pill>
 	<h1>{matched ? text.whichPhotos : text.whichAreYours}</h1>
 	{#if !matched}<p class="lead">{text.pickLead(group.folder, group.kind)}</p>{/if}
 	{#each shown as k, i (k.name)}

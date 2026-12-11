@@ -122,7 +122,7 @@ func TestNewYearsEveStaysInItsYear(t *testing.T) {
 	}
 	src := t.TempDir()
 	write(t, src, "DCIM/IMG_1.JPG", exifPhoto("2018:12:31 23:30:00", "eve"))
-	folder, err := ReadFolder(context.Background(), src, nil)
+	folder, err := ReadFolder(context.Background(), src, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

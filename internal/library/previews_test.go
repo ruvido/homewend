@@ -23,7 +23,7 @@ func yearsApart(t *testing.T) (library, camera, preview string) {
 	t.Helper()
 	library, camera = t.TempDir(), t.TempDir()
 	lib := aperture3Library(t, library)
-	original := exifPhoto("2013:09:02 10:00:00", "the original of DSCF7001, kept with another year")
+	original := cameraPhoto(t, "2013:09:02 10:00:00", 7001)
 	write(t, camera, "fuji/DSCF7001.JPG", original)
 	db, err := sql.Open("sqlite", aperture3DB(lib))
 	if err != nil {
@@ -49,7 +49,7 @@ func yearsApart(t *testing.T) (library, camera, preview string) {
 // a look at it, and returns both.
 func importInto(t *testing.T, dir, root, id string, catalog *Catalog) (ImportPlan, Imported) {
 	t.Helper()
-	f, err := ReadFolder(context.Background(), dir, nil)
+	f, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +98,8 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			if err != nil || !p.Archived {
 				t.Fatalf("the preview %+v, %v: want it in, archived", p, err)
 			}
-			if d, err := catalog.DescribedOf(preview); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || d.Unapplied() {
-				t.Errorf("the preview says %+v, %v: want its keyword, its curves drawn", d, err)
+			if d, err := catalog.DescribedOf(preview); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || len(d.Adjustments) != 1 {
+				t.Errorf("the preview says %+v, %v: want its keyword and its curves", d, err)
 			}
 			if _, err := catalog.Mark(Favorite, []Key{preview}, true); err != nil {
 				t.Fatal(err)
@@ -138,8 +138,8 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			if err != nil || !o.Favorite || !o.Archived {
 				t.Fatalf("the original %+v, %v: want its preview's heart and archive", o, err)
 			}
-			if d, err := catalog.DescribedOf(original); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || !d.Unapplied() {
-				t.Errorf("the original says %+v, %v: want the preview's keyword, its curves not drawn", d, err)
+			if d, err := catalog.DescribedOf(original); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || len(d.Adjustments) != 1 {
+				t.Errorf("the original says %+v, %v: want the preview's keyword and its curves", d, err)
 			}
 			albums, err := catalog.AlbumsOf(original)
 			if err != nil || !slices.Contains(albums, "2013 · Trip · Best") {
@@ -209,6 +209,13 @@ func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
 		albums, _ := catalog.AlbumsOf(Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"})
 		if !slices.Contains(albums, "2013 · Trip · Best") {
 			t.Errorf("the original's albums %v, want the preview's", albums)
+		}
+		// Its marks and Aperture's turn, as coming in after it.
+		original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"}
+		o, err := catalog.Photo(original)
+		_, turn, _ := catalog.EditOf(original, "")
+		if err != nil || !o.Archived || turn != 1 {
+			t.Errorf("the original archived %v, turned %d (%v); want the preview's archive and Aperture's quarter", o.Archived, turn, err)
 		}
 	})
 	t.Run("preview in the Trash", func(t *testing.T) {

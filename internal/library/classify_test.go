@@ -22,7 +22,7 @@ func TestAMessyFolderIsToldApart(t *testing.T) {
 	write(t, dir, "Downloads/WhatsApp Images/IMG-1.jpg", []byte("no camera date"))
 	write(t, dir, "Lightroom/Catalog Smart Previews.lrdata/0/A.dng", []byte("a preview"))
 	write(t, dir, "Card copy/DCIM/100_FUJI/DSCF0001.JPG", []byte("a camera's, no date read"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestAProjectImportedWholeStaysOut(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "go.mod", []byte("module x"))
 	write(t, dir, "assets/photo.jpg", exifPhoto("2020:05:01 12:00:00", "x"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestRawFilesComeInAndWhatStaysOutIsSaid(t *testing.T) {
 	write(t, dir, "Pictures/Trip/IMG_0001.CR3", []byte("a Canon raw, its date where no reader here looks"))
 	write(t, dir, "Scans/1987-christmas.png", []byte("a scan"))
 	write(t, dir, "Lightroom/Catalog Previews.lrdata/0/A.jpg", []byte("a preview"))
-	folder, err := ReadFolder(context.Background(), dir, nil)
+	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

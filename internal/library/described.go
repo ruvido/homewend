@@ -4,8 +4,10 @@
 package library
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"howett.net/plist"
@@ -26,8 +28,7 @@ CREATE TABLE described (
   latitude    REAL,
   longitude   REAL,
   fields      TEXT NOT NULL DEFAULT '', -- JSON object: every other field the app kept (IPTC), '' none
-  adjustments TEXT NOT NULL DEFAULT '', -- JSON array of Adjustment, '' none
-  applied     INTEGER NOT NULL DEFAULT 0 -- 1 when the photo's edit draws them all
+  adjustments TEXT NOT NULL DEFAULT '' -- JSON array of Adjustment, '' none
 );
 CREATE TRIGGER described_forgotten AFTER DELETE ON library_photos BEGIN
   DELETE FROM described WHERE photo = OLD.id;
@@ -35,7 +36,7 @@ END;
 `
 
 // Described is what an app knew of a photo beyond its picture and its
-// marks.
+// marks; what the window shows of it in JSON.
 type Described struct {
 	Title    string   `json:"title,omitempty"`
 	Caption  string   `json:"caption,omitempty"`
@@ -46,12 +47,13 @@ type Described struct {
 	Latitude  *float64 `json:"latitude,omitempty"`
 	Longitude *float64 `json:"longitude,omitempty"`
 	// Fields: every other field the app kept, by its name.
-	Fields map[string]any `json:"fields,omitempty"`
+	Fields map[string]any `json:"-"`
 	// Adjustments: the app's edits of its picture, in the app's order.
-	Adjustments []Adjustment `json:"adjustments,omitempty"`
-	// Applied: the photo's edit draws its adjustments; when false and it
-	// has some (Unapplied), it is shown as its file is.
-	Applied bool `json:"applied,omitempty"`
+	Adjustments []Adjustment `json:"-"`
+	// Applied, of a photo about to come in: its edit draws its
+	// adjustments; when false and it has some (Unapplied), it comes in as
+	// its file is. Not kept: the adjustments are, to be drawn later.
+	Applied bool `json:"-"`
 }
 
 // Adjustment is one of an app's edits of a picture, with its settings as
@@ -83,6 +85,30 @@ func (d Described) Unapplied() bool {
 	return false
 }
 
+// addIPTC adds to d the IPTC field key, as an Apple app kept it: its
+// title, its caption, the keywords written into the file that d lacks, and
+// any other field by its name.
+func (d *Described) addIPTC(key string, v any) {
+	text, _ := v.(string)
+	switch key {
+	case "ObjectName":
+		d.Title = text
+	case "Caption/Abstract":
+		d.Caption = text
+	case "Keywords":
+		for _, k := range strings.Split(text, ",") {
+			if k = strings.TrimSpace(k); k != "" && !slices.Contains(d.Keywords, k) {
+				d.Keywords = append(d.Keywords, k)
+			}
+		}
+	default:
+		if d.Fields == nil {
+			d.Fields = map[string]any{}
+		}
+		d.Fields[key] = v
+	}
+}
+
 // rawDecoding are the adjustments that only develop a raw file.
 var rawDecoding = map[string]bool{"RKRawDecodeOperation": true}
 
@@ -111,9 +137,9 @@ func (c *Catalog) noteDescribed(k Key, d *Described) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.exec(`INSERT OR IGNORE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments, applied)
-		SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
-		d.Title, d.Caption, keywords, d.Place, d.Latitude, d.Longitude, fields, adjustments, d.Applied, k.Hash, k.Profile)
+	_, err = c.exec(`INSERT OR IGNORE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments)
+		SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
+		d.Title, d.Caption, keywords, d.Place, d.Latitude, d.Longitude, fields, adjustments, k.Hash, k.Profile)
 	return err
 }
 
@@ -126,9 +152,9 @@ func (c *Catalog) DescribedOf(k Key) (Described, error) {
 	}
 	var keywords, fields, adjustments string
 	var lat, lon sql.NullFloat64
-	err := c.db.QueryRow(`SELECT d.title, d.caption, d.keywords, d.place, d.latitude, d.longitude, d.fields, d.adjustments, d.applied
+	err := c.db.QueryRow(`SELECT d.title, d.caption, d.keywords, d.place, d.latitude, d.longitude, d.fields, d.adjustments
 		FROM described d JOIN library_photos l ON l.id = d.photo WHERE l.hash = ? AND l.profile = ?`, k.Hash, k.Profile).
-		Scan(&d.Title, &d.Caption, &keywords, &d.Place, &lat, &lon, &fields, &adjustments, &d.Applied)
+		Scan(&d.Title, &d.Caption, &keywords, &d.Place, &lat, &lon, &fields, &adjustments)
 	if err == sql.ErrNoRows {
 		return Described{}, nil
 	}
@@ -152,13 +178,12 @@ func (c *Catalog) DescribedOf(k Key) (Described, error) {
 }
 
 // carryDescribed gives the photo into what the app knew of the preview
-// from, when it has nothing of its own; applied: into's edit draws the
-// app's adjustments, which the preview's picture had drawn in.
-func carryDescribed(tx *sql.Tx, from, into Key, applied bool) error {
+// from, when it has nothing of its own.
+func carryDescribed(tx *sql.Tx, from, into Key) error {
 	_, err := tx.Exec(`INSERT OR IGNORE INTO described
-		SELECT (SELECT id FROM library_photos WHERE hash = ?1 AND profile = ?2), title, caption, keywords, place, latitude, longitude, fields, adjustments, ?5
+		SELECT (SELECT id FROM library_photos WHERE hash = ?1 AND profile = ?2), title, caption, keywords, place, latitude, longitude, fields, adjustments
 		FROM described WHERE photo = (SELECT id FROM library_photos WHERE hash = ?3 AND profile = ?4)`,
-		into.Hash, into.Profile, from.Hash, from.Profile, applied)
+		into.Hash, into.Profile, from.Hash, from.Profile)
 	return err
 }
 
@@ -229,7 +254,7 @@ func (a archived) value(v any, depth int) any {
 				continue
 			}
 			if b, ok := item.([]byte); ok && (k == "NSRGB" || k == "NSWhite" || k == "NSCMYK") {
-				out[k] = string(trimNul(b)) // a colour's components, as text
+				out[k] = string(bytes.TrimRight(b, "\x00")) // a colour's components, as text
 				continue
 			}
 			out[k] = a.value(item, depth+1)
@@ -245,21 +270,16 @@ func (a archived) value(v any, depth int) any {
 	return v
 }
 
-func trimNul(b []byte) []byte {
-	for len(b) > 0 && b[len(b)-1] == 0 {
-		b = b[:len(b)-1]
-	}
-	return b
-}
-
 // giveWords gives photos, of a list, the words their apps said of them:
-// read in one pass over the few described, not a join per photo.
+// read in one pass over the few described, joined by SQLite, not a query
+// per photo.
 func (c *Catalog) giveWords(photos []Photo) error {
 	kept, err := hasTable(c.db, "described")
 	if err != nil || !kept {
 		return err
 	}
-	rows, err := c.db.Query(`SELECT l.hash, l.profile, d.title, d.caption, d.keywords, d.place
+	rows, err := c.db.Query(`SELECT l.hash, l.profile, trim(d.title || ' ' || d.caption || ' ' || d.place || ' ' ||
+			coalesce((SELECT group_concat(value, ' ') FROM json_each(nullif(d.keywords, ''))), ''))
 		FROM described d JOIN library_photos l ON l.id = d.photo
 		WHERE d.title <> '' OR d.caption <> '' OR d.keywords <> '' OR d.place <> ''`)
 	if err != nil {
@@ -269,17 +289,11 @@ func (c *Catalog) giveWords(photos []Photo) error {
 	of := map[Key]string{}
 	for rows.Next() {
 		var k Key
-		var title, caption, keywords, place string
-		if err := rows.Scan(&k.Hash, &k.Profile, &title, &caption, &keywords, &place); err != nil {
+		var words string
+		if err := rows.Scan(&k.Hash, &k.Profile, &words); err != nil {
 			return err
 		}
-		var words []string
-		if keywords != "" {
-			if err := json.Unmarshal([]byte(keywords), &words); err != nil {
-				return err
-			}
-		}
-		of[k] = strings.Join(append([]string{title, caption, place}, words...), " ")
+		of[k] = words
 	}
 	if err := rows.Err(); err != nil || len(of) == 0 {
 		return err

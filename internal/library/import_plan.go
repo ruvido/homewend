@@ -173,6 +173,8 @@ type readHash struct {
 	// width and height, once asked (sized): an image's, in pixels.
 	width, height int
 	sized         bool
+	// glance: its picture seen, once a name matched it (Hashes.glance).
+	glance *keptGlance
 }
 
 // fileFacts are what a look reads of a file: its content, and the date its
@@ -239,7 +241,11 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 		facts.taken, facts.source, facts.dated = when, source, source.Guessed() == ""
 	}
 	if h != nil {
-		h[path] = readHash{size: info.Size(), mod: info.ModTime(), fileFacts: facts}
+		k := readHash{size: info.Size(), mod: info.ModTime(), fileFacts: facts}
+		if was := h[path]; was.size == k.size && was.mod.Equal(k.mod) {
+			k.glance = was.glance
+		}
+		h[path] = k
 	}
 	return facts, nil
 }
@@ -437,9 +443,11 @@ type lookedAt struct {
 	size          int64
 	width, height int
 	held          Held
-	// replaces: it is the original of previews the library has, in it;
-	// paired, a preview whose original the library has.
-	replaces, paired bool
+	// replaces: it is the original of previews the library has, in it,
+	// shown as the first of them (previewOf.showOn); paired, a preview
+	// whose original the library has.
+	replaces *previewOf
+	paired   bool
 	// unapplied: an original that comes in as its file is, the app's
 	// adjustments its previews had drawn kept but not drawn.
 	unapplied bool
@@ -495,7 +503,7 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	if l.groups, err = classify(f, func(path string) bool { return l.files[path].dated }, nil, nil); err != nil {
 		return nil, err
 	}
-	pairs, err := catalog.pairsOf(f, opt.Profile)
+	pairs, err := catalog.pairsOf(ctx, f, opt.Root, opt.Profile, hashes)
 	if err != nil {
 		return nil, err
 	}
@@ -522,7 +530,9 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 				if err != nil {
 					return nil, err
 				}
-				file.replaces = len(previews) > 0
+				if len(previews) > 0 {
+					file.replaces = &previews[0].of
+				}
 				if file.unapplied, err = catalog.unappliedOn(previews, p); err != nil {
 					return nil, err
 				}
@@ -687,10 +697,12 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if v != comesIn {
 			continue
 		}
-		if facts.replaces {
+		marks := item.Marks
+		if facts.replaces != nil {
 			plan.Replaced++
+			marks = facts.replaces.showOn(item).Marks
 		}
-		carried[hash] = item.Marks
+		carried[hash] = marks
 		unapplied[hash] = item.described != nil && item.described.Unapplied() || facts.unapplied
 		// In another library, it adds a name and no bytes.
 		if held.Elsewhere == "" {
