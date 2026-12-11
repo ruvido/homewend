@@ -105,20 +105,31 @@ func turnsOf(quarters int) int { return ((-quarters)%4 + 4) % 4 }
 // Look is how another app showed a file's picture, as far as an edit draws
 // it: the part kept, its centre from the middle and its size in shares of
 // the picture, tilted Angle half degrees clockwise about that centre, and
-// its Exposure as the tool's. Aspect is the picture's width over its
-// height, which a tilt needs.
+// its Exposure as the tool's; in black and white when Mix, the shares of
+// R, G and B in its light, is not zero. Aspect is the picture's width over
+// its height, which a tilt needs.
 type Look struct {
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
-	W        float64 `json:"w"`
-	H        float64 `json:"h"`
-	Aspect   float64 `json:"aspect,omitempty"`
-	Angle    int     `json:"angle,omitempty"`
-	Exposure int     `json:"exposure,omitempty"`
+	X        float64    `json:"x"`
+	Y        float64    `json:"y"`
+	W        float64    `json:"w"`
+	H        float64    `json:"h"`
+	Aspect   float64    `json:"aspect,omitempty"`
+	Angle    int        `json:"angle,omitempty"`
+	Exposure int        `json:"exposure,omitempty"`
+	Mix      [3]float64 `json:"mix,omitzero"`
 }
 
 // Whole is the picture as it is.
 var Whole = Look{W: 1, H: 1}
+
+// Turned is l of the picture turned quarters clockwise: its frame turns
+// with it, its tilt and tones stay.
+func (l Look) Turned(quarters int) Look {
+	for range quarters & 3 {
+		l.X, l.Y, l.W, l.H, l.Aspect = -l.Y, l.X, l.H, l.W, 1/l.Aspect
+	}
+	return l
+}
 
 // Onto is the edit data, made on a picture that was the look l of a file
 // turned quarters anticlockwise, as an edit of that file: what a person
@@ -155,15 +166,13 @@ func Onto(data string, l Look, quarters int) (string, error) {
 		}
 	}
 	// The file mirrored, then turned: its turn and its tilt go the other way.
-	x, y, w, h, aspect, angle := l.X, l.Y, l.W, l.H, l.Aspect, l.Angle
 	turns := (c.turns + turnsOf(quarters)) & 3
 	if c.flip {
 		turns = (c.turns - turnsOf(quarters)) & 3
-		x, angle = -x, -angle
+		l.X, l.Angle = -l.X, -l.Angle
 	}
-	for range turns {
-		x, y, w, h, aspect = -y, x, h, w, 1/aspect
-	}
+	l = l.Turned(turns)
+	x, y, w, h, aspect, angle := l.X, l.Y, l.W, l.H, l.Aspect, l.Angle
 	// The crop's centre, measured along the tilted frame, on the picture.
 	dx, dy := float64(c.x)*w, float64(c.y)*h
 	if angle != 0 {
@@ -181,14 +190,28 @@ func Onto(data string, l Look, quarters int) (string, error) {
 	if fields["crop"], err = json.Marshal(frame); err != nil {
 		return "", err
 	}
-	if l.Exposure != 0 {
+	if l.Exposure != 0 || l.Mix != ([3]float64{}) {
 		adjust := map[string]json.RawMessage{}
 		if err := json.Unmarshal(fields["adjust"], &adjust); err != nil {
 			return "", err
 		}
-		v, _ := integer(adjust["Exposure"])
-		if adjust["Exposure"], err = json.Marshal(min(max(v+l.Exposure, lowest(exposure)), 100)); err != nil {
-			return "", err
+		if l.Exposure != 0 {
+			v, _ := integer(adjust["Exposure"])
+			if adjust["Exposure"], err = json.Marshal(min(max(v+l.Exposure, lowest(exposure)), 100)); err != nil {
+				return "", err
+			}
+		}
+		// The picture was grey already: the edit's own BlackWhite on it
+		// did nothing, and its mix is the look's.
+		if l.Mix != ([3]float64{}) {
+			adjust["BlackWhite"] = json.RawMessage("100")
+			mix := [3]float64{}
+			for i, v := range l.Mix {
+				mix[i] = float64(float32(v))
+			}
+			if fields["mix"], err = json.Marshal(mix); err != nil {
+				return "", err
+			}
 		}
 		if fields["adjust"], err = json.Marshal(adjust); err != nil {
 			return "", err

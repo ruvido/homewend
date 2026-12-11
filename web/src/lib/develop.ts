@@ -30,6 +30,8 @@ export interface Crop {
 export interface Edit {
 	adjust: Partial<Record<Tool, number>>;
 	crop: Crop;
+	/** The shares of R, G and B in BlackWhite's light, when not W's (edit.md, "mix"). */
+	mix?: [number, number, number];
 }
 const whole: Crop = { turns: 0, flip: false, angle: 0, x: 0, y: 0, w: 1, h: 1, shape: 'Free' };
 /** The least a frame's side is, in shares: writers keep it (edit.md). */
@@ -41,7 +43,7 @@ const none = (c: Crop) => c.turns === 0 && !c.flip && c.angle === 0 && c.w > 0.9
 /** The edit of a photo from its JSON, null for none; a photo with none and a
  *  computer's turn (anticlockwise) starts turned as it is shown. */
 export function readEdit(value: unknown, turn = 0): Edit {
-	const v = (value ?? {}) as { adjust?: Record<string, number>; crop?: Partial<Crop> };
+	const v = (value ?? {}) as { adjust?: Record<string, number>; crop?: Partial<Crop>; mix?: unknown };
 	// As edit.md reads them: whole numbers, cut towards 0, a value past a range its end.
 	const int = (x: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.trunc(Number(x)) || 0));
 	const adjust: Edit['adjust'] = {};
@@ -53,7 +55,10 @@ export function readEdit(value: unknown, turn = 0): Edit {
 		? { ...whole, ...v.crop, turns: ((int(v.crop.turns, -1e9, 1e9) % 4) + 4) % 4, angle: int(v.crop.angle, -90, 90) }
 		: { ...whole, turns: value ? 0 : (4 - (turn % 4)) % 4 };
 	if (!shapes.includes(crop.shape)) crop.shape = 'Free';
-	return { adjust, crop };
+	const m = v.mix;
+	// As the engine reads it: only with BlackWhite, and three zeros are W's light.
+	const mix = adjust.BlackWhite && Array.isArray(m) && m.length === 3 && m.every((n) => typeof n === 'number') && m.some((n) => n) ? (m.map((n) => Math.max(-2, Math.min(2, n))) as Edit['mix']) : undefined;
+	return mix ? { adjust, crop, mix } : { adjust, crop };
 }
 
 /** The edit's JSON, or null when it is the photo as it came, or only turned
@@ -62,7 +67,7 @@ export function readEdit(value: unknown, turn = 0): Edit {
  *  photo is (edit.md, "The computer's turn"). */
 export function writeEdit(e: Edit, turn = 0): string | null {
 	const adjust = Object.fromEntries(tools.filter((t) => e.adjust[t]).map((t) => [t, Math.round(e.adjust[t]!)]));
-	const out: { adjust: object; tools: 2; crop?: Crop } = { adjust, tools: 2 };
+	const out: { adjust: object; tools: 2; crop?: Crop; mix?: number[] } = { adjust, tools: 2 };
 	// Only the computer's turn, and nothing else: no edit, and that turn drawn.
 	const turnOnly = none({ ...e.crop, turns: (e.crop.turns + turn) % 4 });
 	if (!(turnOnly && !Object.keys(adjust).length) && (!none(e.crop) || turn % 4 !== 0)) {
@@ -70,6 +75,8 @@ export function writeEdit(e: Edit, turn = 0): string | null {
 		const c = e.crop;
 		out.crop = { turns: c.turns, flip: c.flip, angle: c.angle, x: Math.fround(c.x), y: Math.fround(c.y), w: Math.fround(c.w), h: Math.fround(c.h), shape: c.shape };
 	}
+	// Only with BlackWhite, which alone it changes.
+	if (e.mix && adjust.BlackWhite) out.mix = e.mix.map(Math.fround);
 	return Object.keys(adjust).length || out.crop ? JSON.stringify(out) : null;
 }
 
@@ -206,17 +213,19 @@ export function dragged(c: Crop, W: number, H: number, hx: number, hy: number, d
 }
 
 // The shader: docs/edit.md, "The order", a to h, each px of what is drawn.
+/** The weights of light in R, G, B: the shader's W. */
+const light: [number, number, number] = [0.2126, 0.7152, 0.0722];
 const fragment = `#version 300 es
 precision highp float;
 uniform sampler2D photo, base;
 uniform vec2 size, frameSize;
 uniform mat3 toPhoto, toFrame;
 uniform float v[13];
-uniform vec3 gain;
+uniform vec3 gain, mix;
 uniform float stops, white, height, steep, sharpen;
 uniform bool cropping;
 out vec4 color;
-const vec3 W = vec3(0.2126, 0.7152, 0.0722);
+const vec3 W = vec3(${light.join(', ')});
 float lin(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 float enc(float l) { return l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1.0 / 2.4) - 0.055; }
 float end(float x, float up, float still) {
@@ -278,7 +287,7 @@ void main() {
 	}
 	if (v[9] != 0.0) {
 		vec3 k = clamp(e, 0.0, 1.0);
-		float g = enc(dot(W, vec3(lin(k.r), lin(k.g), lin(k.b))));
+		float g = enc(clamp(dot(mix, vec3(lin(k.r), lin(k.g), lin(k.b))), 0.0, 1.0));
 		e = g + (e - g) * (1.0 - v[9]);
 	}
 	if (sharpen != 0.0) {
@@ -315,7 +324,7 @@ function daylight(m: number) {
 export function gain(v: number[], stops: number) {
 	const m0 = 1000000 / 6504, from = daylight(m0), to = daylight(m0 + 75 * v[6]);
 	const q = to.map((x, i) => (x / from[i]) * (i === 1 ? Math.pow(2, -0.5 * v[7]) : 1));
-	const keep = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
+	const keep = light[0] * q[0] + light[1] * q[1] + light[2] * q[2];
 	return q.map((x) => (x / keep) * stops);
 }
 /** Sharpen's share of a px's difference from its neighbours (edit.md, g); v by tool. */
@@ -337,7 +346,7 @@ function baseOf(px: Uint8ClampedArray, w: number, h: number) {
 		const row = Math.floor(((2 * j + 1) * h) / (16 * bh)) * w;
 		for (let i = 0; i < 8 * bw; i++) {
 			const p = 4 * (row + Math.floor(((2 * i + 1) * w) / (16 * bw)));
-			values[Math.floor(j / 8) * bw + Math.floor(i / 8)] += (0.2126 * px[p] + 0.7152 * px[p + 1] + 0.0722 * px[p + 2]) / 64;
+			values[Math.floor(j / 8) * bw + Math.floor(i / 8)] += (light[0] * px[p] + light[1] * px[p + 1] + light[2] * px[p + 2]) / 64;
 		}
 	}
 	// A box of 5 along lines of n values, step apart.
@@ -494,6 +503,7 @@ export class Developer {
 		// a: Exposure, Warmth and Tint, worked once per edit.
 		const stops = Math.pow(2, 4 * v[0]);
 		gl.uniform3fv(this.at('gain'), gain(v, stops));
+		gl.uniform3fv(this.at('mix'), e.mix ?? light);
 		gl.uniform1f(this.at('sharpen'), sharpness(v));
 		gl.uniform1f(this.at('stops'), stops);
 		gl.uniform1f(this.at('steep'), Math.pow(2.5, v[1]));

@@ -328,6 +328,7 @@ Examples:
 	"library gone":           "the library folder %s is not there: is its disk connected?",
 	"library gone hint":      "connect the library's disk, then run: **%s**",
 	"reading":                "Reading the photos",
+	"comparing":              "Comparing the app's previews with their originals",
 	"copying":                "Bringing in",
 	"finishing":              "Finishing",
 	"finishing files":        "%d of %d files",

@@ -160,8 +160,17 @@ func (m AppMarks) with(twin AppMarks) AppMarks {
 }
 
 // giveMarks gives the photo k the marks its app had set, over nothing it
-// has: a heart and archived, and a turn or an edit while it has neither.
+// has (newMarks).
 func (c *Catalog) giveMarks(k Key, m AppMarks) error {
+	m, err := c.newMarks(k, m)
+	if err != nil {
+		return err
+	}
+	return c.setMarks(k, m)
+}
+
+// setMarks sets on the photo k the marks m, new to it.
+func (c *Catalog) setMarks(k Key, m AppMarks) error {
 	if m.Favorite {
 		if _, err := c.Mark(Favorite, []Key{k}, true); err != nil {
 			return err
@@ -172,19 +181,37 @@ func (c *Catalog) giveMarks(k Key, m AppMarks) error {
 			return err
 		}
 	}
-	if m.Turn == 0 && m.Edit == "" {
-		return nil
-	}
-	was, turn, err := c.EditOf(k, "")
-	if err != nil || was != "null" || turn != 0 {
-		return err
-	}
-	if m.Edit != "" {
+	var err error
+	switch {
+	case m.Edit != "":
 		_, err = c.SetEdits([]CopyKey{{Key: k}}, []string{m.Edit})
-	} else {
+	case m.Turn != 0:
 		_, _, err = c.Turn(k, "", m.Turn)
 	}
 	return err
+}
+
+// newMarks are the marks of m the photo k has not: a heart and archived it
+// lacks, and a turn or an edit while it has neither.
+func (c *Catalog) newMarks(k Key, m AppMarks) (AppMarks, error) {
+	if m == (AppMarks{}) {
+		return m, nil
+	}
+	p, err := c.Photo(k)
+	if err != nil {
+		return AppMarks{}, err
+	}
+	m.Favorite, m.Archived = m.Favorite && !p.Favorite, m.Archived && !p.Archived
+	if m.Turn != 0 || m.Edit != "" {
+		was, turn, err := c.EditOf(k, "")
+		if err != nil {
+			return AppMarks{}, err
+		}
+		if was != "null" || turn != 0 {
+			m.Turn, m.Edit = 0, ""
+		}
+	}
+	return m, nil
 }
 
 // dated is item with what its source knows read, when it was left to be.

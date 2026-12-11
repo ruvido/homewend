@@ -109,7 +109,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 	in := chosen(f, groups, how.Choice)
 	// The originals of previews the library has, and the previews of
 	// originals it has: read once.
-	pairs, err := catalog.pairsOf(ctx, f, root, opt.Profile, how.Hashes)
+	pairs, err := catalog.pairsOf(ctx, f, root, opt.Profile, how.Hashes, emit)
 	if err != nil {
 		return done, err
 	}
@@ -209,12 +209,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			// A preview of an original in already: the original takes its
 			// marks and its look, as it does coming in after it.
 			if _, paired := pairs.original[item.Path]; paired && item.preview != nil {
-				file, _, err := catalog.PathOf(key)
-				if err != nil {
-					return done, err
-				}
-				shown := item.preview.showOn(Item{Path: filepath.Join(root, filepath.FromSlash(file)), Marks: item.Marks})
-				if err := catalog.giveMarks(key, shown.Marks); err != nil {
+				if err := catalog.givePreview(key, root, item.preview, item.Marks); err != nil {
 					return done, err
 				}
 			}

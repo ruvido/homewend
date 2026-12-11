@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 
@@ -71,14 +72,52 @@ func (d Described) Empty() bool {
 }
 
 // Unapplied is whether the app changed the picture in a way the photo's
-// edit does not draw: an adjustment on, other than decoding a raw file,
-// which this library does its own way.
+// edit does not draw: an adjustment on that changes it, other than
+// decoding a raw file, which this library does its own way.
 func (d Described) Unapplied() bool {
 	if d.Applied {
 		return false
 	}
 	for _, a := range d.Adjustments {
-		if a.On && !rawDecoding[a.Name] {
+		if a.On && !rawDecoding[a.Name] && !a.idle() {
+			return true
+		}
+	}
+	return false
+}
+
+// input is the number a kept for key: 0 when it has none, NaN when it is
+// not a number.
+func (a Adjustment) input(key string) float64 {
+	switch n := a.Inputs[key].(type) {
+	case float64:
+		return n
+	case float32:
+		return float64(n)
+	case uint64:
+		return float64(n)
+	case int64:
+		return float64(n)
+	case nil:
+		return 0
+	}
+	return math.NaN()
+}
+
+// idle is whether a changes nothing: an exposure of 0 EV that neither
+// recovers, brightens nor sets the black point.
+func (a Adjustment) idle() bool {
+	if a.Name != "RKExposureOperation" {
+		return false
+	}
+	return a.input("inputEV") == 0 && !a.exposesMore()
+}
+
+// exposesMore is whether a, an exposure, does more than its EV: what no
+// edit draws as Aperture does.
+func (a Adjustment) exposesMore() bool {
+	for _, key := range []string{"inputRecoveryEV", "inputBrightness", "inputBias"} {
+		if a.input(key) != 0 {
 			return true
 		}
 	}

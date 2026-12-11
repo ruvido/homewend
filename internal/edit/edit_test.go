@@ -169,6 +169,35 @@ func TestColoursExact(t *testing.T) {
 	}
 }
 
+// A mix sets the shares of R, G and B in BlackWhite's light; it is nothing
+// without BlackWhite.
+func TestMix(t *testing.T) {
+	in := colours(t, "255,0,0 0,255,0 0,0,255 255,255,255")
+	src := filled(len(in), 1, func(x, _ int) color.NRGBA { return in[x] })
+	parse := func(data string) Edit {
+		e, err := Parse([]byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	got := Draw(src, parse(`{"adjust":{"BlackWhite":100},"tools":2,"mix":[0.5,0.5,0]}`))
+	for i, want := range colours(t, "188,188,188 188,188,188 0,0,0 255,255,255") {
+		near(t, "mix of halves", got.NRGBAAt(i, 0), want, 1)
+	}
+	if parse(`{"adjust":{"BlackWhite":100},"tools":2,"mix":[0.5,0.5,0]}`) == made(t, "BlackWhite 100", "") {
+		t.Error("a mix does not count")
+	}
+	if parse(`{"adjust":{"Exposure":5},"tools":2,"mix":[0.5,0.5,0]}`) != made(t, "Exposure 5", "") {
+		t.Error("a mix without BlackWhite counts")
+	}
+	for _, bad := range []string{`[1,2]`, `"x"`, `null`, `[1,2,"3"]`} {
+		if _, err := Parse([]byte(`{"adjust":{},"tools":2,"mix":` + bad + `}`)); err == nil {
+			t.Errorf("mix %s read", bad)
+		}
+	}
+}
+
 func TestWarmthGains(t *testing.T) {
 	for _, c := range []struct {
 		warmth float64
@@ -252,7 +281,7 @@ func TestClarityOnAHeldBase(t *testing.T) {
 		in, want := colours(t, v.in)[0], colours(t, v.want)
 		src := filled(1, 1, func(_, _ int) color.NRGBA { return in })
 		for i, base := range []float32{40, 120, 200} {
-			d := newDeveloper(src, made(t, v.settings, "").adjust, newFrame(crop{}, 1, 1))
+			d := newDeveloper(src, made(t, v.settings, "").adjust, [3]float32{}, newFrame(crop{}, 1, 1))
 			for k := range d.base {
 				d.base[k] = base
 			}
@@ -264,7 +293,7 @@ func TestClarityOnAHeldBase(t *testing.T) {
 }
 
 func baseOf(src *image.NRGBA) *developer {
-	return newDeveloper(src, [toolCount]int{clarity: 1}, newFrame(crop{}, src.Rect.Dx(), src.Rect.Dy()))
+	return newDeveloper(src, [toolCount]int{clarity: 1}, [3]float32{}, newFrame(crop{}, src.Rect.Dx(), src.Rect.Dy()))
 }
 
 func step(w, h int) *image.NRGBA {
@@ -725,16 +754,18 @@ func BenchmarkDraw(b *testing.B) {
 func TestRemoves(t *testing.T) {
 	const none = `"crop":{"turns":0,"flip":false,"angle":0,"x":0,"y":0,"w":1,"h":1,"shape":"Free"}`
 	for data, want := range map[string]bool{
-		`null`:                                 true,
-		`{"adjust":{},"tools":2}`:              true,
-		`{"adjust":{"Exposure":0},"tools":2}`:  true,
-		`{"adjust":{},"tools":2,"Crop":1}`:     false,
-		`{"adjust":{},"tools":2,` + none + `}`: false,
-		`{"adjust":{"Exposure":1},"tools":2}`:  false,
-		`{"adjust":{"Grain":5},"tools":2}`:     false,
-		`{"adjust":{},"tools":3}`:              false,
-		`{"adjust":{},"tools":1}`:              false,
-		`7`:                                    false,
+		`null`:                                                true,
+		`{"adjust":{},"tools":2}`:                             true,
+		`{"adjust":{"Exposure":0},"tools":2}`:                 true,
+		`{"adjust":{},"tools":2,"mix":[1,0,0]}`:               true,
+		`{"adjust":{"BlackWhite":5},"tools":2,"mix":[1,0,0]}`: false,
+		`{"adjust":{},"tools":2,"Crop":1}`:                    false,
+		`{"adjust":{},"tools":2,` + none + `}`:                false,
+		`{"adjust":{"Exposure":1},"tools":2}`:                 false,
+		`{"adjust":{"Grain":5},"tools":2}`:                    false,
+		`{"adjust":{},"tools":3}`:                             false,
+		`{"adjust":{},"tools":1}`:                             false,
+		`7`:                                                   false,
 	} {
 		if got := Removes([]byte(data)); got != want {
 			t.Errorf("%s: %v, want %v", data, got, want)

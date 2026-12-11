@@ -29,6 +29,7 @@ const (
 	Place         = "place"          // a photo is being placed in the library
 	Catalog       = "catalog"        // an app's library is read, its photos N of Of, before a look compares them
 	Read          = "read"           // a file of a folder to import is being read; N of Of
+	Compare       = "compare"        // an app's previews and the originals of their names are seen, to tell which are one photo; N of Of pictures
 	Copy          = "copy"           // a file of a folder is being brought into the library; N of Of, Name the file, Done of Total its bytes
 	Keep          = "keep"           // once a folder's photos are in, a file its app kept beside them is copied into the library; N of Of
 	Moved         = "moved"          // of a folder imported, the bytes gone through so far, Done of Total: for its pace and the time left

@@ -90,6 +90,7 @@ func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 	}{
 		{Whole, 0}, {Whole, 1}, {Look{X: -0.1, Y: 0.05, W: 0.6, H: 0.7}, 0}, {Look{X: -0.1, Y: 0.05, W: 0.6, H: 0.7}, 3},
 		{Look{X: 0.125, Y: -0.25, W: 0.75, H: 0.5}, 2}, {tilted, 0}, {tilted, 1}, {Look{W: 0.9, H: 0.9, Aspect: 1.5, Angle: 14, Exposure: 4}, 2},
+		{Look{W: 1, H: 1, Mix: [3]float64{0.5, 0.5, 0}}, 1},
 	}
 	edits := []string{
 		`{"adjust":{"Exposure":10},"tools":2}`,
@@ -125,6 +126,42 @@ func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 				if diff(a.R, b.R) > 6 || diff(a.G, b.G) > 6 || diff(a.B, b.B) > 6 {
 					t.Fatalf("%v %d, %s: at %v %v, want %v", app.look, app.quarters, data, at, b, a)
 				}
+			}
+		}
+	}
+}
+
+// A look of a picture turned is drawn as the look turned with it.
+func TestTurnedLook(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 240, 160))
+	for y := range 160 {
+		for x := range 240 {
+			src.Set(x, y, color.RGBA{uint8(x), uint8(y), uint8(x * y / 151), 255})
+		}
+	}
+	onto := func(l Look, quarters int) Edit {
+		data, err := Onto("{}", l, quarters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := Parse([]byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	l := Look{X: 0.1, Y: -0.05, W: 0.6, H: 0.5, Aspect: 1.5, Angle: 7}
+	for quarters := range 4 {
+		upright := Draw(src, onto(Whole, -quarters)) // src turned quarters clockwise
+		got, want := Draw(upright, onto(l.Turned(quarters), 0)), Draw(src, onto(l, -quarters))
+		if d := got.Rect.Size().Sub(want.Rect.Size()); d.X*d.X > 1 || d.Y*d.Y > 1 {
+			t.Fatalf("%d: %v, want %v", quarters, got.Rect.Size(), want.Rect.Size())
+		}
+		for _, at := range [][2]float64{{0.2, 0.2}, {0.8, 0.3}, {0.5, 0.5}, {0.3, 0.8}} {
+			a := want.NRGBAAt(int(at[0]*float64(want.Rect.Dx())), int(at[1]*float64(want.Rect.Dy())))
+			b := got.NRGBAAt(int(at[0]*float64(got.Rect.Dx())), int(at[1]*float64(got.Rect.Dy())))
+			if diff(a.R, b.R) > 6 || diff(a.G, b.G) > 6 || diff(a.B, b.B) > 6 {
+				t.Fatalf("%d: at %v %v, want %v", quarters, at, b, a)
 			}
 		}
 	}

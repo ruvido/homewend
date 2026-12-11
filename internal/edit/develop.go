@@ -174,9 +174,10 @@ type developer struct {
 	curve   *table          // after the lift; without one it is in exposed
 	perUnit float32         // the curve's steps in 1
 
-	lin, enc *table // for BlackWhite
-	dim      *table // Vignette's, by the square of the distance
-	stands   *table // Clarity's, by how far from the base: -255 to 255
+	lin, enc *table     // for BlackWhite
+	mix      [3]float32 // the weights of BlackWhite's light
+	dim      *table     // Vignette's, by the square of the distance
+	stands   *table     // Clarity's, by how far from the base: -255 to 255
 
 	// Sharpen's: the share of a px's difference in light from its four
 	// neighbours that is added to it, divided by 255 because that light is
@@ -190,8 +191,11 @@ type developer struct {
 	perX, perY   float64 // base px in a px
 }
 
-func newDeveloper(src *image.NRGBA, adjust [toolCount]int, f frame) *developer {
-	d := &developer{f: f}
+func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f frame) *developer {
+	d := &developer{f: f, mix: [3]float32{wr, wg, wb}}
+	if mix != ([3]float32{}) {
+		d.mix = mix
+	}
 	var v [toolCount]float64
 	for i, a := range adjust {
 		v[i] = float64(a) / 100
@@ -398,8 +402,8 @@ func (d *developer) develop(row []byte, y int) {
 			}
 		}
 		if encs != nil {
-			y := Light(lins.at(r*steps), lins.at(g*steps), lins.at(b*steps))
-			l := encs.at(float32(math.Sqrt(float64(y))) * steps)
+			y := d.mix[0]*lins.at(r*steps) + d.mix[1]*lins.at(g*steps) + d.mix[2]*lins.at(b*steps)
+			l := encs.at(float32(math.Sqrt(float64(max(y, 0)))) * steps)
 			r, g, b = l+(r-l)*colour, l+(g-l)*colour, l+(b-l)*colour
 		}
 		if here != nil {

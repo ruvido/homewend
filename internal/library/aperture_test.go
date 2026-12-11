@@ -372,6 +372,23 @@ func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
 	}
 }
 
+// An adjustment of an Aperture 2 version's file in that library's shape,
+// with the name and settings Aperture 3 keeps for it (no library of
+// Aperture 1 or 2 with one was at hand): an exposure of 0 EV changes
+// nothing, one of half a stop is kept to be drawn later.
+func TestAnAperture2ExposureOf0EVIsNoEdit(t *testing.T) {
+	for ev, unapplied := range map[string]bool{"0": false, "0.5": true} {
+		v, ok := apertureVersionOf(plistOf(`<key>RKImageAdjustments</key><array><dict><key>imageOperationDictionary</key><dict>
+<key>RKImageOperationClassName</key><string>RKExposureOperation</string><key>RKImageOperationName</key><string>RKExposureOperation</string>
+<key>inputEV</key><real>` + ev + `</real><key>inputRecoveryEV</key><real>0</real><key>inputBrightness</key><real>0</real><key>inputBias</key><real>0</real></dict>
+<key>index</key><integer>1</integer><key>version</key><integer>74</integer></dict></array>
+<key>uuid</key><string>v-1</string><key>rotation</key><integer>0</integer>`))
+		if d := v.described; !ok || d == nil || len(d.Adjustments) != 1 || d.Unapplied() != unapplied {
+			t.Errorf("%s EV: says %+v, %v; want unapplied %v", ev, d, ok, unapplied)
+		}
+	}
+}
+
 // A stop asked for while a library is being read ends the read.
 func TestReadingALibraryStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -853,6 +870,9 @@ func TestApertureAdjustmentsAreDrawnWhenAnEditCan(t *testing.T) {
 		return Adjustment{Name: "RKExposureOperation", On: true, Inputs: inputs}
 	}
 	raw := Adjustment{Name: "RKRawDecodeOperation", On: true}
+	mixer := func(kind uint64, r, g, b float32) Adjustment {
+		return Adjustment{Name: "RKChannelMixerOperation", On: true, Inputs: map[string]any{"inputType": kind, "inputRValue": r, "inputGValue": g, "inputBValue": b}}
+	}
 	// 2.3° anticlockwise is -5 half degrees; the largest 2:1 frame it keeps.
 	sin, cos := math.Sin(2.3*math.Pi/180), math.Cos(2.3*math.Pi/180)
 	k := 50 / (100*sin + 50*cos)
@@ -878,9 +898,19 @@ func TestApertureAdjustmentsAreDrawnWhenAnEditCan(t *testing.T) {
 		{"a stop brighter", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.0, "inputBrightness": 0.0})}, &edit.Look{W: 1, H: 1, Aspect: 2, Exposure: 25}, true},
 		{"brighter and recovered", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.5})}, nil, false},
 		{"another adjustment", []Adjustment{crop(10, 5, 40, 20), {Name: "RKCurvesOperation", On: true}}, nil, false},
+		// As Aperture keeps them, in single precision.
+		{"0 EV alone", []Adjustment{exposure(map[string]any{"inputEV": float32(0), "inputRecoveryEV": float32(0), "inputBrightness": float32(0), "inputBias": float32(0)})}, nil, true},
+		{"black and white", []Adjustment{mixer(6, 29.9, 58.7, 11.4)}, &edit.Look{W: 1, H: 1, Aspect: 2, Mix: [3]float64{0.299, 0.587, 0.114}}, true},
+		{"another mix", []Adjustment{mixer(5, 29.9, 58.7, 11.4)}, nil, false},
+		{"black and white of nothing", []Adjustment{mixer(6, 0, 0, 0)}, nil, false},
 	} {
 		got, ok := apertureLook(c.adjustments, 100, 50)
+		// On a master of no size known, only nothing is drawn.
+		if look, sizeless := apertureLook(c.adjustments, 0, 0); look != nil || sizeless != (c.want == nil && c.ok) {
+			t.Errorf("%s, no size: %+v, %v", c.name, look, sizeless)
+		}
 		near := got == nil && c.want == nil || got != nil && c.want != nil && got.Angle == c.want.Angle && got.Exposure == c.want.Exposure &&
+			math.Abs(got.Mix[0]-c.want.Mix[0])+math.Abs(got.Mix[1]-c.want.Mix[1])+math.Abs(got.Mix[2]-c.want.Mix[2]) < 1e-6 &&
 			math.Abs(got.X-c.want.X)+math.Abs(got.Y-c.want.Y)+math.Abs(got.W-c.want.W)+math.Abs(got.H-c.want.H)+math.Abs(got.Aspect-c.want.Aspect) < 1e-9
 		if ok != c.ok || !near {
 			t.Errorf("%s: %+v, %v; want %+v, %v", c.name, got, ok, c.want, c.ok)
@@ -922,5 +952,44 @@ func TestATwinGivesItsMarks(t *testing.T) {
 	hash, _ := hashOf(filepath.Join(pictures, "A camera/IMG_0001.JPG"))
 	if p, err := catalog.Photo(Key{hash, "ron"}); err != nil || !p.Archived {
 		t.Errorf("the photo is archived %v (%v), want archived by its twin", p.Archived, err)
+	}
+}
+
+// oriented is a JPEG of the EXIF orientation o.
+func oriented(t *testing.T, o uint16) []byte {
+	t.Helper()
+	tiff := []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, byte(o), byte(o >> 8), 0, 0, 0, 0, 0, 0}
+	app1 := append([]byte("Exif\x00\x00"), tiff...)
+	body := jpegOf(t, scene(1, 48, 32, 0, 0, 1, 1), 80)
+	out := []byte{0xff, 0xd8, 0xff, 0xe1, byte((len(app1) + 2) >> 8), byte(len(app1) + 2)}
+	return append(append(out, app1...), body[2:]...)
+}
+
+// Aperture's adjustments are of the picture as the camera wrote it, before
+// its EXIF orientation, and its rotation counts that orientation: on a file
+// turned upright by it, the frame turns with the picture and only the
+// person's turn is left (measured on a library of 2013: a crop as long as
+// the sensor on a photo shown upright).
+func TestApertureAdjustmentsAreOfTheFileBeforeItsOrientation(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "plain.jpg", oriented(t, 1))
+	write(t, dir, "upright.jpg", oriented(t, 8)) // shown a quarter anticlockwise
+	look := edit.Look{X: 0.1, Y: -0.05, W: 0.5, H: 0.6, Aspect: 1.5, Angle: 3}
+	for _, c := range []struct {
+		file     string
+		rotation int
+		want     edit.Look
+		turn     int
+	}{
+		{"plain.jpg", 0, look, 0},
+		{"plain.jpg", 270, look, 1},
+		{"upright.jpg", 270, look.Turned(3), 0},
+		{"upright.jpg", 0, look.Turned(3), 3},
+	} {
+		m := apertureMarks{rotation: new(c.rotation), look: &look}
+		got, turn, ok := m.drawnOn(filepath.Join(dir, c.file))
+		if !ok || got == nil || *got != c.want || turn != c.turn {
+			t.Errorf("%s, rotated %d: %+v, turned %d (%v); want %+v, %d", c.file, c.rotation, got, turn, ok, c.want, c.turn)
+		}
 	}
 }

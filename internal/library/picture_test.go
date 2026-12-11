@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/ruvido/homewend/internal/edit"
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // scene is a picture of its own for each seed: a few soft waves of light,
@@ -113,6 +114,19 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 		}
 	}
 	write(t, dir, "turned.jpg", jpegOf(t, turned, 60))
+	// Framed tilted, as Aperture's straighten and crop draw it.
+	tilt := edit.Look{X: 0.05, Y: -0.05, W: 0.55, H: 0.55, Aspect: 1.5, Angle: 50}
+	framed, err := edit.Onto("{}", tilt, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := edit.Parse([]byte(framed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "tilted.jpg", jpegOf(t, edit.Draw(upright, e), 60))
+	level := tilt
+	level.Angle = 0
 	// A screenshot has no small picture in it: its size alone decides.
 	write(t, dir, "IMG_0001.PNG", []byte("a screenshot"))
 	original, other, png := filepath.Join(dir, "DSCF0001.JPG"), filepath.Join(dir, "other/DSCF0001.JPG"), filepath.Join(dir, "IMG_0001.PNG")
@@ -127,37 +141,47 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 		{"turned.jpg", original, nil, false, true},
 		{"cropped.jpg", original, &edit.Look{X: -0.1, Y: 0, W: 0.4, H: 0.4}, false, true},
 		{"cropped.jpg", original, nil, false, false},
+		{"tilted.jpg", original, &tilt, false, true},
+		{"tilted.jpg", original, &level, false, false},
 		{"preview.jpg", png, nil, true, true},
 		{"preview.jpg", png, nil, false, false},
 	} {
 		preview, original := sight{path: filepath.Join(dir, c.preview)}, sightOf(c.original, c.look)
-		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}).same(preview, original, c.sized); got != c.same {
+		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}, nil).same(preview, original, c.sized); got != c.same {
 			t.Errorf("%s of %s, look %v, sized %v: same %v, want %v", c.preview, c.original, c.look, c.sized, got, c.same)
 		}
 	}
 }
 
-// A picture seen once is not seen again while its file is the same: a look
-// again costs nothing more.
+// A picture seen once, whole or framed, is not seen again while its file
+// is the same: a look again costs nothing more.
 func TestAPictureIsSeenOnce(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 1))
 	path := filepath.Join(dir, "DSCF0001.JPG")
 	h := Hashes{}
 	s := sightOf(path, nil)
-	h.glance(context.Background(), []sight{s})
-	kept := h[path].glance
-	if kept == nil || !kept.ok {
-		t.Fatal("its glance not kept")
+	cropped := sightOf(path, &edit.Look{X: -0.1, W: 0.5, H: 0.5, Aspect: 1.5, Angle: 8})
+	var told []progress.Event
+	h.glance(context.Background(), []sight{s, cropped}, func(e progress.Event) { told = append(told, e) })
+	if len(told) != 2 || told[1] != (progress.Event{Stage: progress.Compare, N: 2, Of: 2}) {
+		t.Errorf("its progress %+v, want 2 of 2 compared", told)
 	}
-	// Seen from what was kept: a changed glance there is what is used.
-	kept.g[0] = 9
-	if g := h.glance(context.Background(), []sight{s})[s]; g[0] != 9 {
-		t.Error("seen again")
+	for _, s := range []sight{s, cropped} {
+		kept, ok := h[path].glances[s.look]
+		if !ok || !kept.ok {
+			t.Fatalf("its glance with %v not kept", s.look)
+		}
+		// Seen from what was kept: a changed glance there is what is used.
+		kept.g[0] = 9
+		h[path].glances[s.look] = kept
+		if g := h.glance(context.Background(), []sight{s}, func(e progress.Event) { t.Errorf("seen again: %+v", e) })[s]; g[0] != 9 {
+			t.Errorf("seen again with %v", s.look)
+		}
 	}
 	// A file changed is seen again.
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 2))
-	if g := h.glance(context.Background(), []sight{s})[s]; g[0] == 9 {
+	if g := h.glance(context.Background(), []sight{s}, nil)[s]; g[0] == 9 {
 		t.Error("a changed file's old glance used")
 	}
 }

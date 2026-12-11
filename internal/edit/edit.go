@@ -46,6 +46,9 @@ var toolNames = [toolCount]string{"Exposure", "Contrast", "Highlights", "Shadows
 type Edit struct {
 	adjust [toolCount]int
 	crop   crop
+	// mix: the shares of R, G and B in BlackWhite's light, when not W's;
+	// only with BlackWhite, which alone it changes.
+	mix [3]float32
 }
 
 // crop is the frame kept; the zero one keeps the whole photo.
@@ -104,6 +107,17 @@ func Parse(data []byte) (Edit, error) {
 			return Edit{}, err
 		}
 	}
+	if raw, ok := fields["mix"]; ok {
+		var mix []float32
+		if json.Unmarshal(raw, &mix) != nil || len(mix) != 3 {
+			return Edit{}, errors.New("edit: mix is not three numbers")
+		}
+		if e.adjust[blackWhite] != 0 {
+			for i, v := range mix {
+				e.mix[i] = min(max(v, -2), 2)
+			}
+		}
+	}
 	return e, nil
 }
 
@@ -119,7 +133,9 @@ func Removes(data []byte) bool {
 	if json.Unmarshal(data, &fields) != nil || fields == nil {
 		return true
 	}
-	// The two it must have: a crop, or a field not known here, is something.
+	// The two it must have, and a mix, which without BlackWhite does
+	// nothing: a crop, or a field not known here, is something.
+	delete(fields, "mix")
 	if len(fields) != 2 || json.Unmarshal(fields["adjust"], &adjust) != nil {
 		return false
 	}

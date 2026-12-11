@@ -78,8 +78,12 @@ type ImportState struct {
 	Done  int64  `json:"done"`
 	Total int64  `json:"total"`
 	// Catalogued are the photos an app's library listed, when a look read
-	// its records first ("catalog"): they are the first half of its bar.
+	// its records first ("catalog").
 	Catalogued int `json:"catalogued,omitempty"`
+	// Compared are the pictures a look compared, an app's previews and
+	// originals, before its files are read.
+	Compared    int `json:"compared,omitempty"`
+	compareFrom int
 	// Filed are the files in the library and checked, by year and month;
 	// year "" month 0, the undated. A copy carried on after its card came
 	// out goes on counting.
@@ -343,13 +347,27 @@ func (s *ImportState) record(e progress.Event) {
 		if e.Note == "video" {
 			s.FiledVideos = countIn(s.FiledVideos, e.Name)
 		}
-	case progress.Catalog:
+	case progress.Catalog, progress.Compare:
 		// A copy reads the records again, warm after its look: its bar
 		// is its files alone.
 		if s.Kind != "plan" {
 			return
 		}
-		s.Catalogued = e.Of
+		switch {
+		case e.Stage == progress.Catalog:
+			s.Catalogued = e.Of
+		case s.Stage == progress.Compare && e.N == 1:
+			// Its library's previews, then the originals already in: one
+			// count, run on. The two runs follow each other, nothing
+			// between them (ReadFolder ends, LookAt starts with them).
+			s.compareFrom = s.Of
+		case s.Stage != progress.Compare:
+			s.compareFrom = 0
+		}
+		if e.Stage == progress.Compare {
+			e.N, e.Of = s.compareFrom+e.N, s.compareFrom+e.Of
+			s.Compared = e.Of
+		}
 		s.Stage, s.N, s.Of = e.Stage, e.N, e.Of
 	case progress.Read, progress.Copy, progress.Unpack, progress.Keep:
 		// A new file starts at nothing; its bytes follow.

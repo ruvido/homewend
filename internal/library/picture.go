@@ -18,6 +18,7 @@ import (
 	"github.com/gen2brain/jpegn"
 
 	"github.com/ruvido/homewend/internal/edit"
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // A name and a size or a date say which original an app's preview is of;
@@ -65,9 +66,9 @@ func sightOf(path string, look *edit.Look) sight {
 // glances are sights seen; one whose picture is not read is not there.
 type glances map[sight]glance
 
-// glance sees the sights of want, on every core at once, and keeps in h
-// those of whole pictures: a look again does not see them twice.
-func (h Hashes) glance(ctx context.Context, want []sight) glances {
+// glance sees the sights of want, on every core at once, and keeps them in
+// h: a look again does not see them twice. emit hears each seen, N of Of.
+func (h Hashes) glance(ctx context.Context, want []sight, emit progress.Func) glances {
 	seen := glances{}
 	todo := map[sight]bool{}
 	for _, s := range want {
@@ -112,11 +113,14 @@ func (h Hashes) glance(ctx context.Context, want []sight) glances {
 		wg.Wait()
 		close(results)
 	}()
+	n := 0
 	for r := range results {
 		if r.ok {
 			seen[r.s] = r.g
 		}
 		h.keepGlance(r.s, r.g, r.ok)
+		n++
+		emit.Emit(progress.Event{Stage: progress.Compare, N: n, Of: len(todo)})
 	}
 	return seen
 }
@@ -128,21 +132,26 @@ type keptGlance struct {
 }
 
 // glanced is the glance h kept of s, and whether its picture was read;
-// kept: h has one, of the file as it is.
+// kept: h has one, of the file as it is and of s's look.
 func (h Hashes) glanced(s sight) (g glance, ok, kept bool) {
 	k, there := h[s.path]
-	if !there || k.glance == nil || s.look != (edit.Look{}) {
+	if !there {
+		return glance{}, false, false
+	}
+	seen, there := k.glances[s.look]
+	if !there {
 		return glance{}, false, false
 	}
 	if info, err := os.Stat(s.path); err != nil || info.Size() != k.size || !info.ModTime().Equal(k.mod) {
 		return glance{}, false, false
 	}
-	return k.glance.g, k.glance.ok, true
+	return seen.g, seen.ok, true
 }
 
-// keepGlance keeps in h the glance of s, a whole picture's.
+// keepGlance keeps in h the glance of s: a look again sees no picture
+// twice, a cropped original's either.
 func (h Hashes) keepGlance(s sight, g glance, ok bool) {
-	if h == nil || s.look != (edit.Look{}) {
+	if h == nil {
 		return
 	}
 	info, err := os.Stat(s.path)
@@ -153,7 +162,10 @@ func (h Hashes) keepGlance(s sight, g glance, ok bool) {
 	if !there || info.Size() != k.size || !info.ModTime().Equal(k.mod) {
 		k = readHash{size: info.Size(), mod: info.ModTime()}
 	}
-	k.glance = &keptGlance{g, ok}
+	if k.glances == nil {
+		k.glances = map[edit.Look]keptGlance{}
+	}
+	k.glances[s.look] = keptGlance{g, ok}
 	h[s.path] = k
 }
 
@@ -211,8 +223,8 @@ func jpegGlance(path string) (glance, bool) {
 }
 
 // originalGlance is the glance of an original, from the small JPEG its
-// camera wrote in it, its bars cut, and cropped by look: not ok for one
-// with none; the zero look is all of it.
+// camera wrote in it, its bars cut, and drawn as look frames and tilts it:
+// not ok for one with none; the zero look is all of it.
 func originalGlance(path string, look edit.Look) (glance, bool) {
 	// FlashPix's, a Fuji's, read only when the EXIF has none.
 	data := exifThumbnail(path)
@@ -228,16 +240,28 @@ func originalGlance(path string, look edit.Look) (glance, bool) {
 	if b.Dx() < glanceSide || b.Dy() < glanceSide {
 		return glance{}, false
 	}
-	crop := b
-	if look != (edit.Look{}) {
-		cx, cy := float64(b.Min.X)+(0.5+look.X)*float64(b.Dx()), float64(b.Min.Y)+(0.5+look.Y)*float64(b.Dy())
-		hw, hh := look.W*float64(b.Dx())/2, look.H*float64(b.Dy())/2
-		crop = image.Rect(int(math.Round(cx-hw)), int(math.Round(cy-hh)), int(math.Round(cx+hw)), int(math.Round(cy+hh))).Intersect(b)
-		if crop.Dx() < glanceSide || crop.Dy() < glanceSide {
-			return glance{}, false
-		}
+	if look == (edit.Look{}) {
+		return glanceOf(img, b), true
 	}
-	return glanceOf(img, crop), true
+	framed, err := edit.Onto("{}", look, 0)
+	if err != nil {
+		return glance{}, false
+	}
+	e, err := edit.Parse([]byte(framed))
+	if err != nil {
+		return glance{}, false
+	}
+	sub, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		return glance{}, false
+	}
+	drawn := edit.Draw(sub.SubImage(b), e)
+	if drawn.Rect.Dx() < glanceSide || drawn.Rect.Dy() < glanceSide {
+		return glance{}, false
+	}
+	return glanceOf(drawn, image.Rectangle{}), true
 }
 
 // glanceOf is the glance of img within r, all of it when r is empty: each
@@ -287,6 +311,9 @@ func lumaAt(img image.Image, x, y int) float64 {
 		return float64(m.Y[m.YOffset(x, y)])
 	case *image.Gray:
 		return float64(m.Pix[m.PixOffset(x, y)])
+	case *image.NRGBA:
+		p := m.Pix[m.PixOffset(x, y):][:3:3]
+		return float64(color.GrayModel.Convert(color.NRGBA{p[0], p[1], p[2], 255}).(color.Gray).Y)
 	}
 	return float64(color.GrayModel.Convert(img.At(x, y)).(color.Gray).Y)
 }

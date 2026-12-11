@@ -621,12 +621,14 @@ export interface ImportState extends Partial<ImportAsk> {
 	/** How the folder is named on every screen. */
 	top?: string;
 	kind?: 'plan' | 'import' | 'takeout';
-	/** The file being read or copied, n of of; done of total its bytes. Stage "keep": the files an app kept beside its photos, copied once they are in. */
-	stage?: 'catalog' | 'read' | 'copy' | 'keep' | 'unpack' | 'place';
+	/** The file being read or copied, n of of; done of total its bytes. Stage "keep": the files an app kept beside its photos, copied once they are in; "compare": an app's previews and their originals seen, n of of pictures. */
+	stage?: 'catalog' | 'compare' | 'read' | 'copy' | 'keep' | 'unpack' | 'place';
 	n: number;
 	of: number;
-	/** The photos an app's library listed, its records read first: the first half of a look's bar. */
+	/** The photos an app's library listed, its records read first. */
 	catalogued?: number;
+	/** The pictures a look compared, an app's previews and originals, before its files were read. */
+	compared?: number;
 	name?: string;
 	done: number;
 	total: number;

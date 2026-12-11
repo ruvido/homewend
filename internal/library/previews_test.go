@@ -218,6 +218,57 @@ func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
 			t.Errorf("the original archived %v, turned %d (%v); want the preview's archive and Aperture's quarter", o.Archived, turn, err)
 		}
 	})
+	// Original then library, or library then original replacing its
+	// preview: the same library again gives nothing the person took back.
+	for _, cameraFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("library again, camera first %v", cameraFirst), func(t *testing.T) {
+			library, camera, _ := yearsApart(t)
+			db, err := sql.Open("sqlite", aperture3DB(filepath.Join(library, "aperture #2013 100%.aplibrary")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Four stars: a heart, and no longer archived.
+			if _, err := db.Exec(`UPDATE RKVersion SET mainRating = 4 WHERE uuid = 'v6'`); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			root := t.TempDir()
+			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer catalog.Close()
+			var plan ImportPlan
+			if cameraFirst {
+				importInto(t, camera, root, "2014", catalog)
+				plan, _ = importInto(t, library, root, "2013", catalog)
+			} else {
+				importInto(t, library, root, "2013", catalog)
+				importInto(t, camera, root, "2014", catalog)
+				plan.Turned = 1
+			}
+			original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"}
+			o, err := catalog.Photo(original)
+			_, turn, _ := catalog.EditOf(original, "")
+			if err != nil || !o.Favorite || turn != 1 || plan.Turned != 1 {
+				t.Fatalf("hearted %v, turned %d (%v); the look counts %d turned: want the preview's heart and turn", o.Favorite, turn, err, plan.Turned)
+			}
+			// The person takes the heart away and turns it back: the same
+			// library again gives neither, and its look counts neither.
+			if _, err := catalog.Mark(Favorite, []Key{original}, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := catalog.Turn(original, "", 3); err != nil {
+				t.Fatal(err)
+			}
+			plan, _ = importInto(t, library, root, "2013 again", catalog)
+			o, err = catalog.Photo(original)
+			_, turn, _ = catalog.EditOf(original, "")
+			if err != nil || o.Favorite || turn != 0 || plan.Hearts != 0 || plan.Turned != 0 {
+				t.Errorf("again: hearted %v, turned %d (%v); the look counts %d hearts, %d turned: want none", o.Favorite, turn, err, plan.Hearts, plan.Turned)
+			}
+		})
+	}
 	t.Run("preview in the Trash", func(t *testing.T) {
 		library, camera, previewFile := yearsApart(t)
 		root := t.TempDir()
@@ -235,4 +286,27 @@ func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
 			t.Errorf("the look brings %d, replacing %d; the copy placed %d: want the original out with its preview", plan.Photos, plan.Replaced, done.Placed)
 		}
 	})
+}
+
+// A catalog from before the marks given are kept gets their table, once.
+func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	olderAt(t, path, previewsSince, `DROP TRIGGER marks_given_forgotten; DROP TABLE marks_given`)
+	c, err = OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var version int
+	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
+		t.Fatalf("no table of the marks given: %v", err)
+	}
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != givenSince {
+		t.Errorf("version %d %v", version, err)
+	}
 }

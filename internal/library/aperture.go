@@ -149,8 +149,7 @@ func (m apertureMarks) marks() AppMarks {
 }
 
 // give gives item, the photo's own file, its marks, what its version says
-// and its turn and adjustments, read when the file is: they are of the
-// file's orientation.
+// and its turn and adjustments, read when the file is.
 func (m apertureMarks) give(item *Item) {
 	item.Marks = m.marks()
 	if m.described != nil {
@@ -162,18 +161,17 @@ func (m apertureMarks) give(item *Item) {
 		return
 	}
 	item.later = func(item Item) Item {
-		turn, o, ok := m.turnOf(item.Path)
+		look, turn, ok := m.drawnOn(item.Path)
 		if !ok {
 			m.notDrawn(&item)
 			return item
 		}
 		item.Marks.Turn = turn
-		if m.look == nil {
+		if look == nil {
 			return item
 		}
-		// shortcut: Aperture's adjustments are measured on files with no orientation of their own; measure one that has one before taking them.
-		out, err := edit.Onto("{}", *m.look, item.Marks.Turn)
-		if o != 1 || err != nil {
+		out, err := edit.Onto("{}", *look, turn)
+		if err != nil {
 			m.notDrawn(&item)
 			return item
 		}
@@ -192,20 +190,28 @@ func (m apertureMarks) notDrawn(item *Item) {
 	}
 }
 
-// turnOf is the quarter turns anticlockwise that show the file at path as
-// Aperture did, and the file's own EXIF orientation: Aperture's rotation
-// counts it. Not ok with no rotation, or a file mirrored, Aperture's turn
-// of which is not known.
-func (m apertureMarks) turnOf(path string) (turn, orientation int, ok bool) {
+// drawnOn is the look of m's version as an edit draws it on the file at
+// path, upright by the file's own EXIF orientation (nil when there is
+// none to draw), and the quarter turns anticlockwise that show the file as
+// Aperture did. Aperture's rotation counts that orientation, and its
+// adjustments are of the picture as the camera wrote it, before it: a
+// crop's frame of a photo shown upright is as long as the sensor, measured
+// on a library of 2013. Not ok with no rotation, or a file mirrored,
+// Aperture's turn of which is not known.
+func (m apertureMarks) drawnOn(path string) (look *edit.Look, turn int, ok bool) {
 	if m.rotation == nil || *m.rotation%90 != 0 {
-		return 0, 0, false
+		return nil, 0, false
 	}
-	o := Orientation(path)
-	from, ok := map[int]int{1: 0, 6: 90, 3: 180, 8: 270}[o]
+	upright, ok := map[int]int{1: 0, 6: 1, 3: 2, 8: 3}[Orientation(path)] // quarters clockwise
 	if !ok {
-		return 0, o, false
+		return nil, 0, false
 	}
-	return ((from-*m.rotation)/90%4 + 4) % 4, o, true
+	turn = ((upright-*m.rotation/90)%4 + 4) % 4
+	if m.look != nil {
+		l := m.look.Turned(upright)
+		look = &l
+	}
+	return look, turn, true
 }
 
 // The kinds of ApertureData.xml's albums, as Aperture 1.5 writes them: those

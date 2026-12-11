@@ -232,8 +232,12 @@ func (p *printer) event(e progress.Event) {
 		p.now(going{said: text["copying"], bar: fraction(int64(e.N), int64(e.Of)), details: details})
 	case progress.Keep:
 		p.now(going{said: text["finishing"], bar: 1, details: fmt.Sprintf(text["finishing files"], e.N, e.Of)})
-	case progress.Read:
-		p.now(going{said: text["reading"], bar: fraction(int64(e.N), int64(e.Of)), details: fmt.Sprintf("%d of %d", e.N, e.Of)})
+	case progress.Read, progress.Compare:
+		said := text["reading"]
+		if e.Stage == progress.Compare {
+			said = text["comparing"]
+		}
+		p.now(going{said: said, bar: fraction(int64(e.N), int64(e.Of)), details: fmt.Sprintf("%d of %d", e.N, e.Of)})
 	case progress.Busy:
 		p.now(now(text["library waiting"], ""))
 	case progress.Update:

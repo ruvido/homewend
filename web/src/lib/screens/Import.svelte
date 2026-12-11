@@ -340,13 +340,19 @@
 	// A takeout's parts are of every size: its bar is their bytes, not their count.
 	const takeout = $derived(im?.kind === 'takeout');
 	const counted = $derived(im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
-	// A look at an app's library reads its records, then compares its files: one bar, each half.
 	const catalog = $derived(im?.stage === 'catalog');
+	const comparing = $derived(im?.stage === 'compare');
+	// A look's one bar, in parts: an app's records, its previews compared with their originals, then the files read.
+	const looked = $derived.by(() => {
+		if (!im) return 0;
+		const parts = im.catalogued ? 3 : im.compared ? 2 : 1;
+		if (catalog) return im.n / im.of / parts;
+		if (comparing) return ((im.catalogued ? 1 : 0) + im.n / im.of) / parts;
+		return (parts - 1 + counted) / parts;
+	});
 	// The photos are in; what their app kept beside them is copied last, its files counted apart.
 	const finishing = $derived(im?.stage === 'keep');
-	const share = $derived(
-		finishing ? 1 : takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : im?.catalogued ? (catalog ? im.n / im.of : 1 + counted) / 2 : counted
-	);
+	const share = $derived(finishing ? 1 : takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : looked);
 </script>
 
 <!-- J2, J3: the years filed so far, newest first, photos and videos apart
@@ -430,10 +436,11 @@
 		<!-- I2: every file read once, to know it; nothing copied yet. -->
 		<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importReading(name)}</Pill>
 		<h1>{text.importReadingTitle}</h1>
-		<p class="lead">{catalog ? text.importCatalogLead : text.importReadingLead}</p>
+		<p class="lead">{catalog ? text.importCatalogLead : comparing ? text.importCompareLead : text.importReadingLead}</p>
 		<div class="progress"><b style:width="{share * 100}%"></b></div>
-		<!-- An app's library is read twice over, records then files: one number, as the bar, not a count started again. -->
-		{#if im.catalogued}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b><span>{text.lookDone}</span></div></div>
+		<!-- An app's library is read twice over, records then files: one number, as the bar, not a count started again; its pictures compared between them are a count of their own. -->
+		{#if comparing}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.picturesCompared}</span></div></div>
+		{:else if im.catalogued}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b><span>{text.lookDone}</span></div></div>
 		{:else if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.filesRead}</span></div></div>{/if}
 		<div class="actions"><SecondaryButton onclick={() => stop(true)}>{text.importStop}</SecondaryButton></div>
 	{:else if view === 'plan' && plan && im && picking !== null && plan.groups.some((g) => g.folder === picking)}

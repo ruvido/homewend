@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ruvido/homewend/internal/edit"
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // previewsSchema keeps the photos that came in as an app's preview, the
@@ -37,13 +38,29 @@ CREATE TRIGGER preview_forgotten AFTER DELETE ON library_photos BEGIN
 END;
 `
 
+// givenSchema keeps which app versions gave their marks to a photo that
+// was in already, by the version's id: given once, what the person changed
+// since stays (previewGives).
+const givenSchema = `
+CREATE TABLE marks_given (
+  photo   INTEGER NOT NULL REFERENCES library_photos(id),
+  version TEXT NOT NULL,
+  PRIMARY KEY (photo, version)
+) WITHOUT ROWID;
+CREATE TRIGGER marks_given_forgotten AFTER DELETE ON library_photos BEGIN
+  DELETE FROM marks_given WHERE photo = OLD.id;
+END;
+`
+
 // previewOf is what a preview stands for: its original, and the turn and
 // look the app showed it with, which the preview's picture has drawn in;
-// look is nil when none is, or the app's is not one an edit draws.
+// look is nil when none is, or the app's is not one an edit draws. version
+// is the app's id of the version it shows, "" when not known (keepGiven).
 type previewOf struct {
 	apertureMaster
 	rotation *int
 	look     *edit.Look
+	version  string
 }
 
 // notePreview keeps that the photo k came in as a preview of p.
@@ -63,9 +80,23 @@ func (c *Catalog) notePreview(k Key, p previewOf) error {
 		}
 		look = string(data)
 	}
-	_, err := c.exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
+	if _, err := c.exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
 		SELECT id, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
-		p.name, p.size, taken, rotation, look, k.Hash, k.Profile)
+		p.name, p.size, taken, rotation, look, k.Hash, k.Profile); err != nil {
+		return err
+	}
+	return c.keepGiven(k, p.version)
+}
+
+// keepGiven keeps that the version's marks reached the photo k: in with
+// them as a preview, or given to it as its original (previewGives). The
+// original that replaces the preview takes it over.
+func (c *Catalog) keepGiven(k Key, version string) error {
+	if version == "" {
+		return nil
+	}
+	_, err := c.exec(`INSERT OR IGNORE INTO marks_given (photo, version) SELECT id, ? FROM library_photos WHERE hash = ? AND profile = ?`,
+		version, k.Hash, k.Profile)
 	return err
 }
 
@@ -87,7 +118,7 @@ type libraryPreview struct {
 // profile, any with none, by apertureMaster.is and their pictures
 // (glances.same, seen once in hashes): a name alone is no proof. The
 // library is read once for all of them.
-func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, hashes Hashes) (pairs, error) {
+func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, hashes Hashes, emit progress.Func) (pairs, error) {
 	p := pairs{replaces: map[string][]libraryPreview{}, original: map[string]Key{}}
 	if c == nil {
 		return p, nil
@@ -171,7 +202,7 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	for _, m := range matches {
 		want = append(want, m.preview, m.original)
 	}
-	seen := hashes.glance(ctx, want)
+	seen := hashes.glance(ctx, want, emit)
 	if err := ctx.Err(); err != nil {
 		return p, err
 	}
@@ -327,6 +358,7 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 				`INSERT OR IGNORE INTO owners SELECT account, ?1 FROM owners WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
 				`INSERT OR IGNORE INTO album_members SELECT album, ?1 FROM album_members WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
 				`INSERT OR IGNORE INTO import_photos SELECT import, ?1 FROM import_photos WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
+				`INSERT OR IGNORE INTO marks_given SELECT ?1, version FROM marks_given WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
 			} {
 				if _, err := tx.Exec(q, id, lp.Hash, lp.Profile); err != nil {
 					return err
@@ -381,9 +413,9 @@ func carryEdit(catalog *Catalog, into Key, path string, previews []libraryPrevie
 			_, _, err = catalog.Turn(into, "", turn)
 			return err
 		}
-		quarters, _, _ := (apertureMarks{rotation: lp.of.rotation}).turnOf(path)
 		look := edit.Whole
-		if l := lp.of.lookOn(path); l != nil {
+		l, quarters, _ := lp.of.marks().drawnOn(path)
+		if l != nil {
 			look = *l
 		}
 		moved, err := edit.Onto(value, look, quarters)
@@ -407,24 +439,49 @@ func (p previewOf) showOn(item Item) Item {
 		return item
 	}
 	marks := item.Marks
-	(apertureMarks{rotation: p.rotation, look: p.look}).give(&item)
+	p.marks().give(&item)
 	item = item.dated()
 	item.Marks.Favorite, item.Marks.Archived = marks.Favorite, marks.Archived
 	return item
 }
 
-// lookOn is the app's look of the original at path, as an edit draws it
-// on that file; nil when none is, or the file's own orientation leaves it
-// unmeasured (apertureMarks.give).
-func (p previewOf) lookOn(path string) *edit.Look {
-	if p.look == nil {
-		return nil
+// previewGives are the marks p, a preview with marks m, gives the photo k
+// of the library at root, its original: as the app showed it (showOn),
+// those it has not (newMarks); none when its version gave them already.
+func (c *Catalog) previewGives(k Key, root string, p *previewOf, m AppMarks) (AppMarks, error) {
+	if p.version != "" {
+		// A catalog not brought up to date, opened to be read, has none.
+		if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
+			return AppMarks{}, err
+		}
+		var given bool
+		if err := c.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM marks_given g JOIN library_photos l ON l.id = g.photo
+			WHERE l.hash = ? AND l.profile = ? AND g.version = ?)`, k.Hash, k.Profile, p.version).Scan(&given); err != nil || given {
+			return AppMarks{}, err
+		}
 	}
-	if _, o, ok := (apertureMarks{rotation: p.rotation}).turnOf(path); !ok || o != 1 {
-		return nil
+	file, _, err := c.PathOf(k)
+	if err != nil {
+		return AppMarks{}, err
 	}
-	return p.look
+	return c.newMarks(k, p.showOn(Item{Path: filepath.Join(root, filepath.FromSlash(file)), Marks: m}).Marks)
 }
+
+// givePreview gives the photo k what its preview p, with marks m, gives it
+// (previewGives), and keeps that p's version gave them.
+func (c *Catalog) givePreview(k Key, root string, p *previewOf, m AppMarks) error {
+	given, err := c.previewGives(k, root, p, m)
+	if err != nil {
+		return err
+	}
+	if err := c.setMarks(k, given); err != nil {
+		return err
+	}
+	return c.keepGiven(k, p.version)
+}
+
+// marks are what p says of its version's turn and look.
+func (p previewOf) marks() apertureMarks { return apertureMarks{rotation: p.rotation, look: p.look} }
 
 // unappliedOn is whether the original at path, put in the place of
 // previews, comes in without the app's adjustments drawn: those of the
@@ -438,7 +495,8 @@ func (c *Catalog) unappliedOn(previews []libraryPreview, path string) (bool, err
 		if d.Empty() {
 			continue
 		}
-		d.Applied = lp.of.lookOn(path) != nil
+		look, _, _ := lp.of.marks().drawnOn(path)
+		d.Applied = look != nil
 		return d.Unapplied(), nil
 	}
 	return false, nil

@@ -394,14 +394,25 @@ func TestArrivedAreTheCopysOwn(t *testing.T) {
 	}
 }
 
-func TestAnAppsRecordsAreHalfOfALookOnly(t *testing.T) {
+func TestAnAppsRecordsArePartOfALookOnly(t *testing.T) {
 	look := ImportState{Kind: "plan"}
 	look.record(progress.Event{Stage: progress.Catalog, N: 3, Of: 10})
 	if look.Catalogued != 10 || look.Stage != progress.Catalog || look.N != 3 {
 		t.Errorf("a look's records: %+v", look)
 	}
+	// Its pictures compared are a step of their own, its records kept.
+	look.record(progress.Event{Stage: progress.Compare, N: 8, Of: 8})
+	if look.Catalogued != 10 || look.Stage != progress.Compare || look.N != 8 || look.Compared != 8 {
+		t.Errorf("a look's pictures compared: %+v", look)
+	}
+	// Those compared with the originals already in run on the count.
+	look.record(progress.Event{Stage: progress.Compare, N: 1, Of: 2})
+	if look.N != 9 || look.Of != 10 || look.Compared != 10 {
+		t.Errorf("the originals' pictures compared: %+v", look)
+	}
 	copying := ImportState{Kind: "import"}
 	copying.record(progress.Event{Stage: progress.Catalog, N: 3, Of: 10})
+	copying.record(progress.Event{Stage: progress.Compare, N: 3, Of: 10})
 	if copying.Catalogued != 0 || copying.Stage != "" {
 		t.Errorf("a copy's records counted: %+v", copying)
 	}

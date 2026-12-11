@@ -168,7 +168,7 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 			}
 			f.aperture3 = append(f.aperture3, aperture3Preview{
 				item: Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks(),
-					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.look}, described: o.marks.drawn()},
+					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.look, o.marks.version}, described: o.marks.drawn()},
 				master: o.apertureMaster, kept: kept, marks: o.marks,
 			})
 		default:
@@ -217,7 +217,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			}
 		}
 	}
-	seen := hashes.glance(ctx, want)
+	seen := hashes.glance(ctx, want, f.emit)
 	for n, p := range f.aperture3 {
 		is := func(path string) bool {
 			sized, matched := candidates[n][path]
@@ -449,9 +449,10 @@ func aperture3Adjustments(db *sql.DB) (map[string][]Adjustment, error) {
 }
 
 // apertureLook is how an edit draws a version's adjustments on its file's
-// picture of w by h px, nil when there are none to; ok is false when one
-// is on that no edit draws as Aperture did. Each was measured against
-// Aperture's own previews of a library of 2013:
+// picture of w by h px as its camera wrote it, before its own EXIF
+// orientation (apertureMarks.drawnOn turns it upright); nil when there are
+// none to; ok is false when one is on that no edit draws as Aperture did.
+// Each was measured against Aperture's own previews of a library of 2013:
 //
 //   - Straighten (inputRotation, degrees anticlockwise) tilts the picture
 //     and keeps of it the largest frame of its shape; the edit's tilt goes
@@ -462,9 +463,13 @@ func aperture3Adjustments(db *sql.DB) (map[string][]Adjustment, error) {
 //   - Exposure (inputEV) is in stops, the edit's Exposure in quarters of a
 //     hundredth of 4 stops; one that also recovers, brightens or sets the
 //     black point is another curve.
+//   - Black & White (RKChannelMixerOperation of inputType 6) is BlackWhite
+//     with its light mixed of inputRValue, inputGValue and inputBValue
+//     per cent of the linear R, G and B (29.9, 58.7 and 11.4 in most), not
+//     of W's shares.
 //
 // Its raw decoding is no adjustment: this library develops a raw file its
-// own way.
+// own way; nor is one that changes nothing (idle).
 func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
 	look, drawn := edit.Whole, false
 	look.Aspect = w / h
@@ -472,29 +477,13 @@ func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
 	sin, cos := 0.0, 1.0
 	cropped := false
 	for _, a := range adjustments {
-		if !a.On || rawDecoding[a.Name] {
+		if !a.On || rawDecoding[a.Name] || a.idle() {
 			continue
-		}
-		in := func(key string) float64 {
-			switch n := a.Inputs[key].(type) {
-			case float64:
-				return n
-			case uint64:
-				return float64(n)
-			case int64:
-				return float64(n)
-			case nil:
-				return 0
-			}
-			return math.NaN()
 		}
 		drawn = true
 		switch a.Name {
 		case "RKStraightenCropOperation":
-			tilt := in("inputRotation")
-			if !(w > 0 && h > 0) {
-				return nil, false
-			}
+			tilt := a.input("inputRotation")
 			if look.Angle = int(math.Round(-2 * tilt)); cropped || look.Angle < -90 || look.Angle > 90 {
 				return nil, false
 			}
@@ -503,9 +492,9 @@ func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
 			k := min(w/(w*cos+h*sin), h/(w*sin+h*cos))
 			look.W, look.H = k, k
 		case "RKCropOperation":
-			x, y, cw, ch := in("inputXOrigin"), in("inputYOrigin"), in("inputWidth"), in("inputHeight")
+			x, y, cw, ch := a.input("inputXOrigin"), a.input("inputYOrigin"), a.input("inputWidth"), a.input("inputHeight")
 			bw, bh := w*cos+h*sin, w*sin+h*cos
-			if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= bw+0.5 && y+ch <= bh+0.5) || !(w > 0 && h > 0) {
+			if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= bw+0.5 && y+ch <= bh+0.5) {
 				return nil, false
 			}
 			// Its centre from the tilted picture's, along the tilt, onto
@@ -516,14 +505,23 @@ func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
 			look.W, look.H = cw/w, ch/h
 			cropped = true
 		case "RKExposureOperation":
-			ev := in("inputEV")
-			if in("inputRecoveryEV") != 0 || in("inputBrightness") != 0 || in("inputBias") != 0 || !(math.Abs(ev) <= 4) {
+			ev := a.input("inputEV")
+			if a.exposesMore() || !(math.Abs(ev) <= 4) {
 				return nil, false
 			}
 			look.Exposure = int(math.Round(25 * ev))
+		case "RKChannelMixerOperation":
+			look.Mix = [3]float64{a.input("inputRValue") / 100, a.input("inputGValue") / 100, a.input("inputBValue") / 100}
+			if a.input("inputType") != 6 || look.Mix == ([3]float64{}) || !(max(math.Abs(look.Mix[0]), math.Abs(look.Mix[1]), math.Abs(look.Mix[2])) <= 2) {
+				return nil, false
+			}
 		default:
 			return nil, false
 		}
+	}
+	// A master of no size known: nothing is drawn on it.
+	if drawn && !(w > 0 && h > 0) {
+		return nil, false
 	}
 	if !drawn || look == (edit.Look{W: 1, H: 1, Aspect: look.Aspect}) {
 		return nil, true

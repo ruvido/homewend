@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -173,8 +174,9 @@ type readHash struct {
 	// width and height, once asked (sized): an image's, in pixels.
 	width, height int
 	sized         bool
-	// glance: its picture seen, once a name matched it (Hashes.glance).
-	glance *keptGlance
+	// glances: its picture seen, once a name matched it, by the look it
+	// was seen with (Hashes.glance).
+	glances map[edit.Look]keptGlance
 }
 
 // fileFacts are what a look reads of a file: its content, and the date its
@@ -243,7 +245,7 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 	if h != nil {
 		k := readHash{size: info.Size(), mod: info.ModTime(), fileFacts: facts}
 		if was := h[path]; was.size == k.size && was.mod.Equal(k.mod) {
-			k.glance = was.glance
+			k.glances = was.glances
 		}
 		h[path] = k
 	}
@@ -445,9 +447,11 @@ type lookedAt struct {
 	held          Held
 	// replaces: it is the original of previews the library has, in it,
 	// shown as the first of them (previewOf.showOn); paired, a preview
-	// whose original the library has.
+	// whose original the library has, and gives it the marks gives
+	// (Catalog.previewGives).
 	replaces *previewOf
 	paired   bool
+	gives    AppMarks
 	// unapplied: an original that comes in as its file is, the app's
 	// adjustments its previews had drawn kept but not drawn.
 	unapplied bool
@@ -483,6 +487,12 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	if err != nil {
 		return nil, err
 	}
+	// Its previews' pictures are compared before its files are read, right
+	// after those of its own library: one step of the look, not two.
+	pairs, err := catalog.pairsOf(ctx, f, opt.Root, opt.Profile, hashes, emit)
+	if err != nil {
+		return nil, err
+	}
 	l := &Look{dir: dir, files: map[string]lookedAt{}}
 	// What the source knows is read here too, file by file (Item.dated).
 	f.Items = slices.Clone(f.Items)
@@ -503,13 +513,15 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	if l.groups, err = classify(f, func(path string) bool { return l.files[path].dated }, nil, nil); err != nil {
 		return nil, err
 	}
-	pairs, err := catalog.pairsOf(ctx, f, opt.Root, opt.Profile, hashes)
-	if err != nil {
-		return nil, err
-	}
 	// A file of another person's library comes in as a second name of it,
 	// where the library's disk has them; else as a copy, which takes room.
 	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
+	paired := map[string]Item{}
+	for _, item := range f.Items {
+		if _, ok := pairs.original[item.Path]; ok && item.preview != nil {
+			paired[item.Path] = item
+		}
+	}
 	for _, g := range l.groups {
 		// The size of an image only where the person picks among them.
 		sized := g.Kind == Project || g.Kind == Unsure || g.Mark == Aperture && slices.ContainsFunc(g.Paths, f.onlyPreview)
@@ -538,6 +550,11 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 				}
 				if file.held.Elsewhere != "" && !links() {
 					file.held.Elsewhere = ""
+				}
+				if item, ok := paired[p]; ok {
+					if file.gives, err = catalog.previewGives(Key{file.hash, opt.Profile}, opt.Root, item.preview, item.Marks); err != nil {
+						return nil, err
+					}
 				}
 			}
 			l.files[p] = file
@@ -695,6 +712,10 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 			carried[hash] = m.with(item.Marks)
 		}
 		if v != comesIn {
+			// A preview gives its original in already what it has not.
+			if facts.gives != (AppMarks{}) {
+				carried[hash] = carried[hash].with(facts.gives)
+			}
 			continue
 		}
 		marks := item.Marks
