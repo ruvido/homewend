@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The library's search, over the photos of the page: the words in their
-// file names, the days from and to, the people and the badges. All photos'
+// file names and in what their apps said of them, the days from and to, the people and the badges. All photos'
 // list holds the photos of folders hidden on the phones: only a search shows
 // them.
 import { copiesOfTile, type GridPhoto } from './api.js';
@@ -76,7 +76,7 @@ export function search(photos: GridPhoto[], f: Filter, badges: Badge[]): GridPho
 	const named = new Set(badges.map((b) => b.id));
 	const badge = (p: GridPhoto) => (p.origin && !named.has(p.origin) ? 'other' : p.origin);
 	return photos.filter((p) => {
-		const name = words.length > 0 ? fold(p.name) : '';
+		const name = words.length > 0 ? fold(p.words ? `${p.name} ${p.words}` : p.name) : '';
 		const day = p.taken?.slice(0, 10) ?? '';
 		return (
 			(!f.start || (day !== '' && day >= f.start)) &&

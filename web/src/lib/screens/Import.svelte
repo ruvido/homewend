@@ -523,9 +523,9 @@
 				<dl>
 					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
 					{#if plan.replaced}<div><dt>{text.importReplaces}</dt><dd>{plan.replaced.toLocaleString('en')}</dd></div>{/if}
+					{#if carried}<div class="list"><dt>{text.importCarried}</dt><dd>{carried}</dd></div>{/if}
 					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
-					{#if carried}<div><dt>{text.importCarried}</dt><dd>{carried}</dd></div>{/if}
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
 					{#if free}<div class:warn={!fits}><dt>{text.importFree}</dt><dd>{bytes(free)}</dd></div>{/if}
@@ -1072,6 +1072,11 @@
 		display: flex;
 		justify-content: space-between;
 		gap: var(--space-16);
+	}
+	/* A list of counts goes under its name, as long as it needs. */
+	.panel dl div.list {
+		flex-direction: column;
+		gap: var(--space-4);
 	}
 	/* The engine's own words, a sentence's start here. */
 	.panel dt::first-letter {

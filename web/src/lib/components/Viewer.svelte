@@ -314,6 +314,7 @@
 		getFile(of).then((f) => left || (file = f)).catch(() => {});
 		return () => (left = true);
 	});
+	const coordinates = $derived(about?.latitude !== undefined && about.longitude !== undefined ? text.infoCoordinates(about.latitude, about.longitude) : '');
 	const pixels = $derived(file?.width ? (side ? text.infoPixels(file.height, file.width) : text.infoPixels(file.width, file.height)) + ' · ' : '');
 	// Where its file was, whole, when it is gone: the person looks there.
 	let wasAt = $state('');
@@ -536,6 +537,8 @@
 					<div class="rows">
 						<h2>{text.info}</h2>
 						<dl>
+							{#if about?.title}<div><dt>{text.infoTitle}</dt><dd>{about.title}</dd></div>{/if}
+							{#if about?.caption}<div><dt>{text.infoCaption}</dt><dd>{about.caption}</dd></div>{/if}
 							<div>
 								<dt>{text.infoTaken}</dt>
 								<dd>
@@ -550,6 +553,8 @@
 								</dd>
 							</div>
 							{#if about}
+								{#if about.keywords?.length}<div><dt>{text.infoKeywords}</dt><dd>{about.keywords.join(', ')}</dd></div>{/if}
+								{#if about.place || coordinates}<div><dt>{text.infoPlace}</dt><dd>{about.place || coordinates}{#if about.place && coordinates}<small>{coordinates}</small>{/if}</dd></div>{/if}
 								<div><dt>{text.infoSize}</dt><dd>{pixels}{bytes(about.bytes)}</dd></div>
 								{#if !p.video && !p.missing}<div><dt>{text.infoCamera}</dt><dd>{file ? file.camera || '—' : '\u00a0'}{#if file && !file.camera}<small in:swap>{text.infoNoCamera}</small>{/if}</dd></div>{/if}
 								{#if from.length}<div><dt>{text.infoFrom}</dt><dd>{from.join(', ')}</dd></div>{/if}

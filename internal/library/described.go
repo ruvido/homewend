@@ -6,6 +6,7 @@ package library
 import (
 	"database/sql"
 	"encoding/json"
+	"strings"
 
 	"howett.net/plist"
 )
@@ -249,4 +250,42 @@ func trimNul(b []byte) []byte {
 		b = b[:len(b)-1]
 	}
 	return b
+}
+
+// giveWords gives photos, of a list, the words their apps said of them:
+// read in one pass over the few described, not a join per photo.
+func (c *Catalog) giveWords(photos []Photo) error {
+	kept, err := hasTable(c.db, "described")
+	if err != nil || !kept {
+		return err
+	}
+	rows, err := c.db.Query(`SELECT l.hash, l.profile, d.title, d.caption, d.keywords, d.place
+		FROM described d JOIN library_photos l ON l.id = d.photo
+		WHERE d.title <> '' OR d.caption <> '' OR d.keywords <> '' OR d.place <> ''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	of := map[Key]string{}
+	for rows.Next() {
+		var k Key
+		var title, caption, keywords, place string
+		if err := rows.Scan(&k.Hash, &k.Profile, &title, &caption, &keywords, &place); err != nil {
+			return err
+		}
+		var words []string
+		if keywords != "" {
+			if err := json.Unmarshal([]byte(keywords), &words); err != nil {
+				return err
+			}
+		}
+		of[k] = strings.Join(append([]string{title, caption, place}, words...), " ")
+	}
+	if err := rows.Err(); err != nil || len(of) == 0 {
+		return err
+	}
+	for i := range photos {
+		photos[i].Words = of[photos[i].Key()]
+	}
+	return nil
 }

@@ -167,6 +167,8 @@ export interface GridPhoto extends PhotoKey, Shown {
 	origin?: 'whatsapp' | 'telegram' | 'signal' | 'instagram' | 'app' | 'screenshot';
 	/** In All photos' list: out of it but for a search, its phones' folders hidden. */
 	hidden?: boolean;
+	/** What its app said of it, which a search finds beside its name: title, caption, place, keywords. */
+	words?: string;
 }
 
 // Whose each photo is and its id, once as the list comes. The id names the
@@ -446,6 +448,14 @@ export interface PhotoAbout {
 	bytes: number;
 	/** In the library. */
 	path: string;
+	/** What the app it came from said of it, when it did. */
+	title?: string;
+	caption?: string;
+	keywords?: string[];
+	place?: string;
+	/** Where it was taken, in degrees. */
+	latitude?: number;
+	longitude?: number;
 }
 export const getAbout = (p: PhotoKey) =>
 	call<PhotoAbout>('GET', `/api/about/${of(p)}`);
@@ -560,6 +570,8 @@ export interface ImportPlan extends Counts {
 	archived?: number;
 	turned?: number;
 	edited?: number;
+	/** Of those, the photos whose app edits come in kept, not drawn. */
+	unapplied?: number;
 }
 
 export interface Imported extends Counts {

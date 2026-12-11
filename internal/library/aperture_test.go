@@ -715,6 +715,11 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			if d, err := catalog.DescribedOf(Key{hash, "ron"}); err != nil || d.Title != "Dawn" || len(d.Keywords) != 3 || !d.Applied {
 				t.Errorf("in the library the managed original says %+v, %v", d, err)
 			}
+			// A search finds it by them.
+			page, err := catalog.Page(Filter{})
+			if i := slices.IndexFunc(page, func(p Photo) bool { return p.Hash == hash }); err != nil || i < 0 || page[i].Words != "Dawn Swimming before breakfast Sicilia, Italia Beach Family Sea" {
+				t.Errorf("listed with words %v", err)
+			}
 		})
 	}
 }

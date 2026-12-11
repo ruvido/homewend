@@ -541,7 +541,7 @@ func TestTheSummarySaysWhatThePhotosCarry(t *testing.T) {
 	plan := library.ImportPlan{Hearts: 448, Archived: 1, Edited: 11, Unapplied: 9, Counts: library.Counts{Replaced: 3, Outcome: library.OutcomeNew}}
 	s := summary{Counts: plan.Counts, copied: 500, carried: carried(plan), last: "fresh"}
 	out := captured(t, func() { sayImport(&printer{out: look{}}, importWords{dryRun: true}, s) })
-	for _, want := range []string{"with them: 448 hearts · 1 archived · 11 edited · 9 with edits not shown", "3 replace their previews"} {
+	for _, want := range []string{"with them: 448 hearts · 1 archived · 11 edited · 9 with edits kept for later", "3 replace their previews"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q, want %q", out, want)
 		}

@@ -107,6 +107,9 @@ type Photo struct {
 	// Hidden: in the grid's list, out of All photos, its phones' folders
 	// hidden (phoneHidden); search still finds it.
 	Hidden bool
+	// Words: in a list, what its app said of it that a search finds: its
+	// title, caption, keywords and place (Described).
+	Words string
 }
 
 // Key is the photo's.
@@ -788,6 +791,9 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 		return nil, err
 	}
 	if err := c.giveNegatives(photos); err != nil {
+		return nil, err
+	}
+	if err := c.giveWords(photos); err != nil {
 		return nil, err
 	}
 	if f.Grid {

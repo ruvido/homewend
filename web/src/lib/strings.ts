@@ -326,19 +326,21 @@ export const text = {
 	toCopyEstimatedLead: 'Some files were compared without reading them whole. The copy checks each one by its content.',
 	importToCopy: 'to copy',
 	importInLibrary: 'already in your library',
-	importReplaces: 'replace their previews',
+	importReplaces: 'originals replacing previews',
 	importShared: (person: string) => `already in ${person}'s library · no extra space`,
 	importLeftOut: 'other files, left out',
 	importCarried: 'with them',
-	/** What the photos bring from the app they were kept in: "1,204 hearts · 37 archived". */
-	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited'>) =>
+	/** What the photos bring from the app they were kept in: "1,204 hearts · 37 archived", each kept on one line. */
+	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited' | 'unapplied'>) =>
 		[
 			p.hearts && count(p.hearts, 'heart'),
 			p.archived && count(p.archived, 'archived', 'archived'),
-			p.turned && count(p.turned, 'turned', 'turned'),
-			p.edited && count(p.edited, 'edited', 'edited')
+			p.turned && count(p.turned, 'rotated', 'rotated'),
+			p.edited && count(p.edited, 'edited', 'edited'),
+			p.unapplied && count(p.unapplied, 'with edits kept for later', 'with edits kept for later')
 		]
-			.filter(Boolean)
+			.filter((part): part is string => !!part)
+			.map((part) => part.replaceAll(' ', '\u00a0'))
 			.join(' · '),
 	importUnreadable: 'could not be read',
 	importFree: 'free on the library\'s disk',
@@ -584,6 +586,15 @@ export const text = {
 	videos: 'Videos',
 	backToLibrary: 'Back to the library',
 	infoFile: 'File',
+	infoTitle: 'Title',
+	infoCaption: 'Caption',
+	infoKeywords: 'Keywords',
+	infoPlace: 'Place',
+	/** Where a photo was taken, as its app kept it: "38.1° N, 13.36° E". */
+	infoCoordinates: (lat: number, lon: number) => {
+		const deg = (v: number) => `${Math.abs(v).toLocaleString('en', { maximumFractionDigits: 5 })}°`;
+		return `${deg(lat)} ${lat < 0 ? 'S' : 'N'}, ${deg(lon)} ${lon < 0 ? 'W' : 'E'}`;
+	},
 	estimatedTag: 'Estimated',
 	// The library's search: its name, its badges and its dates.
 	search: 'Search',
