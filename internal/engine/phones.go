@@ -570,7 +570,7 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	var elsewhere bool
 	if catalog != nil {
 		held, err := library.Holds(catalog, root, key)
-		elsewhere = held.Elsewhere
+		elsewhere = held.Elsewhere != ""
 		catalog.Close()
 		if err != nil || held.Out() {
 			return Received{Out: held.Out()}, err

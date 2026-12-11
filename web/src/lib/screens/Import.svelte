@@ -512,6 +512,7 @@
 				<h2>{text.whatHappens}</h2>
 				<dl>
 					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
+					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importAlsoOf(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
@@ -607,6 +608,7 @@
 						{#if photos > 0}<div><b>{photos.toLocaleString('en')}</b><span>{text.kindPhotos}</span></div>{/if}
 						{#if done.raw > 0}<div><b>{done.raw.toLocaleString('en')}</b><span>{text.kindRawOf}</span></div>{/if}
 						{#if done.videos > 0}<div><b>{done.videos.toLocaleString('en')}</b><span>{text.kindVideos}</span></div>{/if}
+						{#each Object.entries(done.shared ?? {}) as [person, n] (person)}<div><b>{n.toLocaleString('en')}</b><span>{text.importAlsoOf(person)}</span></div>{/each}
 						{#if done.albums}<div><b>{done.albums.toLocaleString('en')}</b><span>{text.kindAlbums}</span></div>{/if}
 						{#if done.guessed}<div><b>{done.guessed.toLocaleString('en')}</b><span>{text.kindEstimated}</span></div>{/if}
 						<div><b>{bytes(done.bytes)}</b><span>{text.onTheDisk}</span></div>

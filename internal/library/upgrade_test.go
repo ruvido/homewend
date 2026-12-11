@@ -374,10 +374,10 @@ func TestAPhotoOfTwoLibraries(t *testing.T) {
 	if p, err := c.Photo(sam); err != nil || p.Archived || p.Favorite || p.Turn != 0 {
 		t.Errorf("sam's %+v %v", p, err)
 	}
-	if h, err := Holds(c, root, sam); err != nil || h.Out() || h.Archived || h.Elsewhere {
+	if h, err := Holds(c, root, sam); err != nil || h.Out() || h.Archived || h.Elsewhere != "" {
 		t.Errorf("sam holds %+v %v", h, err)
 	}
-	if h, err := Holds(c, root, Key{hash, "ann"}); err != nil || h.Known || h.Out() || !h.Elsewhere {
+	if h, err := Holds(c, root, Key{hash, "ann"}); err != nil || h.Known || h.Out() || h.Elsewhere == "" {
 		t.Errorf("ann holds %+v %v", h, err)
 	}
 	// Asked together, each is as asked alone.
@@ -410,7 +410,7 @@ func TestAPhotoOfTwoLibraries(t *testing.T) {
 	if err != nil || len(gone) != 1 || gone[0].Key != ron {
 		t.Fatalf("missing %v %v, want ron's", gone, err)
 	}
-	if h, _ := Holds(c, root, ron); !h.Deleted || !h.Elsewhere {
+	if h, _ := Holds(c, root, ron); !h.Deleted || h.Elsewhere == "" {
 		t.Errorf("ron holds %+v, want it deleted", h)
 	}
 	if err := c.TakeOut([]Key{ron}, false); err != nil {
@@ -439,8 +439,8 @@ func TestAChangedFileIsNotShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	done, err := Import(t.Context(), folder, root, c, Options{Profile: "sam"}, ImportOptions{Fits: func(int64) error { return nil }}, nil)
-	if err != nil || done.Placed != 3 || done.Bytes == 0 {
-		t.Fatalf("%+v %v", done, err)
+	if err != nil || done.Placed != 3 || done.Bytes == 0 || len(done.Shared) != 1 || done.Shared["ron"] != 2 {
+		t.Fatalf("%+v %v; want the changed one copied, the other two ron's", done, err)
 	}
 	if got, want := mustHash(t, filepath.Join(root, "sam/2018/01/DSCF0002.JPG")), mustHash(t, filepath.Join(card, "DCIM", "100_FUJI", "DSCF0002.JPG")); got != want {
 		t.Error("sam was given the changed file")

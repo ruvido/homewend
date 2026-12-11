@@ -322,6 +322,7 @@ export const text = {
 	toCopyEstimatedLead: 'Some files were compared without reading them whole. The copy checks each one by its content.',
 	importToCopy: 'to copy',
 	importInLibrary: 'already in your library',
+	importAlsoOf: (person: string) => `of them also ${person}'s, no extra space`,
 	importLeftOut: 'other files, left out',
 	importUnreadable: 'could not be read',
 	importFree: 'free on the library\'s disk',

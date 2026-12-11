@@ -211,7 +211,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// given a second name, or a copy where the disk has no hard links.
 		src, link := item.Path, how.Link
 		shared := ""
-		if held.Elsewhere {
+		if held.Elsewhere != "" {
 			if shared, err = Shared(catalog, root, hash, item.Path); err != nil {
 				return done, err
 			}
@@ -222,6 +222,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		placed, err := bringIn(src, filepath.Base(item.Path), hash, i, root, catalog, opt, link, how.Fits, arrival, tell)
 		if shared != "" && errors.Is(err, ErrNoLink) {
 			placed, err = bringIn(src, filepath.Base(item.Path), hash, i, root, catalog, opt, false, how.Fits, arrival, tell)
+		}
+		// Copied after all, or not placed: no second name of another's file.
+		if held.Elsewhere != "" && (err != nil || placed.Bytes > 0) {
+			if done.Shared[held.Elsewhere]--; done.Shared[held.Elsewhere] == 0 {
+				delete(done.Shared, held.Elsewhere)
+			}
 		}
 		if err != nil {
 			return done, err
@@ -364,12 +370,12 @@ func kindOf(path string) string {
 // Held is what a library knows of a photo: where it holds it, below the
 // library's folder; Known, listed in the catalog; Deleted, listed and gone
 // from the disk, or deleted for good from the Trash; Trashed, in the Trash,
-// its file still there. Elsewhere, not
-// in this library and in another, its file there.
+// its file still there. Elsewhere, not in this library and in another, its
+// file there: the profile of that library, the first by name.
 type Held struct {
 	Path                              string
 	Known, Deleted, Trashed, Archived bool
-	Elsewhere                         bool
+	Elsewhere                         string
 }
 
 // Out is whether the photo is kept out of what comes in: deleted, or in
@@ -443,7 +449,7 @@ type heldRow struct {
 // judgeHeld is Holds of k from all, the catalog's rows of its hash.
 func judgeHeld(catalog *Catalog, root string, k Key, all []heldRow) (Held, error) {
 	var mine Held
-	elsewhere := false
+	elsewhere := ""
 	for _, r := range all {
 		h := r.Held
 		_, gone := os.Lstat(filepath.Join(root, filepath.FromSlash(h.Path)))
@@ -462,12 +468,16 @@ func judgeHeld(catalog *Catalog, root string, k Key, all []heldRow) (Held, error
 		h.Deleted = h.Deleted || !h.Trashed && missing
 		switch {
 		case r.profile != k.Profile && k.Profile != "":
-			elsewhere = elsewhere || !missing
+			if !missing && (elsewhere == "" || r.profile < elsewhere) {
+				elsewhere = r.profile
+			}
 		case !mine.Known || mine.Out():
 			mine = h
 		}
 	}
-	mine.Elsewhere = elsewhere && (!mine.Known || mine.Deleted)
+	if !mine.Known || mine.Deleted {
+		mine.Elsewhere = elsewhere
+	}
 	return mine, nil
 }
 

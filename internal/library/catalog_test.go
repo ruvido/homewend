@@ -133,6 +133,13 @@ func TestLatestAndAbout(t *testing.T) {
 	if err != nil || len(latest) != 2 || latest[0].Hash != "c" || latest[1].Hash != "b" {
 		t.Fatalf("latest %+v, %v", latest, err)
 	}
+	// The same photo in another library, recorded long before, follows it.
+	c.Put(Photo{Hash: "c", Path: "sam/c", Name: "c", Profile: "sam"})
+	c.Put(Photo{Hash: "d", Path: "d", Name: "d"})
+	latest, err = c.Latest(2, 0, "")
+	if err != nil || len(latest) != 3 || latest[0].Hash != "d" || latest[1].Key() != (Key{Hash: "c", Profile: "sam"}) || latest[2].Key() != (Key{Hash: "c"}) {
+		t.Fatalf("latest with a copy %+v, %v", latest, err)
+	}
 	albums, accounts, err := c.About(Key{Hash: "b"})
 	if err != nil || len(albums) != 1 || albums[0] != "Trip" || len(accounts) != 1 || accounts[0] != "ann@x" {
 		t.Fatalf("about: %v %v %v", albums, accounts, err)

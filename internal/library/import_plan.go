@@ -519,7 +519,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			continue
 		}
 		// In another library, it adds a name and no bytes.
-		if info, err := os.Stat(item.Path); err == nil && !held.Elsewhere {
+		if info, err := os.Stat(item.Path); err == nil && held.Elsewhere == "" {
 			plan.Bytes += info.Size()
 		}
 		year, month := "", 0

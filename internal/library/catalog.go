@@ -1057,18 +1057,57 @@ func (c *Catalog) LastID() (int64, error) {
 // a download are the last of these once it is over, the latest while it runs.
 // With after and source, only those recorded after LastID gave after and
 // brought by source: an import's own, not the phone's that came meanwhile.
+// Each is followed by the same photo in the other libraries, recorded when
+// it was: the list makes of them one tile.
 func (c *Catalog) Latest(n int, after int64, source string) ([]Photo, error) {
-	clause, args, err := c.shownStills("library_photos", nil)
+	shown, shownArgs, err := c.shownStills("library_photos", nil)
 	if err != nil {
 		return nil, err
 	}
-	clause += ` AND id > ?`
-	args = append(args, after)
+	clause := shown + ` AND id > ?`
+	args := append(slices.Clone(shownArgs), after)
 	if source != "" {
 		clause += ` AND id IN (SELECT photo FROM owners WHERE account = ?)`
 		args = append(args, source)
 	}
-	rows, err := c.db.Query(`SELECT hash, profile, name, turn FROM library_photos WHERE NOT `+away+clause+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
+	const latest = `SELECT hash, profile, name, turn FROM library_photos WHERE NOT ` + away
+	last, err := c.latestRows(latest+clause+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
+	if err != nil || len(last) == 0 {
+		return last, err
+	}
+	hashes := make([]string, len(last))
+	in := map[Key]bool{}
+	for i, p := range last {
+		hashes[i] = p.Hash
+		in[p.Key()] = true
+	}
+	list, err := json.Marshal(hashes)
+	if err != nil {
+		return nil, err
+	}
+	copies, err := c.latestRows(latest+shown+` AND hash IN (SELECT value FROM json_each(?))`, append(shownArgs, string(list))...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Photo, 0, len(last)+len(copies))
+	for _, p := range last {
+		out = append(out, p)
+		for _, o := range copies {
+			if o.Hash == p.Hash && !in[o.Key()] {
+				in[o.Key()] = true
+				out = append(out, o)
+			}
+		}
+	}
+	if err := c.giveNegatives(out); err != nil {
+		return nil, err
+	}
+	return out, c.giveEdits(out)
+}
+
+// latestRows are the photos query finds with args, as Latest reads them.
+func (c *Catalog) latestRows(query string, args ...any) ([]Photo, error) {
+	rows, err := c.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1081,13 +1120,7 @@ func (c *Catalog) Latest(n int, after int64, source string) ([]Photo, error) {
 		}
 		out = append(out, p)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := c.giveNegatives(out); err != nil {
-		return nil, err
-	}
-	return out, c.giveEdits(out)
+	return out, rows.Err()
 }
 
 // State is what a photo's owner can set on it, by the catalog's column.

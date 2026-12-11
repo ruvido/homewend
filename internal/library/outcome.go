@@ -39,6 +39,9 @@ type Counts struct {
 	// out, and those brought back, counted as new too.
 	Deleted     int `json:"deleted"`
 	BroughtBack int `json:"brought_back"`
+	// Of those that come in, the ones another person's library holds, by
+	// that library's profile: given a second name of its file, no space.
+	Shared map[string]int `json:"shared,omitempty"`
 	// Those that stay out by their path below the folder, MaxOthers at
 	// most, and how many more: a person knows which photo they deleted when
 	// they see its name, and brings it back by it — by the path, which no
@@ -93,10 +96,15 @@ func (c *Counts) judge(seen map[string]bool, hash, root, path string, h Held, ba
 	switch {
 	case h.Deleted:
 		c.BroughtBack++
-		return comesIn
 	case h.Known:
 		c.InLibrary++
 		return inLibrary
+	}
+	if h.Elsewhere != "" {
+		if c.Shared == nil {
+			c.Shared = map[string]int{}
+		}
+		c.Shared[h.Elsewhere]++
 	}
 	return comesIn
 }

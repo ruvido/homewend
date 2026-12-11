@@ -552,8 +552,8 @@ func TestADateInOneLibraryLeavesTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done.Placed != 1 || done.Redated != 1 || done.Bytes != 0 {
-		t.Errorf("%+v, want it in ann's library with its date, and no bytes", done)
+	if done.Placed != 1 || done.Redated != 1 || done.Bytes != 0 || len(done.Shared) != 1 || done.Shared["ron"] != 1 {
+		t.Errorf("%+v, want it in ann's library with its date, and no bytes: ron's", done)
 	}
 	mustExist(t, filepath.Join(root, "ron", "2018", "01", "DSCF0004.JPG"))
 	mustExist(t, filepath.Join(root, "ann", "2026", "09", "DSCF0004.JPG"))
@@ -629,8 +629,8 @@ func TestADryRunTakesAPathFromHereAndKnowsTheProfile(t *testing.T) {
 	if plan, err := PlanImport(context.Background(), card, folder, catalog, PlanOptions{Asked: Asked{Redates: dates}, Profile: "ron", Root: root}, nil); err != nil || plan.Redated != 1 {
 		t.Errorf("%s from here: %+v, %v; want 1 that would move", name, plan, err)
 	}
-	if plan, err := PlanImport(context.Background(), card, folder, catalog, PlanOptions{Asked: Asked{Redates: dates}, Profile: "bob", Root: root}, nil); err != nil || plan.Photos != 1 || plan.InLibrary != 0 || plan.Bytes != 0 {
-		t.Errorf("into another library: %+v, %v; want 1 new, its bytes there already", plan, err)
+	if plan, err := PlanImport(context.Background(), card, folder, catalog, PlanOptions{Asked: Asked{Redates: dates}, Profile: "bob", Root: root}, nil); err != nil || plan.Photos != 1 || plan.InLibrary != 0 || plan.Bytes != 0 || len(plan.Shared) != 1 || plan.Shared["ron"] != 1 {
+		t.Errorf("into another library: %+v, %v; want 1 new, its bytes there already, in ron's", plan, err)
 	}
 	// Run from inside the folder, a path below it still names it.
 	t.Chdir(filepath.Join(card, "DCIM"))
