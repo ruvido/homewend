@@ -65,8 +65,9 @@ type Choice struct {
 	Pick []string `json:"pick"` // paths below the folder, from groups left out
 }
 
-// In is whether a group comes in by its kind alone.
-func (k GroupKind) In() bool { return k == Photos }
+// In is whether a group comes in by its kind alone. Photos with no camera's
+// date come in too, dated as well as they can be: none is lost for it.
+func (k GroupKind) In() bool { return k == Photos || k == Unsure }
 
 // UnknownGroupError is a folder chosen in or out that is no group of the
 // folder: a name mistyped, or a folder named from elsewhere.

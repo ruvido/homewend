@@ -37,7 +37,7 @@ func TestAMessyFolderIsToldApart(t *testing.T) {
 	}{
 		"Pictures/Greece 2019":                    {Photos, "", true},
 		"code/family-site":                        {Project, "package.json", false},
-		"Downloads/WhatsApp Images":               {Unsure, "", false},
+		"Downloads/WhatsApp Images":               {Unsure, "", true},
 		"Lightroom/Catalog Smart Previews.lrdata": {Previews, "Lightroom", false},
 		"Card copy/DCIM/100_FUJI":                 {Photos, "", true},
 	}
@@ -50,8 +50,8 @@ func TestAMessyFolderIsToldApart(t *testing.T) {
 			t.Errorf("group %s: %s %q in %v, want %+v", g.Folder, g.Kind, g.Mark, g.In, w)
 		}
 	}
-	if plan.Photos != 3 {
-		t.Errorf("%d photos would come in, want Greece's 2 and the card's 1", plan.Photos)
+	if plan.Photos != 4 {
+		t.Errorf("%d photos would come in, want Greece's 2, the card's 1 and the one with no date", plan.Photos)
 	}
 
 	// The WhatsApp folder ticked, Greece left out, one photo picked from
@@ -90,20 +90,21 @@ func TestAProjectImportedWholeStaysOut(t *testing.T) {
 	}
 }
 
-// A camera's raw files are a camera's, a date read or not; a folder named
-// in a choice that is none of the folder's is said; and a copy says what
-// stayed out.
+// A camera's raw files are a camera's, a date read or not; a scan with no
+// date comes in too; a folder named in a choice that is none of the
+// folder's is said; and a copy says what stayed out.
 func TestRawFilesComeInAndWhatStaysOutIsSaid(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "Pictures/Trip/IMG_0001.CR3", []byte("a Canon raw, its date where no reader here looks"))
 	write(t, dir, "Scans/1987-christmas.png", []byte("a scan"))
+	write(t, dir, "Lightroom/Catalog Previews.lrdata/0/A.jpg", []byte("a preview"))
 	folder, err := ReadFolder(context.Background(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan, err := PlanImport(context.Background(), dir, folder, nil, PlanOptions{}, nil)
-	if err != nil || plan.Photos != 1 {
-		t.Fatalf("%d photos would come in, %v; want the raw file", plan.Photos, err)
+	if err != nil || plan.Photos != 2 {
+		t.Fatalf("%d photos would come in, %v; want the raw file and the scan", plan.Photos, err)
 	}
 	if _, err := PlanImport(context.Background(), dir, folder, nil, PlanOptions{Asked: Asked{Choice: &Choice{In: []string{"Scan"}}}}, nil); !errors.As(err, new(UnknownGroupError)) {
 		t.Errorf("a folder mistyped: %v, want it said", err)
@@ -115,7 +116,7 @@ func TestRawFilesComeInAndWhatStaysOutIsSaid(t *testing.T) {
 	}
 	defer catalog.Close()
 	done, err := Import(context.Background(), folder, root, catalog, Options{Profile: "ron"}, ImportOptions{Fits: func(int64) error { return nil }}, nil)
-	if err != nil || done.Placed != 1 || len(done.LeftOut) != 1 || done.LeftOut[0].Folder != "Scans" {
-		t.Errorf("copied %d, left out %+v, %v; want the raw in and Scans said", done.Placed, done.LeftOut, err)
+	if err != nil || done.Placed != 2 || len(done.LeftOut) != 1 || done.LeftOut[0].Folder != "Lightroom/Catalog Previews.lrdata" {
+		t.Errorf("copied %d, left out %+v, %v; want the raw and the scan in and the previews said", done.Placed, done.LeftOut, err)
 	}
 }
