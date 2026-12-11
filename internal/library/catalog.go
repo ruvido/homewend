@@ -261,7 +261,8 @@ func Changes(path string) string {
 // catalogDSN is how the index at path is opened, with options after the
 // path's "?".
 func catalogDSN(path, options string) string {
-	dsn := "file:" + path + "?" + options
+	// A folder's name may hold what a URI reads otherwise; SQLite decodes %XX.
+	dsn := "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path) + "?" + options
 	// On macOS SQLite picks its locking by filesystem, and on an SMB share it
 	// picks AFP-style locks, which the Go SQLite cannot do: it panics on
 	// fsctl. flock locks work there and on local disks alike, and go with the

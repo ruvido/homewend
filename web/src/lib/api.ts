@@ -508,8 +508,7 @@ export interface ImportGroup {
 	in_library: number;
 	first?: string;
 	last?: string;
-	/** Of an Aperture library's previews: those with their original in Masters, and the only copies, which come in. */
-	originals?: number;
+	/** Its Aperture previews whose original is nowhere in the folder: the only copies. */
 	only_here?: number;
 }
 

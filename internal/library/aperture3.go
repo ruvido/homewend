@@ -1,0 +1,298 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package library
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"fmt"
+	"io/fs"
+	"log"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ruvido/homewend/internal/progress"
+)
+
+// An Aperture 3 library keeps its records in a database, the originals it
+// manages by the day and time of their import, and a preview of each
+// version in a folder named by the version's id (measured on two libraries
+// of 2013 and 2014):
+//
+//	<library>.aplibrary/Database/apdb/Library.apdb
+//	<library>.aplibrary/Masters/2013/08/15/20130815-130624/DSCF6758.JPG
+//	<library>.aplibrary/Previews/2013/08/15/20130815-130624/<version id>/DSCF6758.jpg
+//	    and beside it thumb_DSCF6758.jpg, thumb_DSCF6758_face0.jpg
+//
+// An original may also be referenced: left where it was, on another disk,
+// the database keeping its name. Of those two libraries' 26,000 versions,
+// most were: their originals are the camera folders beside the libraries.
+
+// aperture3DB is where an Aperture 3 library keeps its records.
+func aperture3DB(dir string) string { return filepath.Join(dir, "Database", "apdb", "Library.apdb") }
+
+// aperture3Original is an Aperture 3 library's original, as its database
+// says: its name, lower case, and its path below Masters when the library
+// manages it; with what its versions knew, the date and the albums.
+type aperture3Original struct {
+	name, managed string
+	capture       Capture
+	albums        []string
+	trashed       bool // in Aperture's Trash: kept, not a photo
+}
+
+// aperture3Preview is a preview read in an Aperture 3 library whose
+// original is not in it: it comes in when the original is nowhere in the
+// folder read (resolveAperture3), as the only copy.
+type aperture3Preview struct {
+	item     Item
+	original string // its original's name, lower case
+	kept     KeptFile
+}
+
+// readAperture3 adds to f the photos of the Aperture 3 library at dir: the
+// originals in its Masters, dated and in their albums as its database
+// says, and the previews whose original is outside it, to be resolved
+// once the whole folder is read. Every other file of the library is kept,
+// as an Aperture 1 or 2 library's are. A database that cannot be read
+// leaves the Masters as photos with no record, as a damaged
+// ApertureData.xml does an Aperture 1 or 2 library's: one library does
+// not stop a disk's import.
+func (f *Folder) readAperture3(ctx context.Context, dir string) error {
+	originals, versions, err := readAperture3DB(dir)
+	if err != nil {
+		log.Printf("%s: its records not read, its originals come in with none: %v", dir, err)
+		originals, versions = nil, aperture3Versions{}
+	}
+	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: Aperture})
+	into := "aperture/" + filepath.Base(dir) + "-" + versions.id
+	byPath := map[string]*aperture3Original{}
+	for _, o := range originals {
+		if o.managed != "" {
+			byPath[o.managed] = o
+		}
+	}
+	// What is counted is what is read: the originals here and the
+	// previews of those elsewhere.
+	of := len(byPath)
+	for _, o := range versions.originals {
+		if o.managed == "" {
+			of++
+		}
+	}
+	n := 0
+	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err != nil {
+			if path == dir {
+				return err
+			}
+			f.Unreadable++
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel := relativeTo(dir, path)
+		kept := KeptFile{Path: path, As: into + "/" + rel, Size: sizeOf(path)}
+		part, below, _ := strings.Cut(rel, "/")
+		switch {
+		case !IsMedia(path) || apertureOwn(rel) && part != "Previews" || isSystem(entry.Name()):
+			f.Kept = append(f.Kept, kept)
+			return nil
+		case part == "Masters":
+			item := Item{Path: path, Capture: Capture{Source: NoDate}}
+			if o := byPath[below]; o != nil {
+				if o.trashed {
+					f.Kept = append(f.Kept, kept)
+					return nil
+				}
+				item.Capture, item.Albums = o.capture, o.albums
+			}
+			f.Items = append(f.Items, item)
+		case part == "Previews" && !strings.HasPrefix(entry.Name(), "thumb_"):
+			o := versions.originals[filepath.Base(filepath.Dir(path))]
+			if o == nil || o.trashed || o.managed != "" && exists(filepath.Join(dir, "Masters", filepath.FromSlash(o.managed))) {
+				// A version unknown, or its original here: its preview is
+				// Aperture's own, kept.
+				f.Kept = append(f.Kept, kept)
+				return nil
+			}
+			f.aperture3 = append(f.aperture3, aperture3Preview{
+				item:     Item{Path: path, Capture: o.capture, Albums: o.albums},
+				original: o.name, kept: kept,
+			})
+		default:
+			f.Kept = append(f.Kept, kept)
+			return nil
+		}
+		n++
+		f.emit.Emit(progress.Event{Stage: progress.Catalog, N: n, Of: max(n, of)})
+		return nil
+	})
+}
+
+// resolveAperture3 takes in, of the previews of the folder's Aperture 3
+// libraries, those whose original is nowhere in the folder: by its name,
+// in their library's Masters or anywhere outside the libraries, so a raw
+// or an edited file of that name counts. The others are kept with the
+// library's files.
+func (f *Folder) resolveAperture3() {
+	if len(f.aperture3) == 0 {
+		return
+	}
+	names := map[string]bool{}
+	for _, item := range f.Items {
+		names[strings.ToLower(filepath.Base(item.Path))] = true
+	}
+	for _, path := range f.Others {
+		names[strings.ToLower(filepath.Base(path))] = true
+	}
+	for _, p := range f.aperture3 {
+		if names[p.original] {
+			f.Kept = append(f.Kept, p.kept)
+		} else {
+			f.Items = append(f.Items, p.item)
+		}
+	}
+	f.aperture3 = nil
+}
+
+// onlyPreview is whether path, an item of f, is an Aperture library's
+// preview: the only copy of a photo.
+func (f Folder) onlyPreview(path string) bool {
+	lib, ok := f.appOf(path)
+	part, _, _ := strings.Cut(relativeTo(lib.Root, path), "/")
+	return ok && lib.App == Aperture && part == "Previews"
+}
+
+// aperture3Versions are an Aperture 3 library's originals by its versions'
+// ids, and the database's own id.
+type aperture3Versions struct {
+	originals map[string]*aperture3Original
+	id        string
+}
+
+// readAperture3DB reads the database of the Aperture 3 library at dir,
+// read only: its originals, with the date of their first dated version and
+// the albums and projects of all of them ("Project · Album"). Aperture's
+// own albums and folders (Last Import, Trash) are its "magic" ones; a
+// version in its Trash is none.
+func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error) {
+	v := aperture3Versions{originals: map[string]*aperture3Original{}}
+	db, err := sql.Open("sqlite", catalogDSN(aperture3DB(dir), "mode=ro&immutable=1"))
+	if err != nil {
+		return nil, v, err
+	}
+	defer db.Close()
+	var uuid sql.NullString
+	if err := db.QueryRow(`SELECT propertyValue FROM RKAdminData WHERE propertyName = 'databaseUuid'`).Scan(&uuid); err != nil && err != sql.ErrNoRows {
+		return nil, v, err
+	}
+	v.id = fmt.Sprintf("%x", sha256.Sum256([]byte(uuid.String)))[:12]
+	folders, err := aperture3Folders(db)
+	if err != nil {
+		return nil, v, err
+	}
+	albums := map[int64][]string{}
+	rows, err := db.Query(`SELECT av.versionId, a.name, a.folderUuid FROM RKAlbumVersion av JOIN RKAlbum a ON a.modelId = av.albumId WHERE a.albumSubclass = 3 AND a.isMagic = 0`)
+	if err != nil {
+		return nil, v, err
+	}
+	for rows.Next() {
+		var id int64
+		var name, folder sql.NullString
+		if err := rows.Scan(&id, &name, &folder); err != nil {
+			rows.Close()
+			return nil, v, err
+		}
+		if name := albumName(name.String); name != "" {
+			if in := folders[folder.String]; in != "" {
+				name = in + " · " + name
+			}
+			albums[id] = append(albums[id], name)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, v, err
+	}
+	rows, err = db.Query(`SELECT v.modelId, v.uuid, v.projectUuid, v.imageDate, v.imageTimeZoneName, v.isInTrash,
+		m.uuid, m.fileName, m.imagePath, m.fileIsReference
+		FROM RKVersion v JOIN RKMaster m ON m.uuid = v.masterUuid
+		ORDER BY v.isOriginal DESC, v.versionNumber`)
+	if err != nil {
+		return nil, v, err
+	}
+	defer rows.Close()
+	byMaster := map[string]*aperture3Original{}
+	var originals []*aperture3Original
+	zones := map[string]*time.Location{}
+	for rows.Next() {
+		var id int64
+		var version, project, zone, master, name, path sql.NullString
+		var date sql.NullFloat64
+		var trashed, referenced sql.NullBool
+		if err := rows.Scan(&id, &version, &project, &date, &zone, &trashed, &master, &name, &path, &referenced); err != nil {
+			return nil, v, err
+		}
+		o := byMaster[master.String]
+		if o == nil {
+			// Trashed until a version of it is not.
+			o = &aperture3Original{name: strings.ToLower(name.String), capture: Capture{Source: NoDate}, trashed: true}
+			if !referenced.Bool {
+				o.managed = filepath.ToSlash(path.String)
+			}
+			byMaster[master.String] = o
+			originals = append(originals, o)
+		}
+		if trashed.Bool {
+			continue
+		}
+		o.trashed = false
+		v.originals[version.String] = o
+		if when := cocoaZero.Add(time.Duration(date.Float64 * float64(time.Second))); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
+			o.capture = apertureDate(apertureVersion{Date: when, Zone: zone.String}, zones)
+		}
+		for _, name := range append(albums[id], folders[project.String]) {
+			if name != "" && !slices.Contains(o.albums, name) {
+				o.albums = append(o.albums, name)
+			}
+		}
+	}
+	return originals, v, rows.Err()
+}
+
+// aperture3Folders are the names of an Aperture 3 library's projects and
+// the folders they are in, by id: each under its folder ("Trip · Day one").
+func aperture3Folders(db *sql.DB) (map[string]string, error) {
+	rows, err := db.Query(`SELECT uuid, name, parentFolderUuid FROM RKFolder WHERE isMagic = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type folder struct{ name, parent string }
+	byID := map[string]folder{}
+	for rows.Next() {
+		var id, name, parent sql.NullString
+		if err := rows.Scan(&id, &name, &parent); err != nil {
+			return nil, err
+		}
+		byID[id.String] = folder{albumName(name.String), parent.String}
+	}
+	names := map[string]string{}
+	for id, f := range byID {
+		name := f.name
+		for depth, up := 0, byID[f.parent]; up.name != "" && depth < 16; depth, up = depth+1, byID[up.parent] {
+			name = up.name + " · " + name
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
+}

@@ -54,10 +54,6 @@ type Group struct {
 	// What made it what it is: "package.json", "Lightroom", "Apple Photos".
 	Mark  string   `json:"mark,omitempty"`
 	Paths []string `json:"-"`
-	// only are an Aperture library's previews whose original is not in its
-	// Masters, by path: the only copy, they come in unless the group is
-	// chosen out. Nil where a group's previews are not matched to originals.
-	only map[string]bool
 }
 
 // Choice is which groups come in: those the person left out, and photos
@@ -177,17 +173,6 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 		}
 		return strings.Compare(a.Folder, b.Folder)
 	})
-	originals := apertureOriginals(f)
-	for i, g := range groups {
-		if g.Kind == Previews && g.Mark == Aperture {
-			groups[i].only = map[string]bool{}
-			for _, p := range g.Paths {
-				if key, _ := apertureKey(f.Root, p); !originals[key] {
-					groups[i].only[p] = true
-				}
-			}
-		}
-	}
 	return groups, choice.check(groups)
 }
 
@@ -277,30 +262,27 @@ func leftOut(groups []Group, in map[string]bool) []OutGroup {
 			}
 		}
 		if files > 0 {
-			g.Paths, g.only = nil, nil
+			g.Paths = nil
 			out = append(out, OutGroup{Group: g, Files: files})
 		}
 	}
 	return out
 }
 
-// chosen is which of f's items come in, by path: the groups in whole, the
-// photos picked, and the only copies of a group not chosen out.
+// chosen is which of f's items come in, by path: the groups in whole, and
+// the photos picked.
 func chosen(f Folder, groups []Group, choice *Choice) map[string]bool {
 	in := map[string]bool{}
 	picked := map[string]bool{}
-	var out []string
 	if choice != nil {
 		for _, p := range choice.Pick {
 			picked[p] = true
 		}
-		out = choice.Out
 	}
 	for _, g := range groups {
 		whole := choice.GroupIn(g)
-		own := !slices.Contains(out, g.Folder)
 		for _, p := range g.Paths {
-			if whole || picked[relativeTo(f.Root, p)] || own && g.only[p] {
+			if whole || picked[relativeTo(f.Root, p)] {
 				in[p] = true
 			}
 		}

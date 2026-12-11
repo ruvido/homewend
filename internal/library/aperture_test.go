@@ -5,8 +5,10 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -360,32 +362,80 @@ func TestTheKeptFilesAreCountedOnceThePhotosAreIn(t *testing.T) {
 	}
 }
 
-// An Aperture 3 library, as two real ones are laid out: originals by the
-// time of their import in Masters, a preview of each version in Previews,
-// in a folder of that version, beside Aperture's thumbnails and faces; the
-// originals of some lost.
+// aperture3Library writes an Aperture 3 library in dir, with the database
+// Aperture keeps (its tables cut to the columns read), and beside it a
+// camera folder holding one of the originals the library referenced. Its
+// name holds what a URI would read otherwise.
 func aperture3Library(t *testing.T, dir string) string {
-	lib := filepath.Join(dir, "aperture-2013.aplibrary")
+	t.Helper()
+	lib := filepath.Join(dir, "aperture #2013 100%.aplibrary")
 	imp := "2013/08/15/20130815-130624"
-	write(t, lib, "Masters/"+imp+"/DSCF6758.JPG", exifPhoto("2013:08:15 12:00:00", "an original"))
-	write(t, lib, "Masters/"+imp+"/DSCF6759.CRW", []byte("an original of a kind not read"))
-	write(t, lib, "Previews/"+imp+"/v1/DSCF6758.jpg", []byte("a preview of an original"))
-	write(t, lib, "Previews/"+imp+"/v2/DSCF6758 - Version 2.jpg", []byte("a preview of its second version"))
-	write(t, lib, "Previews/"+imp+"/v3/DSCF6759.jpg", []byte("a preview of that original"))
-	write(t, lib, "Previews/"+imp+"/v4/DSCF6760.jpg", []byte("a preview, its original lost"))
-	write(t, lib, "Previews/"+imp+"/v4/thumb_DSCF6760.jpg", []byte("Aperture's thumbnail"))
-	write(t, lib, "Previews/"+imp+"/v4/thumb_DSCF6760_face0.jpg", []byte("a face Aperture found"))
-	write(t, lib, "Previews/2013/09/01/20130901-100000/v5/DSCF6758.jpg", []byte("another import's photo of the same name, its original lost"))
+	write(t, lib, "Masters/"+imp+"/DSCF6758.JPG", exifPhoto("2013:08:15 12:00:00", "a managed original"))
+	write(t, lib, "Masters/"+imp+"/DSCF6759.CRW", []byte("a managed original of a kind not read"))
+	write(t, lib, "Masters/"+imp+"/DSCF6761.JPG", exifPhoto("2013:08:15 12:01:00", "an original put in Aperture's Trash"))
+	write(t, lib, "Previews/"+imp+"/v7/DSCF6761.jpg", []byte("its preview"))
+	write(t, lib, "Previews/"+imp+"/v1/DSCF6758.jpg", []byte("its preview"))
+	write(t, lib, "Previews/"+imp+"/v2/DSCF6758 - Version 2.jpg", []byte("its second version's preview"))
+	write(t, lib, "Previews/"+imp+"/v3/DSCF6759.jpg", []byte("the raw's preview"))
+	write(t, lib, "Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg", []byte("a preview, its managed original lost"))
+	write(t, lib, "Previews/2013/09/02/20130902-100000/v5/DSCF7000.jpg", []byte("a preview of an original referenced, beside the library"))
+	write(t, lib, "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg", []byte("a preview of an original referenced, gone"))
+	write(t, lib, "Previews/2013/09/02/20130902-100000/v6/thumb_DSCF7001.jpg", []byte("Aperture's thumbnail"))
+	write(t, lib, "Previews/2013/09/03/20130903-100000/v9/other.jpg", []byte("a preview of no version the database knows"))
 	write(t, lib, "Masks/g/mask.png", []byte("a brush's mask"))
-	write(t, lib, "Database/apdb/Library.apdb", []byte("Aperture's database"))
+	write(t, dir, "fuji-x100/DSCF7000.JPG", exifPhoto("2013:09:02 10:00:00", "the referenced original"))
+	if err := os.MkdirAll(filepath.Join(lib, "Database", "apdb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", aperture3DB(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// 2013-09-01 10:00 in Rome, as seconds from 2001 (cocoaZero).
+	date := time.Date(2013, 9, 1, 8, 0, 0, 0, time.UTC).Sub(cocoaZero).Seconds()
+	for _, s := range []string{
+		`CREATE TABLE RKAdminData (modelId integer primary key, propertyArea varchar, propertyName varchar, propertyValue varchar)`,
+		`INSERT INTO RKAdminData VALUES (4, 'database', 'databaseUuid', 'ccJ7BOZbTBCZE5')`,
+		`CREATE TABLE RKFolder (modelId integer primary key, uuid varchar, folderType integer, name varchar, parentFolderUuid varchar, isMagic integer)`,
+		`INSERT INTO RKFolder VALUES (1, 'top', 1, 'Projects', '', 1), (2, 'f', 1, '2013', 'top', 0), (3, 'p', 2, 'Trip', 'f', 0)`,
+		`CREATE TABLE RKAlbum (modelId integer primary key, uuid varchar, albumType integer, albumSubclass integer, name varchar, folderUuid varchar, isMagic integer)`,
+		`INSERT INTO RKAlbum VALUES (1, 'a', 1, 3, 'Best', 'p', 0), (2, 'lastImportAlbum', 1, 3, 'Last Import', 'top', 1)`,
+		`CREATE TABLE RKAlbumVersion (modelId integer primary key, versionId integer, albumId integer)`,
+		`INSERT INTO RKAlbumVersion VALUES (1, 6, 1), (2, 6, 2)`,
+		`CREATE TABLE RKMaster (modelId integer primary key, uuid varchar, fileName varchar, imagePath varchar, fileIsReference integer)`,
+		`INSERT INTO RKMaster VALUES
+			(1, 'm1', 'DSCF6758.JPG', '` + imp + `/DSCF6758.JPG', 0),
+			(2, 'm2', 'DSCF6759.CRW', '` + imp + `/DSCF6759.CRW', 0),
+			(3, 'm3', 'DSCF6760.JPG', '2013/09/01/20130901-100000/DSCF6760.JPG', 0),
+			(4, 'm4', 'DSCF7000.JPG', 'Users/someone/Pictures/fuji x100/DSCF7000.JPG', 1),
+			(5, 'm5', 'DSCF7001.JPG', 'Users/someone/Pictures/fuji x100/DSCF7001.JPG', 1),
+			(6, 'm6', 'DSCF6761.JPG', '` + imp + `/DSCF6761.JPG', 0)`,
+		`CREATE TABLE RKVersion (modelId integer primary key, uuid varchar, masterUuid varchar, projectUuid varchar, imageDate timestamp, imageTimeZoneName varchar, isOriginal integer, versionNumber integer, isInTrash integer)`,
+		fmt.Sprintf(`INSERT INTO RKVersion VALUES
+			(1, 'v1', 'm1', 'p', 0, '', 1, 1, 0),
+			(2, 'v2', 'm1', 'p', 0, '', 0, 2, 0),
+			(3, 'v3', 'm2', 'p', 0, '', 1, 1, 0),
+			(4, 'v4', 'm3', 'p', %f, 'Europe/Rome', 1, 1, 0),
+			(5, 'v5', 'm4', 'p', 0, '', 1, 1, 0),
+			(6, 'v6', 'm5', 'p', 0, '', 1, 1, 0),
+			(7, 'v7', 'm6', 'p', 0, '', 1, 1, 1)`, date),
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return lib
 }
 
-// The previews of an Aperture 3 library whose original is in its Masters
-// stay out, as copies; those whose original is lost are the only copy and
-// come in, unless the library is chosen out. Its thumbnails, faces and masks
-// are no photos. The library chosen itself, or a folder holding it, alike.
-func TestAnApertureLibrarysOnlyPreviewsComeIn(t *testing.T) {
+// An Aperture 3 library is read as its database says: its originals from
+// Masters, dated and in their albums, and the preview of a version whose
+// original is nowhere in the folder as the only copy of the photo. An
+// original referenced from the camera folder beside the library comes in
+// from there, its preview kept with the library's other files. Chosen
+// itself, the library has its referenced originals outside: their previews
+// come in.
+func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 	for _, whole := range []bool{false, true} {
 		t.Run(fmt.Sprint("the library itself: ", whole), func(t *testing.T) {
 			dir := t.TempDir()
@@ -397,8 +447,35 @@ func TestAnApertureLibrarysOnlyPreviewsComeIn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(folder.Items) != 6 {
-				t.Errorf("%d items, want the original and the five previews", len(folder.Items))
+			items := map[string]Item{}
+			for _, item := range folder.Items {
+				items[filepath.ToSlash(relativeTo(lib, item.Path))] = item
+			}
+			want := []string{"Masters/2013/08/15/20130815-130624/DSCF6758.JPG", "Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg", "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg"}
+			if whole {
+				want = append(want, "Previews/2013/09/02/20130902-100000/v5/DSCF7000.jpg")
+			} else {
+				want = append(want, "../fuji-x100/DSCF7000.JPG")
+			}
+			if len(items) != len(want) {
+				t.Errorf("items %v, want %v", slices.Collect(maps.Keys(items)), want)
+			}
+			for _, w := range want {
+				if _, ok := items[w]; !ok {
+					t.Errorf("%s did not come in", w)
+				}
+			}
+			lost := items["Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg"]
+			if lost.Capture.Source != FromApp || lost.Capture.Local(Options{}.location()).Format(time.DateTime) != "2013-09-01 10:00:00" {
+				t.Errorf("the lost original's preview dated %+v, want Aperture's, 10:00 in Rome", lost.Capture)
+			}
+			if got := items["Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg"].Albums; !slices.Equal(got, []string{"2013 · Trip · Best", "2013 · Trip"}) {
+				t.Errorf("albums %v, want the album a person made and the project, under their folder, not Aperture's own", got)
+			}
+			for _, kept := range []string{"v1/DSCF6758.jpg", "v3/DSCF6759.jpg", "Masters/2013/08/15/20130815-130624/DSCF6761.JPG", "v7/DSCF6761.jpg", "thumb_DSCF7001.jpg", "v9/other.jpg", "DSCF6759.CRW", "mask.png", "Library.apdb"} {
+				if !slices.ContainsFunc(folder.Kept, func(k KeptFile) bool { return strings.HasSuffix(filepath.ToSlash(k.Path), kept) }) {
+					t.Errorf("%s not kept with the library", kept)
+				}
 			}
 			look, err := LookAt(context.Background(), dir, folder, nil, PlanOptions{}, nil)
 			if err != nil {
@@ -408,45 +485,22 @@ func TestAnApertureLibrarysOnlyPreviewsComeIn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			at := relativeTo(dir, lib)
-			var previews ImportGroup
+			var group ImportGroup
 			for _, g := range plan.Groups {
-				if g.Folder == at {
-					previews = g
+				if g.Mark == Aperture {
+					group = g
 				}
 			}
-			if previews.Kind != Previews || previews.Mark != Aperture || previews.In || previews.Originals != 3 || previews.OnlyHere != 2 {
-				t.Fatalf("the library's group %+v, want Aperture's previews, 3 with their original, 2 the only copy", previews)
+			previews := 2
+			if whole {
+				previews = 3
 			}
-			only := map[string]bool{}
-			for _, f := range plan.Files {
-				if f.Only {
-					only[path.Base(f.Path)] = f.In
-				}
+			if group.Kind != Photos || !group.In || group.OnlyHere != previews {
+				t.Errorf("the library's group %+v, want Aperture's photos, in, %d only copies", group, previews)
 			}
-			if len(only) != 2 || !only["DSCF6760.jpg"] || !only["DSCF6758.jpg"] {
-				t.Errorf("only copies %v, want the lost originals' previews, in", only)
+			if plan.Photos != len(want) {
+				t.Errorf("%d photos, want %d", plan.Photos, len(want))
 			}
-			if plan.Photos != 3 {
-				t.Errorf("%d photos, want the original and the two only copies", plan.Photos)
-			}
-			if len(plan.LeftOut) != 1 || plan.LeftOut[0].Files != 3 {
-				t.Errorf("left out %+v, want the 3 previews with an original", plan.LeftOut)
-			}
-			// Chosen out, none of it; ticked, all of it; picked, those picked.
-			for _, c := range []struct {
-				choice Choice
-				photos int
-			}{
-				{Choice{Out: []string{at}}, 1},
-				{Choice{In: []string{at}}, 6},
-				{Choice{Out: []string{at}, Pick: []string{path.Join(at, "Previews/2013/08/15/20130815-130624/v1/DSCF6758.jpg")}}, 2},
-			} {
-				if plan, err := look.Plan(Asked{Choice: &c.choice}); err != nil || plan.Photos != c.photos {
-					t.Errorf("%+v: %d photos, %v; want %d", c.choice, plan.Photos, err, c.photos)
-				}
-			}
-			// The copy brings what the look said.
 			root := t.TempDir()
 			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
 			if err != nil {
@@ -454,9 +508,38 @@ func TestAnApertureLibrarysOnlyPreviewsComeIn(t *testing.T) {
 			}
 			defer catalog.Close()
 			done, err := Import(context.Background(), folder, root, catalog, Options{Profile: "ron"}, ImportOptions{Fits: func(int64) error { return nil }}, nil)
-			if err != nil || done.Placed != 3 {
-				t.Errorf("copied %d, %v; want 3", done.Placed, err)
+			if err != nil || done.Placed != len(want) {
+				t.Errorf("copied %d, %v; want %d", done.Placed, err, len(want))
 			}
 		})
+	}
+}
+
+// An Aperture 3 library whose database does not read is still read: its
+// Masters as photos with no record, its previews kept, the rest of the
+// folder as ever.
+func TestAnAperture3LibraryWithADamagedDatabase(t *testing.T) {
+	dir := t.TempDir()
+	lib := aperture3Library(t, dir)
+	write(t, lib, "Database/apdb/Library.apdb", []byte("not a database"))
+	folder, err := ReadFolder(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, item := range folder.Items {
+		got = append(got, filepath.ToSlash(relativeTo(dir, item.Path)))
+	}
+	slices.Sort(got)
+	want := []string{
+		path.Join(filepath.Base(lib), "Masters/2013/08/15/20130815-130624/DSCF6758.JPG"),
+		path.Join(filepath.Base(lib), "Masters/2013/08/15/20130815-130624/DSCF6761.JPG"),
+		"fuji-x100/DSCF7000.JPG",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("items %v, want %v", got, want)
+	}
+	if len(folder.Apps) != 1 || !slices.ContainsFunc(folder.Kept, func(k KeptFile) bool { return strings.HasSuffix(k.Path, "DSCF7001.jpg") }) {
+		t.Errorf("apps %v, the previews not kept with the library", folder.Apps)
 	}
 }

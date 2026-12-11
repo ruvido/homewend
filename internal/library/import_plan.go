@@ -83,7 +83,8 @@ type ImportFile struct {
 	Width  int  `json:"width,omitempty"`
 	Height int  `json:"height,omitempty"`
 	Small  bool `json:"small,omitempty"`
-	// Only: a preview whose original is not in its library's Masters.
+	// Only: an Aperture library's preview whose original is nowhere in the
+	// folder, the only copy of its photo.
 	Only bool `json:"only,omitempty"`
 }
 
@@ -97,10 +98,8 @@ type ImportGroup struct {
 	InLibrary int       `json:"in_library"`
 	First     time.Time `json:"first,omitzero"` // the camera's dates, first and last
 	Last      time.Time `json:"last,omitzero"`
-	// Of an Aperture library's previews, those whose original is in its
-	// Masters, and those that are the only copy, which come in.
-	Originals int `json:"originals,omitempty"`
-	OnlyHere  int `json:"only_here,omitempty"`
+	// OnlyHere are its files that are Only.
+	OnlyHere int `json:"only_here,omitempty"`
 }
 
 // PlanOptions are what a look is for.
@@ -484,13 +483,14 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	// where the library's disk has them; else as a copy, which takes room.
 	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
 	for _, g := range l.groups {
+		// The size of an image only where the person picks among them.
+		sized := g.Kind == Project || g.Kind == Unsure || g.Mark == Aperture && slices.ContainsFunc(g.Paths, f.onlyPreview)
 		for _, p := range g.Paths {
 			file, ok := l.files[p]
 			if !ok {
 				continue
 			}
-			// The size of an image only where the person picks among them.
-			if g.Kind == Project || g.Kind == Unsure || g.Kind == Previews && g.Mark == Aperture {
+			if sized {
 				file.width, file.height = hashes.imageSize(p)
 			}
 			if catalog != nil && file.hash != "" {
@@ -607,12 +607,9 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if hasDay {
 			file.Taken = taken
 		}
-		if group.only != nil {
-			if file.Only = group.only[item.Path]; file.Only {
-				group.OnlyHere++
-			} else {
-				group.Originals++
-			}
+		if l.f.onlyPreview(item.Path) {
+			file.Only = true
+			group.OnlyHere++
 		}
 		plan.Files = append(plan.Files, file)
 		if file.Video {
@@ -702,7 +699,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	plan.LeftOut = leftOut(l.groups, in)
 	plan.end(plan.Photos + plan.Videos)
 	for i := range plan.Groups {
-		plan.Groups[i].Paths, plan.Groups[i].only = nil, nil
+		plan.Groups[i].Paths = nil
 	}
 	for _, y := range years {
 		// The months nothing would go in are not said.

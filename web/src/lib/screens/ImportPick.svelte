@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- I5, I5b, I5c: the photos inside a group that stays out, a project most
      often, picked one by one. The likely photos first; the rest, by kind,
-     when asked. An Aperture library's previews: the only copies, then those
-     with their original. Each with its size. -->
+     when asked. An Aperture library: the previews that are the only copy of
+     a photo, then its originals. Each with its size. -->
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
 	import { untrack } from 'svelte';
@@ -26,8 +26,8 @@
 	const mine = $derived(files.filter((f) => f.group === group.folder));
 	// Picked from what comes in now; changed here only.
 	let picked = $state(untrack(() => new Set(mine.filter((f) => f.in).map((f) => f.path))));
-	// Previews matched to their originals.
-	const matched = $derived(!!(group.originals || group.only_here));
+	// An Aperture library with previews standing for originals not found.
+	const matched = $derived(!!group.only_here);
 	// A project opens on its likely photos; a group with no camera's dates
 	// has none such, and opens on all of it.
 	let all = $state(untrack(() => group.kind !== 'project'));
@@ -79,7 +79,7 @@
 <div class="pick">
 	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
 	<span class="pill">{group.folder}</span>
-	<h1>{matched ? text.whichPreviews : text.whichAreYours}</h1>
+	<h1>{matched ? text.whichPhotos : text.whichAreYours}</h1>
 	{#if !matched}<p class="lead">{text.pickLead(group.folder, group.kind)}</p>{/if}
 	{#each shown as k, i (k.name)}
 		{@const every = k.files.length > 0 && k.files.every((f) => picked.has(f.path))}

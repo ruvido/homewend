@@ -74,6 +74,9 @@ type Folder struct {
 	Kept []KeptFile
 	// emit is told how far an app's library is read (progress.Catalog).
 	emit progress.Func
+	// aperture3 are the previews of Aperture 3 libraries whose original is
+	// outside them, until the whole folder is read (resolveAperture3).
+	aperture3 []aperture3Preview
 }
 
 // AppLibrary is a photo app's library in a folder: where, and whose
@@ -118,7 +121,7 @@ func (f Folder) keptFor(in map[string]bool) ([]KeptFile, int64) {
 // folder name is a year. The date is the camera's, or none. An Aperture
 // library, the folder or one in it, is read as Aperture keeps it
 // (readAperture); the Google Photos folder of a Takeout unpacked by hand,
-// as a Takeout (readTakeout).
+// as a Takeout (readTakeout): appReader says which.
 func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, error) {
 	f := Folder{Root: dir, emit: emit}
 	err := walk(dir, func(error) { f.Unreadable++ }, func(path string, entry fs.DirEntry) error {
@@ -126,30 +129,40 @@ func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, er
 			return err
 		}
 		if entry.IsDir() {
-			if (path == dir || strings.HasSuffix(entry.Name(), ".aplibrary")) && isAperture(path) {
-				if err := f.readAperture(ctx, path); err != nil {
-					return err
-				}
-				return filepath.SkipDir
-			}
-			if isTakeout(path, dir) {
-				if err := f.readTakeout(path); err != nil {
+			if read := f.appReader(path, dir); read != nil {
+				if err := read(ctx, path); err != nil {
 					return err
 				}
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		// What an Aperture library drew for itself is no photo of anyone's.
-		if !IsMedia(path) || apertureMade(dir, path) {
+		if !IsMedia(path) {
 			f.Others = append(f.Others, path)
 			return nil
 		}
 		f.Items = append(f.Items, Item{Path: path, Capture: Capture{Source: NoDate}})
 		return nil
 	})
+	f.resolveAperture3()
 	f.emit = nil
 	return f, err
+}
+
+// appReader is the reader of the photo app's library at path, below root
+// or root itself, nil when it is none: the one place where a library is
+// told from a folder of photos. Lightroom's and Apple Photos' are not read
+// yet: their previews are told apart as groups (groupOf).
+func (f *Folder) appReader(path, root string) func(context.Context, string) error {
+	if path == root || strings.HasSuffix(path, ".aplibrary") {
+		if read := f.apertureReader(path); read != nil {
+			return read
+		}
+	}
+	if isTakeout(path, root) {
+		return func(_ context.Context, dir string) error { return f.readTakeout(dir) }
+	}
+	return nil
 }
 
 // appOf is the app library of the folder that path is in, none when it is

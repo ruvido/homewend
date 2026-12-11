@@ -486,13 +486,13 @@
 									<span class="mono">{g.folder === '.' ? name : g.folder}</span>
 									<small>
 										{g.kind === 'photos'
-											? [range(g) || text.whyPhotos, g.in_library ? text.nInLibrary(g.in_library) : ''].filter(Boolean).join(' · ')
+											? [range(g) || text.whyPhotos, g.only_here ? text.onlyPreviews(g.only_here) : '', g.in_library ? text.nInLibrary(g.in_library) : '']
+													.filter(Boolean)
+													.join(' · ')
 											: g.kind === 'project'
 												? text.whyProject(g.mark ?? '')
 												: g.kind === 'previews'
-													? g.only_here || g.originals
-														? text.whyOriginals(g.mark ?? '', g.originals ?? 0)
-														: text.whyPreviews(g.mark ?? '')
+													? text.whyPreviews(g.mark ?? '')
 													: text.whyUnsure}
 									</small>
 									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
