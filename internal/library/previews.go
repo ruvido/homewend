@@ -17,7 +17,7 @@ import (
 
 // previewsSchema keeps the photos that came in as an app's preview, the
 // only copy then, and the original each stands for, as the app recorded it:
-// its name (lower case), size and clock, and the app's turn and crop of it.
+// its name (lower case), size and clock, and the app's turn and look of it.
 // When that original comes in later, from another folder, it takes the
 // preview's place (replacePreview): importing a year at a time brings no
 // photo twice.
@@ -28,7 +28,7 @@ CREATE TABLE previews (
   bytes    INTEGER NOT NULL,
   taken    INTEGER,             -- unix seconds of the clock, NULL not known
   rotation INTEGER,             -- degrees clockwise, NULL none
-  crop     TEXT NOT NULL DEFAULT '' -- [x0, y0, x1, y1] in shares of the original's picture, '' none
+  look     TEXT NOT NULL DEFAULT '' -- edit.Look of the original's picture, '' none drawn
 );
 CREATE INDEX previews_by_name ON previews(name);
 CREATE TRIGGER preview_forgotten AFTER DELETE ON library_photos BEGIN
@@ -37,11 +37,12 @@ END;
 `
 
 // previewOf is what a preview stands for: its original, and the turn and
-// crop the app showed it with, which the preview's picture has drawn in.
+// look the app showed it with, which the preview's picture has drawn in;
+// look is nil when none is, or the app's is not one an edit draws.
 type previewOf struct {
 	apertureMaster
 	rotation *int
-	crop     *[4]float64
+	look     *edit.Look
 }
 
 // notePreview keeps that the photo k came in as a preview of p.
@@ -53,17 +54,17 @@ func (c *Catalog) notePreview(k Key, p previewOf) error {
 	if p.rotation != nil {
 		rotation = *p.rotation
 	}
-	crop := ""
-	if p.crop != nil {
-		data, err := json.Marshal(p.crop)
+	look := ""
+	if p.look != nil {
+		data, err := json.Marshal(p.look)
 		if err != nil {
 			return err
 		}
-		crop = string(data)
+		look = string(data)
 	}
-	_, err := c.exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, crop)
+	_, err := c.exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
 		SELECT id, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
-		p.name, p.size, taken, rotation, crop, k.Hash, k.Profile)
+		p.name, p.size, taken, rotation, look, k.Hash, k.Profile)
 	return err
 }
 
@@ -110,7 +111,7 @@ func (c *Catalog) pairsOf(f Folder, profile string) (pairs, error) {
 		if err != nil {
 			return p, err
 		}
-		rows, err := c.db.Query(`SELECT l.hash, l.profile, v.name, v.bytes, v.taken, v.rotation, v.crop
+		rows, err := c.db.Query(`SELECT l.hash, l.profile, v.name, v.bytes, v.taken, v.rotation, v.look
 			FROM previews v JOIN library_photos l ON l.id = v.photo
 			WHERE (?1 = '' OR l.profile = ?1) AND v.name IN (SELECT value FROM json_each(?2)) ORDER BY v.photo`, profile, string(list))
 		if err != nil {
@@ -120,8 +121,8 @@ func (c *Catalog) pairsOf(f Folder, profile string) (pairs, error) {
 		for rows.Next() {
 			var lp libraryPreview
 			var taken, rotation sql.NullInt64
-			var crop string
-			if err := rows.Scan(&lp.Hash, &lp.Profile, &lp.of.name, &lp.of.size, &taken, &rotation, &crop); err != nil {
+			var look string
+			if err := rows.Scan(&lp.Hash, &lp.Profile, &lp.of.name, &lp.of.size, &taken, &rotation, &look); err != nil {
 				return p, err
 			}
 			if taken.Valid {
@@ -130,10 +131,10 @@ func (c *Catalog) pairsOf(f Folder, profile string) (pairs, error) {
 			if rotation.Valid {
 				lp.of.rotation = new(int(rotation.Int64))
 			}
-			if crop != "" {
-				lp.of.crop = new([4]float64)
-				if err := json.Unmarshal([]byte(crop), lp.of.crop); err != nil {
-					lp.of.crop = nil
+			if look != "" {
+				lp.of.look = new(edit.Look)
+				if err := json.Unmarshal([]byte(look), lp.of.look); err != nil {
+					lp.of.look = nil
 				}
 			}
 			for _, i := range originals[lp.of.name] {
@@ -281,6 +282,9 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 			if err := carryExtra(tx, lp.Key, into); err != nil {
 				return err
 			}
+			if err := carryDescribed(tx, lp.Key, into, lp.of.lookOn(path) != nil); err != nil {
+				return err
+			}
 			for _, q := range []string{
 				`INSERT OR IGNORE INTO owners SELECT account, ?1 FROM owners WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
 				`INSERT OR IGNORE INTO album_members SELECT album, ?1 FROM album_members WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
@@ -338,14 +342,12 @@ func carryEdit(catalog *Catalog, into Key, path string, previews []libraryPrevie
 			_, _, err = catalog.Turn(into, "", turn)
 			return err
 		}
-		quarters, frame := 0, [4]float64{0, 0, 1, 1}
-		if q, o, ok := (apertureMarks{rotation: lp.of.rotation}).turnOf(path); ok {
-			quarters = q
-			if lp.of.crop != nil && o == 1 {
-				frame = *lp.of.crop
-			}
+		quarters, _, _ := (apertureMarks{rotation: lp.of.rotation}).turnOf(path)
+		look := edit.Whole
+		if l := lp.of.lookOn(path); l != nil {
+			look = *l
 		}
-		moved, err := edit.Onto(value, frame, quarters)
+		moved, err := edit.Onto(value, look, quarters)
 		if err != nil {
 			// One this program cannot read is a newer one's: the app's
 			// turn and crop stay, which show the photo as it was.
@@ -355,4 +357,35 @@ func carryEdit(catalog *Catalog, into Key, path string, previews []libraryPrevie
 		return err
 	}
 	return nil
+}
+
+// lookOn is the app's look of the original at path, as an edit draws it
+// on that file; nil when none is, or the file's own orientation leaves it
+// unmeasured (apertureMarks.give).
+func (p previewOf) lookOn(path string) *edit.Look {
+	if p.look == nil {
+		return nil
+	}
+	if _, o, ok := (apertureMarks{rotation: p.rotation}).turnOf(path); !ok || o != 1 {
+		return nil
+	}
+	return p.look
+}
+
+// unappliedOn is whether the original at path, put in the place of
+// previews, comes in without the app's adjustments drawn: those of the
+// first preview the app said anything of, as carryDescribed gives it.
+func (c *Catalog) unappliedOn(previews []libraryPreview, path string) (bool, error) {
+	for _, lp := range previews {
+		d, err := c.DescribedOf(lp.Key)
+		if err != nil {
+			return false, err
+		}
+		if d.Empty() {
+			continue
+		}
+		d.Applied = lp.of.lookOn(path) != nil
+		return d.Unapplied(), nil
+	}
+	return false, nil
 }

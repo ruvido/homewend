@@ -57,6 +57,10 @@ type ImportPlan struct {
 	Archived int `json:"archived,omitempty"`
 	Turned   int `json:"turned,omitempty"`
 	Edited   int `json:"edited,omitempty"`
+	// Unapplied: of those, the photos the app changed in a way no edit
+	// here draws, which come in as their files are, its adjustments kept
+	// (Described.Unapplied).
+	Unapplied int `json:"unapplied,omitempty"`
 }
 
 // ImportYear is what a year would receive, and each of its months.
@@ -436,6 +440,9 @@ type lookedAt struct {
 	// replaces: it is the original of previews the library has, in it;
 	// paired, a preview whose original the library has.
 	replaces, paired bool
+	// unapplied: an original that comes in as its file is, the app's
+	// adjustments its previews had drawn kept but not drawn.
+	unapplied bool
 }
 
 // PlanImport reads every photo and video of f through once, to know its
@@ -516,6 +523,9 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 					return nil, err
 				}
 				file.replaces = len(previews) > 0
+				if file.unapplied, err = catalog.unappliedOn(previews, p); err != nil {
+					return nil, err
+				}
 				if file.held.Elsewhere != "" && !links() {
 					file.held.Elsewhere = ""
 				}
@@ -609,6 +619,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	seen := map[string]bool{}
 	// The marks of the photos that come in, a twin's too, as the copy gives them.
 	carried := map[string]AppMarks{}
+	unapplied := map[string]bool{}
 	years := map[string]*ImportYear{}
 	for _, item := range l.f.Items {
 		facts, ok := l.files[item.Path]
@@ -680,6 +691,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 			plan.Replaced++
 		}
 		carried[hash] = item.Marks
+		unapplied[hash] = item.described != nil && item.described.Unapplied() || facts.unapplied
 		// In another library, it adds a name and no bytes.
 		if held.Elsewhere == "" {
 			plan.Bytes += facts.size
@@ -736,6 +748,11 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		}
 		if m.Edit != "" {
 			plan.Edited++
+		}
+	}
+	for _, not := range unapplied {
+		if not {
+			plan.Unapplied++
 		}
 	}
 	plan.LeftOut = leftOut(l.groups, in)

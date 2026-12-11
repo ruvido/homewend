@@ -6,6 +6,7 @@ package edit
 import (
 	"encoding/json"
 	"errors"
+	"math"
 )
 
 // Framed is the edit data, its JSON ("" or null for none), with a crop that
@@ -101,20 +102,42 @@ func Unframed(data, added, before string, quarters int) string {
 // turned it, quarters anticlockwise.
 func turnsOf(quarters int) int { return ((-quarters)%4 + 4) % 4 }
 
-// Onto is the edit data, made on a picture that was the frame r (x0, y0, x1,
-// y1 in shares of the file's picture) of a file turned quarters
-// anticlockwise, as an edit of that file: what a person did to a preview
-// another app drew, given to its original. Its crop is of the picture
-// shown, so it keeps its place inside the frame; the frame turns with the
-// file, mirrored first when the crop mirrors. An edit with no crop takes
-// one that shows the frame as the preview was. A tilt keeps its angle.
-func Onto(data string, r [4]float64, quarters int) (string, error) {
-	if _, err := Parse([]byte(data)); err != nil {
-		return "", err
-	}
+// Look is how another app showed a file's picture, as far as an edit draws
+// it: the part kept, its centre from the middle and its size in shares of
+// the picture, tilted Angle half degrees clockwise about that centre, and
+// its Exposure as the tool's. Aspect is the picture's width over its
+// height, which a tilt needs.
+type Look struct {
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+	W        float64 `json:"w"`
+	H        float64 `json:"h"`
+	Aspect   float64 `json:"aspect,omitempty"`
+	Angle    int     `json:"angle,omitempty"`
+	Exposure int     `json:"exposure,omitempty"`
+}
+
+// Whole is the picture as it is.
+var Whole = Look{W: 1, H: 1}
+
+// Onto is the edit data, made on a picture that was the look l of a file
+// turned quarters anticlockwise, as an edit of that file: what a person
+// did to a preview another app drew, given to its original, or "{}" for
+// none, the app's look itself. Its crop is of the picture shown, so it
+// keeps its place inside the look's frame and tilts with it; the frame
+// turns with the file, mirrored first when the crop mirrors. The two
+// exposures add up, as stops do.
+func Onto(data string, l Look, quarters int) (string, error) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(data), &fields); err != nil || fields == nil {
+	if data == "{}" {
+		fields = map[string]json.RawMessage{"adjust": json.RawMessage("{}"), "tools": json.RawMessage("2")}
+	} else if _, err := Parse([]byte(data)); err != nil {
+		return "", err
+	} else if err := json.Unmarshal([]byte(data), &fields); err != nil || fields == nil {
 		return "", errors.New("edit: no edit to move")
+	}
+	if l.Angle != 0 && !(l.Aspect > 0) {
+		return "", errors.New("edit: a tilt with no aspect")
 	}
 	c := crop{w: 1, h: 1}
 	shape := json.RawMessage(`"Free"`)
@@ -131,22 +154,45 @@ func Onto(data string, r [4]float64, quarters int) (string, error) {
 			shape = f["shape"]
 		}
 	}
-	// The file mirrored, then turned: its turn goes the other way.
+	// The file mirrored, then turned: its turn and its tilt go the other way.
+	x, y, w, h, aspect, angle := l.X, l.Y, l.W, l.H, l.Aspect, l.Angle
 	turns := (c.turns + turnsOf(quarters)) & 3
 	if c.flip {
 		turns = (c.turns - turnsOf(quarters)) & 3
-		r[0], r[2] = 1-r[2], 1-r[0]
+		x, angle = -x, -angle
 	}
-	x, y, w, h := (r[0]+r[2])/2-0.5, (r[1]+r[3])/2-0.5, r[2]-r[0], r[3]-r[1]
 	for range turns {
-		x, y, w, h = -y, x, h, w
+		x, y, w, h, aspect = -y, x, h, w, 1/aspect
 	}
-	frame := map[string]any{"turns": turns, "flip": c.flip, "angle": c.angle, "shape": shape,
-		"x": float64(float32(x + float64(c.x)*w)), "y": float64(float32(y + float64(c.y)*h)),
+	// The crop's centre, measured along the tilted frame, on the picture.
+	dx, dy := float64(c.x)*w, float64(c.y)*h
+	if angle != 0 {
+		sin, cos := math.Sincos(math.Pi / 360 * float64(angle))
+		dx *= aspect
+		dx, dy = (cos*dx+sin*dy)/aspect, -sin*dx+cos*dy
+	}
+	if angle += c.angle; angle < -90 || angle > 90 {
+		return "", errors.New("edit: tilted past the most a crop tilts")
+	}
+	frame := map[string]any{"turns": turns, "flip": c.flip, "angle": angle, "shape": shape,
+		"x": float64(float32(x + dx)), "y": float64(float32(y + dy)),
 		"w": float64(float32(w * float64(c.w))), "h": float64(float32(h * float64(c.h)))}
 	var err error
 	if fields["crop"], err = json.Marshal(frame); err != nil {
 		return "", err
+	}
+	if l.Exposure != 0 {
+		adjust := map[string]json.RawMessage{}
+		if err := json.Unmarshal(fields["adjust"], &adjust); err != nil {
+			return "", err
+		}
+		v, _ := integer(adjust["Exposure"])
+		if adjust["Exposure"], err = json.Marshal(min(max(v+l.Exposure, lowest(exposure)), 100)); err != nil {
+			return "", err
+		}
+		if fields["adjust"], err = json.Marshal(adjust); err != nil {
+			return "", err
+		}
 	}
 	out, err := json.Marshal(fields)
 	return string(out), err

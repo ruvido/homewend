@@ -68,17 +68,83 @@ type apertureVersion struct {
 	Flagged  bool `plist:"isFlagged"`
 	Rotation *int `plist:"rotation"`
 	Original bool `plist:"-"`
+	// described: its keywords, IPTC fields, place and adjustments, nil
+	// when it has none.
+	described *Described
+}
+
+// apertureWords are the keys of a version's file read for its Described,
+// below its top: whole dictionaries and arrays.
+type apertureWords struct {
+	Keywords    []string         `plist:"keywords"`
+	IPTC        map[string]any   `plist:"iptcProperties"`
+	EXIF        map[string]any   `plist:"exifProperties"`
+	Adjustments []map[string]any `plist:"RKImageAdjustments"`
+}
+
+// describedOf is what w says of a version: its keywords, those in its
+// IPTC fields too; its title, caption and other IPTC fields; where it was
+// taken, from its EXIF; and its adjustments, each its operation's name
+// and settings. The rest of its EXIF is the file's own.
+func (w apertureWords) describedOf() *Described {
+	d := Described{Keywords: w.Keywords}
+	for key, v := range w.IPTC {
+		text, _ := v.(string)
+		switch key {
+		case "ObjectName":
+			d.Title = text
+		case "Caption/Abstract":
+			d.Caption = text
+		case "Keywords":
+			for _, k := range strings.Split(text, ",") {
+				if k = strings.TrimSpace(k); k != "" && !slices.Contains(d.Keywords, k) {
+					d.Keywords = append(d.Keywords, k)
+				}
+			}
+		default:
+			if d.Fields == nil {
+				d.Fields = map[string]any{}
+			}
+			d.Fields[key] = v
+		}
+	}
+	lat, latOK := w.EXIF["Latitude"].(float64)
+	lon, lonOK := w.EXIF["Longitude"].(float64)
+	if latOK && lonOK && (lat != 0 || lon != 0) {
+		d.Latitude, d.Longitude = &lat, &lon
+	}
+	for _, a := range w.Adjustments {
+		op, ok := a["imageOperationDictionary"].(map[string]any)
+		if !ok {
+			op = a // of a form not known: kept as it is
+		}
+		name, _ := op["RKImageOperationName"].(string)
+		inputs := map[string]any{}
+		for k, v := range op {
+			if k != "RKImageOperationName" {
+				inputs[k] = v
+			}
+		}
+		d.Adjustments = append(d.Adjustments, Adjustment{Name: name, On: true, Inputs: inputs})
+	}
+	if d.Empty() {
+		return nil
+	}
+	return &d
 }
 
 // apertureMarks is what the versions of a photo say a person set on it.
 type apertureMarks struct {
 	heart, rejected bool
-	// The rotation of the version the photo is shown as, its id, and the
-	// frame its crop keeps (x0, y0, x1, y1 in shares of the file's picture).
+	// The rotation of the version the photo is shown as, its id, and its
+	// adjustments as an edit draws them, nil when there are none to draw
+	// or one is not drawn.
 	rotation *int
 	version  string
-	crop     *[4]float64
+	look     *edit.Look
 	seen     bool // version is not the original's own
+	// described: what that version says beyond its marks.
+	described *Described
 }
 
 // add is v's: a heart for three stars or more or a flag, as any version
@@ -88,7 +154,7 @@ func (m *apertureMarks) add(v apertureVersion) {
 	m.heart = m.heart || v.Rating >= 3 || v.Flagged
 	m.rejected = m.rejected || v.Rating < 0
 	if !m.seen && v.Rotation != nil {
-		m.rotation, m.version, m.crop, m.seen = v.Rotation, v.UUID, nil, !v.Original
+		m.rotation, m.version, m.look, m.seen, m.described = v.Rotation, v.UUID, nil, !v.Original, v.described
 	}
 }
 
@@ -99,26 +165,47 @@ func (m apertureMarks) marks() AppMarks {
 	return AppMarks{Favorite: m.heart, Archived: m.rejected && !m.heart}
 }
 
-// give gives item, the photo's own file, its marks and its turn and crop,
-// read when the file is: they are of the file's orientation.
+// give gives item, the photo's own file, its marks, what its version says
+// and its turn and adjustments, read when the file is: they are of the
+// file's orientation.
 func (m apertureMarks) give(item *Item) {
 	item.Marks = m.marks()
+	if m.described != nil {
+		d := *m.described
+		item.described = &d
+	}
 	if m.rotation == nil || *m.rotation%90 != 0 {
+		m.notDrawn(item)
 		return
 	}
 	item.later = func(item Item) Item {
 		turn, o, ok := m.turnOf(item.Path)
 		if !ok {
+			m.notDrawn(&item)
 			return item
 		}
 		item.Marks.Turn = turn
-		// shortcut: Aperture's crop frame is measured on files with no orientation of their own; measure one that has one before taking its crop.
-		if m.crop != nil && o == 1 {
-			if out, _, _, ok := edit.Framed("", *m.crop, item.Marks.Turn); ok {
-				item.Marks.Edit, item.Marks.Turn = out, 0
-			}
+		if m.look == nil {
+			return item
 		}
+		// shortcut: Aperture's adjustments are measured on files with no orientation of their own; measure one that has one before taking them.
+		out, err := edit.Onto("{}", *m.look, item.Marks.Turn)
+		if o != 1 || err != nil {
+			m.notDrawn(&item)
+			return item
+		}
+		item.Marks.Edit, item.Marks.Turn = out, 0
 		return item
+	}
+}
+
+// notDrawn says of item that its adjustments are not drawn, when it has
+// some to draw.
+func (m apertureMarks) notDrawn(item *Item) {
+	if m.look != nil && item.described != nil {
+		d := *item.described
+		d.Applied = false
+		item.described = &d
 	}
 }
 
@@ -326,13 +413,24 @@ func apertureVersions(folder string) []apertureVersion {
 func apertureVersionOf(data []byte) (apertureVersion, bool) {
 	var v apertureVersion
 	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("<?xml")) {
-		_, err := plist.Unmarshal(data, &v)
-		return v, err == nil
+		var w apertureWords
+		if _, err := plist.Unmarshal(data, &v); err != nil {
+			return v, false
+		}
+		if _, err := plist.Unmarshal(data, &w); err == nil {
+			v.described = w.describedOf()
+		}
+		return v, true
 	}
+	// The few keys read below the top, each read whole where it is.
+	var w apertureWords
+	words := map[string]any{"keywords": &w.Keywords, "iptcProperties": &w.IPTC, "exifProperties": &w.EXIF, "RKImageAdjustments": &w.Adjustments}
+	var from []byte
 	depth, key := 0, ""
 	for rest := data; ; {
 		open := bytes.IndexByte(rest, '<')
 		if open < 0 {
+			v.described = w.describedOf()
 			return v, depth == 0
 		}
 		end := bytes.IndexByte(rest[open:], '>')
@@ -340,6 +438,7 @@ func apertureVersionOf(data []byte) (apertureVersion, bool) {
 			return v, false
 		}
 		tag := string(rest[open+1 : open+end])
+		at := rest[open:]
 		rest = rest[open+end+1:]
 		if depth == 1 && (tag == "true/" || tag == "false/") {
 			if key == "isFlagged" {
@@ -353,10 +452,20 @@ func apertureVersionOf(data []byte) (apertureVersion, bool) {
 		}
 		switch tag {
 		case "dict", "array":
+			if depth == 1 && words[key] != nil {
+				from = at
+			}
 			depth++
 			continue
 		case "/dict", "/array":
-			depth--
+			if depth--; depth == 1 && from != nil {
+				// The EXIF is read for where it was taken alone. A value
+				// that does not read is none: the rest still is.
+				if value := from[:len(from)-len(rest)]; key != "exifProperties" || bytes.Contains(value, []byte("<key>Latitude</key>")) {
+					plist.Unmarshal([]byte(`<plist version="1.0">`+string(value)+`</plist>`), words[key])
+				}
+				from, key = nil, ""
+			}
 			continue
 		}
 		if depth != 1 || strings.HasPrefix(tag, "/") {

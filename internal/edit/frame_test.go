@@ -80,13 +80,17 @@ func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 240, 160))
 	for y := range 160 {
 		for x := range 240 {
-			src.Set(x, y, color.RGBA{uint8(x), uint8(y), uint8((x * y) % 251), 255})
+			src.Set(x, y, color.RGBA{uint8(x), uint8(y), uint8(x * y / 151), 255})
 		}
 	}
+	tilted := Look{X: 0.05, Y: -0.05, W: 0.7, H: 0.6, Aspect: 1.5, Angle: -9}
 	apps := []struct {
-		r        [4]float64
+		look     Look
 		quarters int
-	}{{[4]float64{0, 0, 1, 1}, 0}, {[4]float64{0, 0, 1, 1}, 1}, {[4]float64{0.1, 0.2, 0.7, 0.9}, 0}, {[4]float64{0.1, 0.2, 0.7, 0.9}, 3}, {[4]float64{0.25, 0, 1, 0.5}, 2}}
+	}{
+		{Whole, 0}, {Whole, 1}, {Look{X: -0.1, Y: 0.05, W: 0.6, H: 0.7}, 0}, {Look{X: -0.1, Y: 0.05, W: 0.6, H: 0.7}, 3},
+		{Look{X: 0.125, Y: -0.25, W: 0.75, H: 0.5}, 2}, {tilted, 0}, {tilted, 1}, {Look{W: 0.9, H: 0.9, Aspect: 1.5, Angle: 14, Exposure: 4}, 2},
+	}
 	edits := []string{
 		`{"adjust":{"Exposure":10},"tools":2}`,
 		`{"adjust":{},"crop":{"turns":1,"flip":false,"angle":0,"x":0.1,"y":-0.05,"w":0.5,"h":0.6,"shape":"Free"},"tools":2}`,
@@ -94,16 +98,16 @@ func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 		`{"adjust":{},"crop":{"turns":3,"flip":true,"angle":0,"x":0,"y":0,"w":1,"h":1,"shape":"Free"},"tools":2}`,
 	}
 	for _, app := range apps {
-		framed, _, _, ok := Framed("", app.r, app.quarters)
-		if !ok {
-			t.Fatal("not framed")
+		framed, err := Onto("{}", app.look, app.quarters)
+		if err != nil {
+			t.Fatal(err)
 		}
 		shown, _ := Parse([]byte(framed))
 		preview := Draw(src, shown)
 		for _, data := range edits {
 			on, _ := Parse([]byte(data))
 			want := Draw(preview, on)
-			moved, err := Onto(data, app.r, app.quarters)
+			moved, err := Onto(data, app.look, app.quarters)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,13 +117,13 @@ func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 			}
 			got := Draw(src, e)
 			if d := got.Rect.Size().Sub(want.Rect.Size()); d.X*d.X > 1 || d.Y*d.Y > 1 {
-				t.Fatalf("%v %d, %s: %v, want %v", app.r, app.quarters, data, got.Rect.Size(), want.Rect.Size())
+				t.Fatalf("%v %d, %s: %v, want %v", app.look, app.quarters, data, got.Rect.Size(), want.Rect.Size())
 			}
 			for _, at := range [][2]float64{{0.2, 0.2}, {0.8, 0.3}, {0.5, 0.5}, {0.3, 0.8}} {
 				a := want.NRGBAAt(int(at[0]*float64(want.Rect.Dx())), int(at[1]*float64(want.Rect.Dy())))
 				b := got.NRGBAAt(int(at[0]*float64(got.Rect.Dx())), int(at[1]*float64(got.Rect.Dy())))
 				if diff(a.R, b.R) > 6 || diff(a.G, b.G) > 6 || diff(a.B, b.B) > 6 {
-					t.Fatalf("%v %d, %s: at %v %v, want %v", app.r, app.quarters, data, at, b, a)
+					t.Fatalf("%v %d, %s: at %v %v, want %v", app.look, app.quarters, data, at, b, a)
 				}
 			}
 		}

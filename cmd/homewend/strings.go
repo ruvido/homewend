@@ -401,6 +401,8 @@ Examples:
 	"marked turned one":    "1 turned",
 	"marked edited":        "%d edited",
 	"marked edited one":    "1 edited",
+	"unapplied":            "%d with edits not shown",
+	"unapplied one":        "1 with edits not shown",
 	"verb keep":            "kept",
 	"verb keep dry":        "keep",
 	"row unreadable":       "files or folders that could not be read",

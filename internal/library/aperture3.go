@@ -16,8 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"howett.net/plist"
-
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -37,6 +36,12 @@ import (
 
 // aperture3DB is where an Aperture 3 library keeps its records.
 func aperture3DB(dir string) string { return filepath.Join(dir, "Database", "apdb", "Library.apdb") }
+
+// aperture3Properties is where it keeps its versions' IPTC fields and the
+// names of its places.
+func aperture3Properties(dir string) string {
+	return filepath.Join(dir, "Database", "apdb", "Properties.apdb")
+}
 
 // aperture3Original is an Aperture 3 library's original, as its database
 // says: its name, lower case, and its path below Masters when the library
@@ -157,7 +162,7 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 			}
 			f.aperture3 = append(f.aperture3, aperture3Preview{
 				item: Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks(),
-					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.crop}},
+					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.look}, described: o.marks.drawn()},
 				master: o.apertureMaster, kept: kept, marks: o.marks,
 			})
 		default:
@@ -267,14 +272,28 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 	if err := rows.Err(); err != nil {
 		return nil, v, err
 	}
-	crops, err := aperture3Crops(db)
+	adjustments, err := aperture3Adjustments(db)
 	if err != nil {
-		// Its crops are not worth its dates and albums.
-		log.Printf("%s: its crops not read: %v", dir, err)
+		// Its adjustments are not worth its dates and albums.
+		log.Printf("%s: its adjustments not read: %v", dir, err)
+	}
+	words, err := aperture3Words(db, dir)
+	if err != nil {
+		log.Printf("%s: its keywords, captions and places not read: %v", dir, err)
+	}
+	// Where it was taken, of a library that keeps it.
+	place := `NULL, NULL`
+	var located bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('RKVersion') WHERE name = 'exifLatitude')`).Scan(&located); err != nil {
+		return nil, v, err
+	}
+	if located {
+		place = `v.exifLatitude, v.exifLongitude`
 	}
 	rows, err = db.Query(`SELECT v.modelId, v.uuid, v.projectUuid, v.imageDate, v.imageTimeZoneName, v.isInTrash,
 		v.mainRating, v.isFlagged, v.rotation, v.isOriginal, v.masterWidth, v.masterHeight,
-		m.uuid, m.fileName, m.imagePath, m.fileIsReference, m.fileSize, m.imageDate
+		m.uuid, m.fileName, m.imagePath, m.fileIsReference, m.fileSize, m.imageDate,
+		` + place + `
 		FROM RKVersion v JOIN RKMaster m ON m.uuid = v.masterUuid
 		ORDER BY v.isOriginal DESC, v.versionNumber`)
 	if err != nil {
@@ -287,12 +306,12 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 	for rows.Next() {
 		var id int64
 		var version, project, zone, master, name, path sql.NullString
-		var date, taken sql.NullFloat64
+		var date, taken, lat, lon sql.NullFloat64
 		var trashed, referenced, flagged, original sql.NullBool
 		var rating, rotation, width, height, size sql.NullInt64
 		if err := rows.Scan(&id, &version, &project, &date, &zone, &trashed,
 			&rating, &flagged, &rotation, &original, &width, &height,
-			&master, &name, &path, &referenced, &size, &taken); err != nil {
+			&master, &name, &path, &referenced, &size, &taken, &lat, &lon); err != nil {
 			return nil, v, err
 		}
 		o := byMaster[master.String]
@@ -319,8 +338,15 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 		if rotation.Valid {
 			given.Rotation = new(int(rotation.Int64))
 		}
-		if o.marks.add(given); o.marks.version == version.String && crops[version.String] != nil {
-			o.marks.crop = aperture3Crop(crops[version.String], float64(width.Int64), float64(height.Int64))
+		if o.marks.add(given); o.marks.version == version.String {
+			d := words[id]
+			// 0, 0 is where Aperture puts a photo with no place.
+			if lat.Valid && lon.Valid && (lat.Float64 != 0 || lon.Float64 != 0) {
+				d.Latitude, d.Longitude = &lat.Float64, &lon.Float64
+			}
+			d.Adjustments = adjustments[version.String]
+			o.marks.look, d.Applied = apertureLook(d.Adjustments, float64(width.Int64), float64(height.Int64))
+			o.marks.described = &d
 		}
 		if when := cocoaTime(date.Float64); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
 			o.capture = apertureDate(apertureVersion{Date: when, Zone: zone.String}, zones)
@@ -367,81 +393,243 @@ func aperture3Folders(db *sql.DB) (map[string]string, error) {
 	return names, rows.Err()
 }
 
-// aperture3Crops are the crops of an Aperture 3 library's versions whose
-// only adjustment is a crop, by the version's id: the one this library
-// draws as Aperture did. Its raw decoding is no adjustment: this library
-// develops a raw file its own way.
-func aperture3Crops(db *sql.DB) (map[string][]byte, error) {
-	rows, err := db.Query(`SELECT versionUuid, name, data FROM RKImageAdjustment WHERE isEnabled = 1 AND name <> 'RKRawDecodeOperation'`)
+// aperture3Adjustments are the adjustments of an Aperture 3 library's
+// versions, by the version's id, in Aperture's order, each with its
+// settings: those off too, which Aperture keeps to turn back on.
+func aperture3Adjustments(db *sql.DB) (map[string][]Adjustment, error) {
+	rows, err := db.Query(`SELECT versionUuid, name, isEnabled, data FROM RKImageAdjustment ORDER BY versionUuid, adjIndex`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	crops, others := map[string][]byte{}, map[string]bool{}
+	out := map[string][]Adjustment{}
 	for rows.Next() {
 		var version, name sql.NullString
+		var on sql.NullBool
 		var data []byte
-		if err := rows.Scan(&version, &name, &data); err != nil {
+		if err := rows.Scan(&version, &name, &on, &data); err != nil {
 			return nil, err
 		}
-		if name.String == "RKCropOperation" && crops[version.String] == nil {
-			crops[version.String] = data
-		} else {
-			others[version.String] = true
+		a := Adjustment{Name: name.String, On: on.Bool}
+		if archive, root, ok := unarchive(data); ok {
+			a.Inputs, _ = archive.value(root["inputKeys"], 0).(map[string]any)
 		}
+		out[version.String] = append(out[version.String], a)
 	}
-	for version := range others {
-		delete(crops, version)
-	}
-	return crops, rows.Err()
+	return out, rows.Err()
 }
 
-// aperture3Crop is the frame an Aperture 3 crop keeps of a picture of w by
-// h px, x0, y0, x1, y1 in shares from its top left corner; nil when it is
-// not read, or not on the picture. Aperture keeps it as an archived
-// dictionary of its inputs, in px from the bottom left corner (measured
-// against its previews).
-func aperture3Crop(data []byte, w, h float64) *[4]float64 {
-	var archive struct {
-		Objects []any                `plist:"$objects"`
-		Top     map[string]plist.UID `plist:"$top"`
-	}
-	if _, err := plist.Unmarshal(data, &archive); err != nil {
-		return nil
-	}
-	at := func(v any) any {
-		if u, ok := v.(plist.UID); ok && int(u) < len(archive.Objects) {
-			return archive.Objects[u]
+// apertureLook is how an edit draws a version's adjustments on its file's
+// picture of w by h px, nil when there are none to; ok is false when one
+// is on that no edit draws as Aperture did. Each was measured against
+// Aperture's own previews of a library of 2013:
+//
+//   - Straighten (inputRotation, degrees anticlockwise) tilts the picture
+//     and keeps of it the largest frame of its shape; the edit's tilt goes
+//     by half degrees, the nearest is taken.
+//   - Crop (inputXOrigin, inputYOrigin, inputWidth, inputHeight) keeps a
+//     frame, in px from the bottom left corner of what the tilt drew: the
+//     whole tilted picture, past its corners.
+//   - Exposure (inputEV) is in stops, the edit's Exposure in quarters of a
+//     hundredth of 4 stops; one that also recovers, brightens or sets the
+//     black point is another curve.
+//
+// Its raw decoding is no adjustment: this library develops a raw file its
+// own way.
+func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
+	look, drawn := edit.Whole, false
+	look.Aspect = w / h
+	tilt := 0.0
+	cropped := false
+	for _, a := range adjustments {
+		if !a.On || rawDecoding[a.Name] {
+			continue
 		}
-		return v
+		in := func(key string) float64 {
+			switch n := a.Inputs[key].(type) {
+			case float64:
+				return n
+			case uint64:
+				return float64(n)
+			case int64:
+				return float64(n)
+			case nil:
+				return 0
+			}
+			return math.NaN()
+		}
+		drawn = true
+		switch a.Name {
+		case "RKStraightenCropOperation":
+			if tilt = in("inputRotation"); !(w > 0 && h > 0) {
+				return nil, false
+			}
+			if look.Angle = int(math.Round(-2 * tilt)); cropped || look.Angle < -90 || look.Angle > 90 {
+				return nil, false
+			}
+			// The largest frame of the picture's shape the tilt keeps whole.
+			sin, cos := math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
+			k := min(w/(w*cos+h*sin), h/(w*sin+h*cos))
+			look.W, look.H = k, k
+		case "RKCropOperation":
+			x, y, cw, ch := in("inputXOrigin"), in("inputYOrigin"), in("inputWidth"), in("inputHeight")
+			sin, cos := math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
+			bw, bh := w*cos+h*sin, w*sin+h*cos
+			if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= bw+0.5 && y+ch <= bh+0.5) || !(w > 0 && h > 0) {
+				return nil, false
+			}
+			// Its centre from the tilted picture's, along the tilt, onto
+			// the picture.
+			dx, dy := x+cw/2-bw/2, bh/2-y-ch/2
+			s, c := math.Sincos(math.Pi / 360 * float64(look.Angle))
+			look.X, look.Y = (c*dx+s*dy)/w, (-s*dx+c*dy)/h
+			look.W, look.H = cw/w, ch/h
+			cropped = true
+		case "RKExposureOperation":
+			ev := in("inputEV")
+			if in("inputRecoveryEV") != 0 || in("inputBrightness") != 0 || in("inputBias") != 0 || !(math.Abs(ev) <= 4) {
+				return nil, false
+			}
+			look.Exposure = int(math.Round(25 * ev))
+		default:
+			return nil, false
+		}
 	}
-	dict := func(v any) map[string]any {
-		d, _ := at(v).(map[string]any)
-		keys, _ := d["NS.keys"].([]any)
-		values, _ := d["NS.objects"].([]any)
-		out := map[string]any{}
-		for i := range min(len(keys), len(values)) {
-			if k, ok := at(keys[i]).(string); ok {
-				out[k] = at(values[i])
+	if !drawn || look == (edit.Look{W: 1, H: 1, Aspect: look.Aspect}) {
+		return nil, true
+	}
+	return &look, true
+}
+
+// aperture3Words are the keywords, title, caption, other IPTC fields and
+// places of an Aperture 3 library's versions, by the version's row: the
+// keywords and places in its records, the fields and the places' names
+// beside them (aperture3Properties), which an older library may lack.
+func aperture3Words(db *sql.DB, dir string) (map[int64]Described, error) {
+	out := map[int64]Described{}
+	rows, err := db.Query(`SELECT kv.versionId, k.name FROM RKKeywordForVersion kv JOIN RKKeyword k ON k.modelId = kv.keywordId ORDER BY kv.versionId, k.name`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var id int64
+		var name sql.NullString
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return out, err
+		}
+		if d := out[id]; name.String != "" {
+			d.Keywords = append(d.Keywords, name.String)
+			out[id] = d
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	if !exists(aperture3Properties(dir)) {
+		return out, nil
+	}
+	props, err := sql.Open("sqlite", catalogDSN(aperture3Properties(dir), "mode=ro&immutable=1"))
+	if err != nil {
+		return out, err
+	}
+	defer props.Close()
+	rows, err = props.Query(`SELECT p.versionId, p.propertyKey, s.stringProperty FROM RKIptcProperty p JOIN RKUniqueString s ON s.modelId = p.stringId`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var id int64
+		var key, value sql.NullString
+		if err := rows.Scan(&id, &key, &value); err != nil {
+			rows.Close()
+			return out, err
+		}
+		if value.String == "" {
+			continue
+		}
+		d := out[id]
+		switch key.String {
+		case "ObjectName":
+			d.Title = value.String
+		case "Caption/Abstract":
+			d.Caption = value.String
+		case "Keywords":
+			// The keywords written into the file: those the record lacks.
+			for _, k := range strings.Split(value.String, ",") {
+				if k = strings.TrimSpace(k); k != "" && !slices.Contains(d.Keywords, k) {
+					d.Keywords = append(d.Keywords, k)
+				}
+			}
+		default:
+			if d.Fields == nil {
+				d.Fields = map[string]any{}
+			}
+			d.Fields[key.String] = value.String
+		}
+		out[id] = d
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	names := map[int64]string{}
+	kinds := map[int64]int64{}
+	rows, err = props.Query(`SELECT modelId, defaultName, type FROM RKPlace`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var id int64
+		var name sql.NullString
+		var kind sql.NullInt64
+		if err := rows.Scan(&id, &name, &kind); err != nil {
+			rows.Close()
+			return out, err
+		}
+		names[id], kinds[id] = name.String, kind.Int64
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	rows, err = db.Query(`SELECT versionId, placeId FROM RKPlaceForVersion`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	places := map[int64][]int64{}
+	for rows.Next() {
+		var id, place int64
+		if err := rows.Scan(&id, &place); err != nil {
+			return out, err
+		}
+		places[id] = append(places[id], place)
+	}
+	for id, in := range places {
+		// The smallest place first: a city before its country.
+		slices.SortFunc(in, func(a, b int64) int { return int(kinds[b] - kinds[a]) })
+		var parts []string
+		for _, p := range in {
+			if names[p] != "" {
+				parts = append(parts, names[p])
 			}
 		}
-		return out
+		d := out[id]
+		d.Place = strings.Join(parts, ", ")
+		out[id] = d
 	}
-	in := dict(dict(archive.Top["root"])["inputKeys"])
-	num := func(key string) float64 {
-		switch n := in[key].(type) {
-		case float64:
-			return n
-		case uint64:
-			return float64(n)
-		case int64:
-			return float64(n)
-		}
-		return math.NaN()
-	}
-	x, y, cw, ch := num("inputXOrigin"), num("inputYOrigin"), num("inputWidth"), num("inputHeight")
-	if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= w && y+ch <= h) {
+	return out, rows.Err()
+}
+
+// drawn is what the version says, of its preview: Aperture drew its
+// adjustments in it.
+func (m apertureMarks) drawn() *Described {
+	if m.described == nil {
 		return nil
 	}
-	return &[4]float64{x / w, (h - y - ch) / h, (x + cw) / w, (h - y) / h}
+	d := *m.described
+	d.Applied = true
+	return &d
 }

@@ -6,6 +6,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,8 +30,17 @@ func yearsApart(t *testing.T) (library, camera, preview string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`UPDATE RKMaster SET fileSize = ? WHERE uuid = 'm5'`, len(original)); err != nil {
-		t.Fatal(err)
+	// Its version has a keyword, and curves no edit draws: in the
+	// preview, not on the original.
+	for _, s := range []string{
+		fmt.Sprintf(`UPDATE RKMaster SET fileSize = %d WHERE uuid = 'm5'`, len(original)),
+		`INSERT INTO RKKeyword VALUES (4, 'k4', 'Harbour', NULL)`,
+		`INSERT INTO RKKeywordForVersion VALUES (3, 6, 4)`,
+		`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, adjIndex) VALUES ('RKCurvesOperation', 'v6', 1, 1)`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return library, camera, filepath.Join(lib, "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg")
 }
@@ -88,6 +98,9 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			if err != nil || !p.Archived {
 				t.Fatalf("the preview %+v, %v: want it in, archived", p, err)
 			}
+			if d, err := catalog.DescribedOf(preview); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || d.Unapplied() {
+				t.Errorf("the preview says %+v, %v: want its keyword, its curves drawn", d, err)
+			}
 			if _, err := catalog.Mark(Favorite, []Key{preview}, true); err != nil {
 				t.Fatal(err)
 			}
@@ -103,8 +116,8 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			catalog.db.QueryRow(`SELECT COUNT(*) FROM library_photos`).Scan(&before)
 
 			plan, done := importInto(t, camera, root, "2014", catalog)
-			if plan.Replaced != 1 || plan.Photos != 1 {
-				t.Errorf("the look says %d replace their previews, %d photos; want 1, 1", plan.Replaced, plan.Photos)
+			if plan.Replaced != 1 || plan.Photos != 1 || plan.Unapplied != 1 {
+				t.Errorf("the look says %d replace their previews, %d photos, %d with edits not drawn; want 1, 1, 1", plan.Replaced, plan.Photos, plan.Unapplied)
 			}
 			if done.Placed != 1 || done.Replaced != 1 {
 				t.Errorf("the copy placed %d, replaced %d; want 1, 1", done.Placed, done.Replaced)
@@ -124,6 +137,9 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			o, err := catalog.Photo(original)
 			if err != nil || !o.Favorite || !o.Archived {
 				t.Fatalf("the original %+v, %v: want its preview's heart and archive", o, err)
+			}
+			if d, err := catalog.DescribedOf(original); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || !d.Unapplied() {
+				t.Errorf("the original says %+v, %v: want the preview's keyword, its curves not drawn", d, err)
 			}
 			albums, err := catalog.AlbumsOf(original)
 			if err != nil || !slices.Contains(albums, "2013 · Trip · Best") {
@@ -155,7 +171,7 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			}
 			want, wantTurn := "null", 2
 			if by == "edit" {
-				want, _ = edit.Onto(edited, [4]float64{0, 0, 1, 1}, 1)
+				want, _ = edit.Onto(edited, edit.Whole, 1)
 				wantTurn = 1
 			}
 			if value != want || turn != wantTurn {

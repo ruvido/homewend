@@ -206,6 +206,11 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 					return done, err
 				}
 			}
+			// What its app knew of it, when the library knows nothing yet:
+			// a photo in from a plain folder, its library's words after.
+			if err := catalog.noteDescribed(key, item.described); err != nil {
+				return done, err
+			}
 			continue
 		}
 		// Brought back, it is filed as new. The arrivals were emptied, so it
@@ -218,10 +223,10 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			return done, err
 		}
 		if len(previews) > 0 && item.Marks == (AppMarks{}) {
-			(apertureMarks{rotation: previews[0].of.rotation, crop: previews[0].of.crop}).give(&item)
+			(apertureMarks{rotation: previews[0].of.rotation, look: previews[0].of.look}).give(&item)
 			item = item.dated()
 		}
-		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview}
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described}
 		// The app the photo came through, as its source said, else its name.
 		if arrival.Capture.Origin == "" {
 			arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))

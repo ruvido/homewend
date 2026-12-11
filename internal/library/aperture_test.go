@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -316,7 +317,11 @@ func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
 	if !ok || v.Rotation == nil || *v.Rotation != *want.Rotation {
 		t.Fatalf("read %+v, %v; want %+v", v, ok, want)
 	}
-	if v.Rotation, want.Rotation = nil, nil; v != want {
+	// Its edits are kept as they are; its EXIF has no place.
+	if d := v.described; d == nil || len(d.Adjustments) != 1 || d.Adjustments[0].Inputs["uuid"] != "an-edit" || d.Latitude != nil {
+		t.Fatalf("it says %+v", d)
+	}
+	if v.Rotation, want.Rotation, v.described = nil, nil, nil; v != want {
 		t.Fatalf("read %+v; want %+v", v, want)
 	}
 	if _, ok := apertureVersionOf(data[:len(data)/2]); ok {
@@ -331,10 +336,14 @@ func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
 // and the rotation are set here; that library's are all 0.
 func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
 	data := plistOf(`<key>RKImageAdjustments</key><array><dict><key>imageOperationDictionary</key><dict>
-<key>RKImageOperationClassName</key><string>RKRawDecodeOperation</string></dict>
+<key>RKImageOperationClassName</key><string>RKRawDecodeOperation</string><key>RKImageOperationName</key><string>RKRawDecodeOperation</string>
+<key>RKRawDecodeOperationRawOptions</key><dict><key>bamt</key><real>1</real></dict></dict>
 <key>index</key><integer>0</integer><key>version</key><integer>74</integer></dict></array>
 <key>colorLabelIndex</key><integer>-1</integer>
-<key>exifProperties</key><dict><key>ImageDate</key><date>2008-07-04T18:34:52Z</date><key>CaptureDayOfMonth</key><real>4</real></dict>
+<key>exifProperties</key><dict><key>ImageDate</key><date>2008-07-04T18:34:52Z</date><key>CaptureDayOfMonth</key><real>4</real>
+<key>Latitude</key><real>37.4</real><key>Longitude</key><real>-122.1</real></dict>
+<key>iptcProperties</key><dict><key>Keywords</key><string>Cars, Racing</string><key>Caption/Abstract</key><string>The &amp; last lap</string></dict>
+<key>keywords</key><array><string>Cars</string><string>Racing</string></array>
 <key>fileName</key><string>CRW_0001 - 2008-07-04 at 11-34-52.CRW</string>
 <key>imageDate</key><date>2008-07-04T18:34:52Z</date>
 <key>imageTimeZoneName</key><string>America/Los_Angeles</string>
@@ -349,6 +358,12 @@ func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
 		if !ok || v.UUID != "DAfizze7RJa/pqI8HJdrsg" || v.Project != "74ombbeaTDWnbB4jNVeTJQ" || v.Zone != "America/Los_Angeles" ||
 			!v.Date.Equal(time.Date(2008, 7, 4, 18, 34, 52, 0, time.UTC)) || v.Rotation == nil || *v.Rotation != 90 || v.Flagged {
 			t.Fatalf("rating %s: read %+v, %v", rating, v, ok)
+		}
+		// What it says beyond its marks, read below its top.
+		if d := v.described; d == nil || !slices.Equal(d.Keywords, []string{"Cars", "Racing"}) || d.Caption != "The & last lap" ||
+			d.Latitude == nil || *d.Latitude != 37.4 || *d.Longitude != -122.1 || len(d.Adjustments) != 1 ||
+			d.Adjustments[0].Name != "RKRawDecodeOperation" || d.Unapplied() {
+			t.Fatalf("rating %s: says %+v", rating, d)
 		}
 		var m apertureMarks
 		if m.add(v); m.marks() != want {
@@ -460,15 +475,23 @@ func aperture3Library(t *testing.T, dir string) string {
 		// flagged, the referenced one's has five stars; the gone one's is
 		// rejected, and turned too.
 		`CREATE TABLE RKVersion (modelId integer primary key, uuid varchar, masterUuid varchar, projectUuid varchar, imageDate timestamp, imageTimeZoneName varchar, isOriginal integer, versionNumber integer, isInTrash integer,
-			mainRating integer, isFlagged integer, rotation integer, masterWidth integer, masterHeight integer)`,
+			mainRating integer, isFlagged integer, rotation integer, masterWidth integer, masterHeight integer, exifLatitude decimal, exifLongitude decimal)`,
 		fmt.Sprintf(`INSERT INTO RKVersion VALUES
-			(1, 'v1', 'm1', 'p', 0, '', 1, 1, 0, 0, 0, 90, 100, 50),
-			(2, 'v2', 'm1', 'p', 0, '', 0, 2, 0, 4, 0, 90, 100, 50),
-			(3, 'v3', 'm2', 'p', 0, '', 1, 1, 0, 0, 0, 0, 100, 50),
-			(4, 'v4', 'm3', 'p', %f, 'Europe/Rome', 1, 1, 0, 0, 1, 0, 100, 50),
-			(5, 'v5', 'm4', 'p', 0, '', 1, 1, 0, 5, 0, 0, 100, 50),
-			(6, 'v6', 'm5', 'p', 0, '', 1, 1, 0, -1, 0, 270, 100, 50),
-			(7, 'v7', 'm6', 'p', 0, '', 1, 1, 1, 5, 0, 0, 100, 50)`, date),
+			(1, 'v1', 'm1', 'p', 0, '', 1, 1, 0, 0, 0, 90, 100, 50, NULL, NULL),
+			(2, 'v2', 'm1', 'p', 0, '', 0, 2, 0, 4, 0, 90, 100, 50, 38.1, 13.36),
+			(3, 'v3', 'm2', 'p', 0, '', 1, 1, 0, 0, 0, 0, 100, 50, NULL, NULL),
+			(4, 'v4', 'm3', 'p', %f, 'Europe/Rome', 1, 1, 0, 0, 1, 0, 100, 50, 0, 0),
+			(5, 'v5', 'm4', 'p', 0, '', 1, 1, 0, 5, 0, 0, 100, 50, NULL, NULL),
+			(6, 'v6', 'm5', 'p', 0, '', 1, 1, 0, -1, 0, 270, 100, 50, NULL, NULL),
+			(7, 'v7', 'm6', 'p', 0, '', 1, 1, 1, 5, 0, 0, 100, 50, NULL, NULL)`, date),
+		// The version a person saw has two keywords and a place; its
+		// title, caption and byline are beside the database.
+		`CREATE TABLE RKKeyword (modelId integer primary key, uuid varchar, name varchar, parentId integer)`,
+		`INSERT INTO RKKeyword VALUES (1, 'k1', 'Personal', NULL), (2, 'k2', 'Family', 1), (3, 'k3', 'Beach', 1)`,
+		`CREATE TABLE RKKeywordForVersion (modelId integer primary key, versionId integer, keywordId integer)`,
+		`INSERT INTO RKKeywordForVersion VALUES (1, 2, 2), (2, 2, 3)`,
+		`CREATE TABLE RKPlaceForVersion (modelId integer primary key, versionId integer, placeId integer)`,
+		`INSERT INTO RKPlaceForVersion VALUES (1, 2, 1), (2, 2, 3)`,
 		`CREATE TABLE RKImageAdjustment (modelId integer primary key, uuid varchar, name varchar, versionUuid varchar, maskUuid varchar, adjIndex integer, isEnabled integer, data blob, dbVersion integer)`,
 	} {
 		if _, err := db.Exec(s); err != nil {
@@ -480,6 +503,23 @@ func aperture3Library(t *testing.T, dir string) string {
 	if _, err := db.Exec(`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, data) VALUES
 		('RKCropOperation', 'v2', 1, ?), ('RKRawDecodeOperation', 'v2', 1, x'00')`, apertureCropData(t, 10, 5, 40, 20)); err != nil {
 		t.Fatal(err)
+	}
+	props, err := sql.Open("sqlite", aperture3Properties(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer props.Close()
+	for _, s := range []string{
+		`CREATE TABLE RKIptcProperty (modelId integer primary key, versionId integer, propertyKey varchar, stringId integer)`,
+		`INSERT INTO RKIptcProperty VALUES (1, 2, 'ObjectName', 1), (2, 2, 'Caption/Abstract', 2), (3, 2, 'Byline', 3), (4, 2, 'Keywords', 4)`,
+		`CREATE TABLE RKUniqueString (modelId integer primary key, stringProperty varchar)`,
+		`INSERT INTO RKUniqueString VALUES (1, 'Dawn'), (2, 'Swimming before breakfast'), (3, 'Someone'), (4, 'Beach, Sea')`,
+		`CREATE TABLE RKPlace (modelId integer primary key, uuid varchar, defaultName varchar, type integer)`,
+		`INSERT INTO RKPlace VALUES (1, 'pl1', 'Italia', 1), (3, 'pl3', 'Sicilia', 2)`,
+	} {
+		if _, err := props.Exec(s); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return lib
 }
@@ -500,7 +540,7 @@ func TestAnOriginalIsKnownByItsSizeOrDate(t *testing.T) {
 	at := time.Date(2013, 9, 3, 8, 0, 0, 0, time.UTC).Sub(cocoaZero).Seconds()
 	for _, s := range []string{
 		fmt.Sprintf(`INSERT INTO RKMaster VALUES (7, 'm7', 'DSCF0001.JPG', 'x/DSCF0001.JPG', 1, 1000, %[1]f), (8, 'm8', 'DSCF0002.JPG', 'x/DSCF0002.JPG', 1, 1000, %[1]f)`, at),
-		`INSERT INTO RKVersion VALUES (8, 'v10', 'm7', 'p', 0, 'Europe/Rome', 1, 1, 0, 0, 0, 0, 100, 50), (9, 'v11', 'm8', 'p', 0, 'Europe/Rome', 1, 1, 0, 0, 0, 0, 100, 50)`,
+		`INSERT INTO RKVersion VALUES (8, 'v10', 'm7', 'p', 0, 'Europe/Rome', 1, 1, 0, 0, 0, 0, 100, 50, NULL, NULL), (9, 'v11', 'm8', 'p', 0, 'Europe/Rome', 1, 1, 0, 0, 0, 0, 100, 50, NULL, NULL)`,
 	} {
 		if _, err := db.Exec(s); err != nil {
 			t.Fatal(err)
@@ -592,9 +632,23 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			// edit; the previews, drawn so already, only their heart or
 			// their rejection.
 			managed := items["Masters/2013/08/15/20130815-130624/DSCF6758.JPG"].dated()
-			cropped, _, _, _ := edit.Framed("", [4]float64{0.1, 0.5, 0.5, 0.9}, 3)
+			cropped, err := edit.Onto("{}", edit.Look{X: -0.2, Y: 0.2, W: 0.4, H: 0.4, Aspect: 2}, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if want := (AppMarks{Favorite: true, Edit: cropped}); managed.Marks != want {
 				t.Errorf("the managed original's marks %+v, want %+v", managed.Marks, want)
+			}
+			// What its version says beyond them, its crop drawn.
+			if d := managed.described; d == nil || d.Title != "Dawn" || d.Caption != "Swimming before breakfast" ||
+				!slices.Equal(d.Keywords, []string{"Beach", "Family", "Sea"}) || d.Place != "Sicilia, Italia" ||
+				d.Latitude == nil || *d.Latitude != 38.1 || *d.Longitude != 13.36 || d.Fields["Byline"] != "Someone" ||
+				len(d.Adjustments) != 2 || d.Adjustments[0].Inputs["inputWidth"] != 40.0 || !d.Applied || d.Unapplied() {
+				t.Errorf("the managed original says %+v", d)
+			}
+			// Aperture's 0, 0 is no place.
+			if d := items["Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg"].described; d != nil && d.Latitude != nil {
+				t.Errorf("the lost original's preview is placed at %v, %v", *d.Latitude, *d.Longitude)
 			}
 			// The referenced original takes its heart beside the library, or
 			// else its preview.
@@ -657,6 +711,9 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			value, _, err := catalog.EditOf(Key{hash, "ron"}, "")
 			if p, _ := catalog.Photo(Key{hash, "ron"}); err != nil || !p.Favorite || value != cropped {
 				t.Errorf("in the library the managed original has a heart %v, the edit %s (%v); want a heart, %s", p.Favorite, value, err, cropped)
+			}
+			if d, err := catalog.DescribedOf(Key{hash, "ron"}); err != nil || d.Title != "Dawn" || len(d.Keywords) != 3 || !d.Applied {
+				t.Errorf("in the library the managed original says %+v, %v", d, err)
 			}
 		})
 	}
@@ -740,13 +797,49 @@ func TestAperturePhotosComeInWithTheirMarks(t *testing.T) {
 	}
 }
 
-// A crop is read where it is on the picture, and not when it is off it.
-func TestAnAperture3CropIsReadFromTheBottomLeft(t *testing.T) {
-	if r := aperture3Crop(apertureCropData(t, 10, 5, 40, 20), 100, 50); r == nil || *r != [4]float64{0.1, 0.5, 0.5, 0.9} {
-		t.Errorf("crop %v, want 0.1, 0.5, 0.5, 0.9", r)
+// Aperture's adjustments are drawn by an edit when every one on is one an
+// edit draws as Aperture did (apertureLook), on a picture of 100 by 50 px.
+func TestApertureAdjustmentsAreDrawnWhenAnEditCan(t *testing.T) {
+	crop := func(x, y, w, h float64) Adjustment {
+		return Adjustment{Name: "RKCropOperation", On: true, Inputs: map[string]any{"inputXOrigin": x, "inputYOrigin": y, "inputWidth": w, "inputHeight": h}}
 	}
-	if r := aperture3Crop(apertureCropData(t, 70, 5, 40, 20), 100, 50); r != nil {
-		t.Errorf("a crop past the picture's edge is read as %v", r)
+	tilt := Adjustment{Name: "RKStraightenCropOperation", On: true, Inputs: map[string]any{"inputRotation": 2.3}}
+	exposure := func(inputs map[string]any) Adjustment {
+		return Adjustment{Name: "RKExposureOperation", On: true, Inputs: inputs}
+	}
+	raw := Adjustment{Name: "RKRawDecodeOperation", On: true}
+	// 2.3° anticlockwise is -5 half degrees; the largest 2:1 frame it keeps.
+	sin, cos := math.Sin(2.3*math.Pi/180), math.Cos(2.3*math.Pi/180)
+	k := 50 / (100*sin + 50*cos)
+	// A crop after it is of the whole tilted picture, centred along the tilt.
+	bw, bh := 100*cos+50*sin, 100*sin+50*cos
+	dx, dy := 30+10-bw/2, bh/2-20-10
+	s5, c5 := math.Sincos(math.Pi / 360 * -5)
+	for _, c := range []struct {
+		name        string
+		adjustments []Adjustment
+		want        *edit.Look
+		ok          bool
+	}{
+		{"none", nil, nil, true},
+		{"only the raw decoded", []Adjustment{raw}, nil, true},
+		{"a crop, from the bottom left", []Adjustment{raw, crop(10, 5, 40, 20)}, &edit.Look{X: -0.2, Y: 0.2, W: 0.4, H: 0.4, Aspect: 2}, true},
+		{"a crop past the picture's edge", []Adjustment{crop(70, 5, 40, 20)}, nil, false},
+		{"a crop turned off", []Adjustment{{Name: "RKCropOperation", Inputs: map[string]any{"inputWidth": 10.0}}}, nil, true},
+		{"straightened", []Adjustment{tilt}, &edit.Look{W: k, H: k, Aspect: 2, Angle: -5}, true},
+		{"straightened, then cropped", []Adjustment{tilt, crop(30, 20, 20, 20)},
+			&edit.Look{X: (c5*dx + s5*dy) / 100, Y: (-s5*dx + c5*dy) / 50, W: 0.2, H: 0.4, Aspect: 2, Angle: -5}, true},
+		{"cropped, then straightened", []Adjustment{crop(10, 5, 40, 20), tilt}, nil, false},
+		{"a stop brighter", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.0, "inputBrightness": 0.0})}, &edit.Look{W: 1, H: 1, Aspect: 2, Exposure: 25}, true},
+		{"brighter and recovered", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.5})}, nil, false},
+		{"another adjustment", []Adjustment{crop(10, 5, 40, 20), {Name: "RKCurvesOperation", On: true}}, nil, false},
+	} {
+		got, ok := apertureLook(c.adjustments, 100, 50)
+		near := got == nil && c.want == nil || got != nil && c.want != nil && got.Angle == c.want.Angle && got.Exposure == c.want.Exposure &&
+			math.Abs(got.X-c.want.X)+math.Abs(got.Y-c.want.Y)+math.Abs(got.W-c.want.W)+math.Abs(got.H-c.want.H)+math.Abs(got.Aspect-c.want.Aspect) < 1e-9
+		if ok != c.ok || !near {
+			t.Errorf("%s: %+v, %v; want %+v, %v", c.name, got, ok, c.want, c.ok)
+		}
 	}
 }
 

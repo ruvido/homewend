@@ -1,0 +1,252 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package library
+
+import (
+	"database/sql"
+	"encoding/json"
+
+	"howett.net/plist"
+)
+
+// describedSchema keeps what the app a photo came from knew of it beyond
+// its picture and its marks: its title, caption and keywords, where it was
+// taken, and the app's own adjustments with their settings. Each is kept
+// as the app had it, so a photo imported once loses none of it, though
+// the window shows only some of it today.
+const describedSchema = `
+CREATE TABLE described (
+  photo       INTEGER PRIMARY KEY REFERENCES library_photos(id),
+  title       TEXT NOT NULL DEFAULT '',
+  caption     TEXT NOT NULL DEFAULT '',
+  keywords    TEXT NOT NULL DEFAULT '', -- JSON array, '' none
+  place       TEXT NOT NULL DEFAULT '', -- the app's names of where, smallest first
+  latitude    REAL,
+  longitude   REAL,
+  fields      TEXT NOT NULL DEFAULT '', -- JSON object: every other field the app kept (IPTC), '' none
+  adjustments TEXT NOT NULL DEFAULT '', -- JSON array of Adjustment, '' none
+  applied     INTEGER NOT NULL DEFAULT 0 -- 1 when the photo's edit draws them all
+);
+CREATE TRIGGER described_forgotten AFTER DELETE ON library_photos BEGIN
+  DELETE FROM described WHERE photo = OLD.id;
+END;
+`
+
+// Described is what an app knew of a photo beyond its picture and its
+// marks.
+type Described struct {
+	Title    string   `json:"title,omitempty"`
+	Caption  string   `json:"caption,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	// Place: the app's names of where it was taken, smallest first.
+	Place string `json:"place,omitempty"`
+	// Latitude and Longitude in degrees, nil when not known.
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
+	// Fields: every other field the app kept, by its name.
+	Fields map[string]any `json:"fields,omitempty"`
+	// Adjustments: the app's edits of its picture, in the app's order.
+	Adjustments []Adjustment `json:"adjustments,omitempty"`
+	// Applied: the photo's edit draws its adjustments; when false and it
+	// has some (Unapplied), it is shown as its file is.
+	Applied bool `json:"applied,omitempty"`
+}
+
+// Adjustment is one of an app's edits of a picture, with its settings as
+// the app kept them.
+type Adjustment struct {
+	Name   string         `json:"name"`
+	On     bool           `json:"on"`
+	Inputs map[string]any `json:"inputs,omitempty"`
+}
+
+// Empty is whether d says nothing.
+func (d Described) Empty() bool {
+	return d.Title == "" && d.Caption == "" && len(d.Keywords) == 0 && d.Place == "" &&
+		d.Latitude == nil && d.Longitude == nil && len(d.Fields) == 0 && len(d.Adjustments) == 0
+}
+
+// Unapplied is whether the app changed the picture in a way the photo's
+// edit does not draw: an adjustment on, other than decoding a raw file,
+// which this library does its own way.
+func (d Described) Unapplied() bool {
+	if d.Applied {
+		return false
+	}
+	for _, a := range d.Adjustments {
+		if a.On && !rawDecoding[a.Name] {
+			return true
+		}
+	}
+	return false
+}
+
+// rawDecoding are the adjustments that only develop a raw file.
+var rawDecoding = map[string]bool{"RKRawDecodeOperation": true}
+
+// noteDescribed keeps d for the photo k, unless it has one already: the
+// first app's word stands.
+func (c *Catalog) noteDescribed(k Key, d *Described) error {
+	if d == nil || d.Empty() {
+		return nil
+	}
+	text := func(v any, empty bool) (string, error) {
+		if empty {
+			return "", nil
+		}
+		data, err := json.Marshal(v)
+		return string(data), err
+	}
+	keywords, err := text(d.Keywords, len(d.Keywords) == 0)
+	if err != nil {
+		return err
+	}
+	fields, err := text(d.Fields, len(d.Fields) == 0)
+	if err != nil {
+		return err
+	}
+	adjustments, err := text(d.Adjustments, len(d.Adjustments) == 0)
+	if err != nil {
+		return err
+	}
+	_, err = c.exec(`INSERT OR IGNORE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments, applied)
+		SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
+		d.Title, d.Caption, keywords, d.Place, d.Latitude, d.Longitude, fields, adjustments, d.Applied, k.Hash, k.Profile)
+	return err
+}
+
+// DescribedOf is what the app the photo k came from knew of it; the zero
+// one when nothing.
+func (c *Catalog) DescribedOf(k Key) (Described, error) {
+	var d Described
+	if kept, err := hasTable(c.db, "described"); err != nil || !kept {
+		return d, err
+	}
+	var keywords, fields, adjustments string
+	var lat, lon sql.NullFloat64
+	err := c.db.QueryRow(`SELECT d.title, d.caption, d.keywords, d.place, d.latitude, d.longitude, d.fields, d.adjustments, d.applied
+		FROM described d JOIN library_photos l ON l.id = d.photo WHERE l.hash = ? AND l.profile = ?`, k.Hash, k.Profile).
+		Scan(&d.Title, &d.Caption, &keywords, &d.Place, &lat, &lon, &fields, &adjustments, &d.Applied)
+	if err == sql.ErrNoRows {
+		return Described{}, nil
+	}
+	if err != nil {
+		return d, err
+	}
+	if lat.Valid && lon.Valid {
+		d.Latitude, d.Longitude = &lat.Float64, &lon.Float64
+	}
+	for _, f := range []struct {
+		text string
+		to   any
+	}{{keywords, &d.Keywords}, {fields, &d.Fields}, {adjustments, &d.Adjustments}} {
+		if f.text != "" {
+			if err := json.Unmarshal([]byte(f.text), f.to); err != nil {
+				return d, err
+			}
+		}
+	}
+	return d, nil
+}
+
+// carryDescribed gives the photo into what the app knew of the preview
+// from, when it has nothing of its own; applied: into's edit draws the
+// app's adjustments, which the preview's picture had drawn in.
+func carryDescribed(tx *sql.Tx, from, into Key, applied bool) error {
+	_, err := tx.Exec(`INSERT OR IGNORE INTO described
+		SELECT (SELECT id FROM library_photos WHERE hash = ?1 AND profile = ?2), title, caption, keywords, place, latitude, longitude, fields, adjustments, ?5
+		FROM described WHERE photo = (SELECT id FROM library_photos WHERE hash = ?3 AND profile = ?4)`,
+		into.Hash, into.Profile, from.Hash, from.Profile, applied)
+	return err
+}
+
+// archived is an object of an NSKeyedArchiver's archive, as Apple's apps
+// keep their settings: read with its references followed, as JSON can
+// hold it. A dictionary is a map, an array a list, a colour its
+// components as written; anything else as it is.
+type archived struct {
+	objects []any
+}
+
+// unarchive reads data, an archive, to its root object.
+func unarchive(data []byte) (archived, map[string]any, bool) {
+	var archive struct {
+		Objects []any                `plist:"$objects"`
+		Top     map[string]plist.UID `plist:"$top"`
+	}
+	if _, err := plist.Unmarshal(data, &archive); err != nil {
+		return archived{}, nil, false
+	}
+	a := archived{archive.Objects}
+	root, ok := a.value(archive.Top["root"], 0).(map[string]any)
+	return a, root, ok
+}
+
+// value is v with its references followed, depth deep at most: an
+// archive is a graph, and may loop.
+func (a archived) value(v any, depth int) any {
+	if depth > 16 {
+		return nil
+	}
+	if u, ok := v.(plist.UID); ok {
+		if int(u) >= len(a.objects) {
+			return nil
+		}
+		v = a.objects[u]
+	}
+	switch o := v.(type) {
+	case string:
+		if o == "$null" {
+			return nil
+		}
+		return o
+	case map[string]any:
+		if keys, ok := o["NS.keys"].([]any); ok {
+			values, _ := o["NS.objects"].([]any)
+			out := map[string]any{}
+			for i := range min(len(keys), len(values)) {
+				if k, ok := a.value(keys[i], depth+1).(string); ok {
+					out[k] = a.value(values[i], depth+1)
+				}
+			}
+			return out
+		}
+		if items, ok := o["NS.objects"].([]any); ok {
+			out := make([]any, len(items))
+			for i, item := range items {
+				out[i] = a.value(item, depth+1)
+			}
+			return out
+		}
+		if s, ok := o["NS.string"]; ok {
+			return a.value(s, depth+1)
+		}
+		out := map[string]any{}
+		for k, item := range o {
+			if k == "$class" {
+				continue
+			}
+			if b, ok := item.([]byte); ok && (k == "NSRGB" || k == "NSWhite" || k == "NSCMYK") {
+				out[k] = string(trimNul(b)) // a colour's components, as text
+				continue
+			}
+			out[k] = a.value(item, depth+1)
+		}
+		return out
+	case []any:
+		out := make([]any, len(o))
+		for i, item := range o {
+			out[i] = a.value(item, depth+1)
+		}
+		return out
+	}
+	return v
+}
+
+func trimNul(b []byte) []byte {
+	for len(b) > 0 && b[len(b)-1] == 0 {
+		b = b[:len(b)-1]
+	}
+	return b
+}
