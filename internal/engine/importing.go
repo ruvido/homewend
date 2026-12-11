@@ -226,7 +226,7 @@ func (im *Importing) Takeout(a ImportAsk) error {
 	return im.start(a, "takeout", func(ctx context.Context, emit progress.Func, s *ImportState, _ library.Hashes) error {
 		result, err := ImportTakeout(ctx, a.Zips, a.Profile, emit)
 		done := result.Organized.Imported()
-		s.Imported, s.Record = &done, result.Import
+		s.Imported = &done
 		return err
 	})
 }
@@ -266,9 +266,16 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 	// A new look makes a new plan: an old one is not shown for it.
 	var plan *library.ImportPlan
 	var before *library.Imported
+	// The import its photos are kept under: a copy's new, a takeout's
+	// parts' their own, which carries on where it was.
 	record := ""
-	if kind == "import" {
+	switch kind {
+	case "import":
 		record = rand.Text()
+	case "takeout":
+		if e, err := zipsOf(a.Zips); err == nil {
+			record = zipsImport(zipsKey(a.Profile, e.Parts))
+		}
 	}
 	var filed map[string]map[int]int
 	var videos map[string]int
@@ -478,7 +485,7 @@ func (im *Importing) Arrived(n int) (PhotoList, error) {
 	if kind == "plan" || kind == "" {
 		return listOf([]GridPhoto{}, []string{}), nil
 	}
-	return Latest(n, from, sourceOf(dir))
+	return Latest(n, from, sourceOf(TopName(dir)))
 }
 
 // State is where the import stands; none run is the zero state.

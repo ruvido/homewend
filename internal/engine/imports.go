@@ -6,6 +6,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ruvido/homewend/internal/library"
 )
@@ -24,11 +25,26 @@ func Imports() ([]library.ImportRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	past := pastTakeouts(root, list)
-	if len(past) == 0 {
-		return list, nil
+	if past := pastTakeouts(root, list); len(past) > 0 {
+		if list, err = recordPast(root, past); err != nil {
+			return nil, err
+		}
 	}
-	if c, err = library.OpenCatalog(catalogPath(root)); err != nil {
+	// A folder in the home is said from it, as a person names it.
+	if home, err := os.UserHomeDir(); err == nil {
+		for i, r := range list {
+			if rest, ok := strings.CutPrefix(r.Source, home+string(filepath.Separator)); ok {
+				list[i].Source = filepath.Join("~", rest)
+			}
+		}
+	}
+	return list, nil
+}
+
+// recordPast records past in root's catalog, and lists them all again.
+func recordPast(root string, past []pastTakeout) ([]library.ImportRecord, error) {
+	c, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
@@ -66,7 +82,7 @@ func pastTakeouts(root string, list []library.ImportRecord) []pastTakeout {
 		}
 		work := filepath.Join(root, library.WorkDir, job)
 		st, err := loadState(work)
-		if err != nil || !st.begun() || st.Manifest == "" {
+		if err != nil || !st.brought() || st.Manifest == "" {
 			continue
 		}
 		manifest := filepath.Join(work, st.Manifest)

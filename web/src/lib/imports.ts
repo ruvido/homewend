@@ -12,7 +12,7 @@ import { text } from './strings.js';
 export const seen = new Map<string, Takeout[]>();
 
 /** What a takeout holds: its year, all photos, or the years its list says. */
-export function holds(t: Takeout, reading = false): string {
+function contents(t: Takeout, reading = false): string {
 	if (t.known) return t.year ? text.holdsYear(t.year) : text.holdsAll;
 	const y = t.years ?? [];
 	if (y.length === 1) return y[0];
@@ -20,10 +20,9 @@ export function holds(t: Takeout, reading = false): string {
 	return reading ? text.reading : text.holdsUnknown;
 }
 
-/** An account's person: the profile its photos go in. */
-export const personOf = (account: string) => app.overview?.accounts.find((a) => a.id === account)?.profile ?? '';
-
-export const takeoutName = (person: string, t: Takeout, reading = false) => [person, holds(t, reading)].filter(Boolean).join(' · ');
+/** A takeout of account's: the person its photos go in, what it holds. */
+export const takeoutName = (account: string, t: Takeout, reading = false) =>
+	[app.overview?.accounts.find((a) => a.id === account)?.profile, contents(t, reading)].filter(Boolean).join(' · ');
 
 export const iconOf: Record<ImportRecord['kind'], IconName> = {
 	takeout: 'cloud-arrow-down',
@@ -42,11 +41,11 @@ export async function nameOf(r: ImportRecord): Promise<string> {
 	const accounts = app.overview?.accounts ?? [];
 	for (const a of accounts) {
 		const t = seen.get(a.id)?.find((t) => t.Job === r.id);
-		if (t) return takeoutName(a.profile, t);
+		if (t) return takeoutName(a.id, t);
 	}
 	for (const a of accounts) {
 		const t = (await getTakeouts(a.id, true).catch(() => [])).find((t) => t.Job === r.id);
-		if (t) return takeoutName(a.profile, t);
+		if (t) return takeoutName(a.id, t);
 	}
 	return recordName(r);
 }

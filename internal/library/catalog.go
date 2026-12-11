@@ -601,11 +601,7 @@ func (c *Catalog) Put(photo Photo, sources ...string) error {
 			}
 		}
 		if photo.Import != "" {
-			video := 0
-			if IsVideo(photo.Name) {
-				video = 1
-			}
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO import_photos (import, photo, video) VALUES (?, ?, ?)`, photo.Import, id, video); err != nil {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO import_photos (import, photo) VALUES (?, ?)`, photo.Import, id); err != nil {
 				return err
 			}
 		}
@@ -750,6 +746,8 @@ type Filter struct {
 	Profile string
 	// Only keeps only these photos; nil is all, empty is none.
 	Only []Key
+	// Import keeps only the photos the import of this id placed.
+	Import string
 	// Hidden leaves out the photos of these profiles.
 	Hidden []string
 	Limit  int // the first of them; 0 is all
@@ -954,6 +952,10 @@ func (f Filter) where(query string) (string, []any) {
 		list, _ := json.Marshal(f.Only)
 		where = append(where, "(hash, profile) IN (SELECT value ->> 'hash', value ->> 'profile' FROM json_each(?))")
 		args = append(args, string(list))
+	}
+	if f.Import != "" {
+		where = append(where, "id IN (SELECT photo FROM import_photos WHERE import = ?)")
+		args = append(args, f.Import)
 	}
 	if clause, more := shownOnly("profile", f.Hidden); clause != "" {
 		where = append(where, clause)
@@ -1330,7 +1332,8 @@ func (c *Catalog) TakeOut(photos []Key, keepOut bool) error {
 
 func takeOut(tx *sql.Tx, k Key, keepOut bool) error {
 	const id = `(SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`
-	queries := []string{`DELETE FROM album_members WHERE photo = ` + id, `DELETE FROM owners WHERE photo = ` + id, `DELETE FROM library_photos WHERE id = ` + id}
+	// Its id is given again to the next photo recorded: no import keeps it.
+	queries := []string{`DELETE FROM album_members WHERE photo = ` + id, `DELETE FROM owners WHERE photo = ` + id, `DELETE FROM import_photos WHERE photo = ` + id, `DELETE FROM library_photos WHERE id = ` + id}
 	if keepOut {
 		queries = []string{`UPDATE library_photos SET out = 1 WHERE id = ` + id}
 	}

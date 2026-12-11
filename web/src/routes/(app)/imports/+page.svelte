@@ -13,7 +13,7 @@
 	import { app, signIn, sidebarOf, signInAgain, signingInAgain, startFailure, startJob } from '#lib/app.svelte.js';
 	import { ApiError, folderOf, getImport, getImports, getTakeouts, readContents, type ImportRecord, type Takeout } from '#lib/api.js';
 	import { clock, day } from '#lib/format.js';
-	import { iconOf, personOf, recordName, seen, takeoutName } from '#lib/imports.js';
+	import { iconOf, recordName, seen, takeoutName } from '#lib/imports.js';
 	import type { IconName } from '#lib/icons.js';
 	import { urlOf } from '#lib/places.js';
 	import { text } from '#lib/strings.js';
@@ -25,12 +25,13 @@
 	// What the engine keeps: every import, and the one running now.
 	let records = $state<ImportRecord[] | null>(null);
 	let running = $state('');
+	const readRunning = () => getImport().then((s) => (running = s.running ? (s.record ?? '') : ''), () => {});
 	// Read again as the library changes: an import running, a download.
 	$effect(() => {
 		void app.libraryMoved;
 		untrack(() => {
 			getImports().then((l) => (records = l), () => (records ??= []));
-			getImport().then((s) => (running = s.running ? (s.record ?? '') : ''), () => {});
+			readRunning();
 		});
 	});
 
@@ -47,9 +48,13 @@
 		if (was && now === '') untrack(() => (tries[was] = (tries[was] ?? 0) + 1));
 		was = now;
 	});
-	let reading = $state('');
+	// The takeouts whose list of files is being read, each account's one.
+	let reading = $state<Record<string, boolean>>({});
+	// The accounts, not the overview they come in: that is new every second
+	// of a download, and each would read Google's lists again.
+	const ids = $derived(accounts.map((a) => a.id).join('\n'));
 	$effect(() => {
-		for (const { id: a } of accounts) {
+		for (const a of ids.split('\n').filter(Boolean)) {
 			void tries[a];
 			untrack(() => read(a));
 		}
@@ -64,20 +69,20 @@
 			async (l) => {
 				seen.set(a, l);
 				// Google's answer replaces the rows a menu was opened on.
-				menu = null;
+				if (menu?.account === a) menu = null;
 				lists[a] = l;
 				// A ready takeout made on Google: read its list of files, one at a
 				// time, to say what it holds.
 				for (const t of l) {
 					if (t.known || t.years?.length || t.status !== 'ready') continue;
-					reading = t.id;
+					reading[t.id] = true;
 					try {
 						t.years = (await readContents(a, t.id)).years;
 						lists[a] = [...l];
 					} catch {
 						break; // no download from this account yet: nothing to read with
 					} finally {
-						reading = '';
+						delete reading[t.id];
 					}
 				}
 			},
@@ -128,7 +133,7 @@
 					key: t.Job,
 					open: record?.photos || record?.videos ? t.Job : '',
 					icon: iconOf.takeout,
-					name: takeoutName(personOf(a), t, reading === t.id),
+					name: takeoutName(a, t, !!reading[t.id]),
 					from: text.importFrom.takeout,
 					at: new Date(t.Created),
 					record,
@@ -204,7 +209,7 @@
 	};
 	// The ⋯ of a row: the same menu as a folder's, at the end of the button.
 	// Pressed again, the ⋯ closes it.
-	let menu = $state<{ key: string; anchor: Element; items: MenuItem[] } | null>(null);
+	let menu = $state<{ key: string; account: string; anchor: Element; items: MenuItem[] } | null>(null);
 	function more(e: MouseEvent, t: Takeout, account: string) {
 		if (menu?.key === t.Job) {
 			menu = null;
@@ -216,7 +221,7 @@
 		// account's does not move.
 		const l = t.local;
 		if (l) items.push(...folderItems(async () => (await folderOf({ profile: l.profile || undefined, account })).path));
-		menu = { key: t.Job, anchor, items };
+		menu = { key: t.Job, account, anchor, items };
 	}
 
 	// A row opens its import; its button, its ⋯ and its link are their own.
@@ -243,7 +248,11 @@
 	// How long Google has been preparing, counted while the page is open.
 	let now = $state(Date.now());
 	onMount(() => {
-		const t = setInterval(() => (now = Date.now()), 1000);
+		const t = setInterval(() => {
+			now = Date.now();
+			// One stopped may have placed nothing: no change says it.
+			if (running) readRunning();
+		}, 1000);
 		return () => clearInterval(t);
 	});
 	function since(iso: string) {

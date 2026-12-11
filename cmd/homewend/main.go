@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -1060,7 +1061,7 @@ func importCopy(w importWords, args []string) int {
 	if err != nil {
 		return out.fail(err)
 	}
-	done, err := engine.Import(ctx, w.dir, profile, "", library.ImportOptions{Asked: w.asked(redates), Link: w.link}, out.event)
+	done, err := engine.Import(ctx, w.dir, profile, rand.Text(), library.ImportOptions{Asked: w.asked(redates), Link: w.link}, out.event)
 	if err != nil {
 		return out.fail(err)
 	}

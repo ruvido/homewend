@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -27,7 +29,6 @@ CREATE TABLE imports (
 CREATE TABLE import_photos (
   import TEXT NOT NULL,
   photo  INTEGER NOT NULL REFERENCES library_photos(id),
-  video  INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (import, photo)
 ) WITHOUT ROWID;
 `
@@ -56,7 +57,8 @@ type ImportRecord struct {
 	At      time.Time `json:"at"`
 	// Ended: it came to its end, not stopped or cut short.
 	Ended bool `json:"ended"`
-	// What it placed, as it placed them: a photo deleted since is counted.
+	// What of what it placed its photos show (Filter.Import): none in the
+	// Trash, a Live Photo once.
 	Photos int `json:"photos"`
 	Videos int `json:"videos"`
 }
@@ -75,26 +77,14 @@ func (c *Catalog) Record(r ImportRecord, had map[string]bool) error {
 		if n, err := res.RowsAffected(); err != nil || n == 0 || len(had) == 0 {
 			return err
 		}
-		var photos, videos []string
-		for name := range had {
-			if IsVideo(name) {
-				videos = append(videos, name)
-			} else {
-				photos = append(photos, name)
-			}
+		list, err := json.Marshal(slices.Collect(maps.Keys(had)))
+		if err != nil {
+			return err
 		}
-		for video, names := range [][]string{photos, videos} {
-			list, err := json.Marshal(names)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO import_photos (import, photo, video)
-				SELECT ?, id, ? FROM library_photos WHERE profile = ? AND name IN (SELECT value FROM json_each(?))`,
-				r.ID, video, r.Profile, string(list)); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err = tx.Exec(`INSERT OR IGNORE INTO import_photos (import, photo)
+			SELECT ?, id FROM library_photos WHERE profile = ? AND name IN (SELECT value FROM json_each(?))`,
+			r.ID, r.Profile, string(list))
+		return err
 	})
 }
 
@@ -111,9 +101,11 @@ func (c *Catalog) Imports() ([]ImportRecord, error) {
 	if kept, err := hasTable(c.db, "imports"); err != nil || !kept {
 		return list, err
 	}
-	rows, err := c.db.Query(`SELECT i.id, i.kind, i.name, i.source, i.profile, i.at, i.ended, COUNT(m.photo), COALESCE(SUM(m.video), 0)
-		FROM imports i LEFT JOIN import_photos m ON m.import = i.id
-		GROUP BY i.id HAVING COUNT(m.photo) > 0 OR i.kind = ?
+	rows, err := c.db.Query(`SELECT i.id, i.kind, i.name, i.source, i.profile, i.at, i.ended, COALESCE(s.n, 0), COALESCE(s.videos, 0)
+		FROM imports i LEFT JOIN (SELECT m.import, COUNT(*) AS n, SUM(`+aVideo+`) AS videos
+		  FROM import_photos m JOIN library_photos ON id = m.photo
+		  WHERE NOT `+away+` AND `+c.still("library_photos")+` GROUP BY m.import) s ON s.import = i.id
+		WHERE i.kind = ? OR EXISTS (SELECT 1 FROM import_photos WHERE import = i.id)
 		ORDER BY i.at DESC, i.id`, ImportTakeout)
 	if err != nil {
 		return nil, fmt.Errorf("reading the imports: %w", err)
@@ -130,14 +122,6 @@ func (c *Catalog) Imports() ([]ImportRecord, error) {
 		list = append(list, r)
 	}
 	return list, rows.Err()
-}
-
-// InImport are the photos the import id placed: none of one not kept.
-func (c *Catalog) InImport(id string) ([]Key, error) {
-	if kept, err := hasTable(c.db, "imports"); err != nil || !kept {
-		return []Key{}, err
-	}
-	return keysOf(c.db.Query(`SELECT p.hash, p.profile FROM import_photos m JOIN library_photos p ON p.id = m.photo WHERE m.import = ?`, id))
 }
 
 // ImportPlace is how a list of photos is asked for an import's,

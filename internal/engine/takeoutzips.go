@@ -52,17 +52,9 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 	if err != nil {
 		return Result{}, err
 	}
-	var export takeout.Export
-	for _, path := range parts {
-		if !library.IsPart(path) {
-			return Result{}, NotAPartError{Path: path}
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return Result{}, err
-		}
-		export.Parts = append(export.Parts, takeout.Part{Filename: filepath.Base(path), Size: info.Size()})
-		export.Bytes += info.Size()
+	export, err := zipsOf(parts)
+	if err != nil {
+		return Result{}, err
 	}
 	key := zipsKey(profile, export.Parts)
 	work := filepath.Join(root, library.WorkDir, "zips", key)
@@ -112,8 +104,9 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 	// Google's account is not written in the parts: they are named, as a
 	// folder imported is, by the folder they are in.
 	dir := filepath.Dir(parts[0])
-	opt := library.Options{Account: sourceOf(dir), Profile: profile, SeparateMessaging: true}
-	rec := library.ImportRecord{ID: "zips/" + key, Kind: library.ImportTakeout, Name: TopName(dir), Source: dir, Profile: profile, At: time.Now()}
+	top := TopName(dir)
+	opt := library.Options{Account: sourceOf(top), Profile: profile, SeparateMessaging: true}
+	rec := library.ImportRecord{ID: zipsImport(key), Kind: library.ImportTakeout, Name: top, Source: dir, Profile: profile, At: time.Now()}
 	fl, err := openFiling(ctx, root, profile, work, &st, manifest, rec, opt, emit)
 	if err != nil {
 		return Result{}, err
@@ -139,20 +132,19 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 			emit.Emit(already(part, i+1, len(parts)))
 		} else {
 			if err := fl.unpack(ctx, path, i+1, len(parts), emit); err != nil {
-				return Result{Organized: fl.organized, Import: rec.ID}, err
+				return Result{Organized: fl.organized}, err
 			}
 			if err := fl.record(part.Filename); err != nil {
-				return Result{Organized: fl.organized, Import: rec.ID}, err
+				return Result{Organized: fl.organized}, err
 			}
 			if err := fl.place(ctx, false, emit); err != nil {
-				return Result{Organized: fl.organized, Import: rec.ID}, err
+				return Result{Organized: fl.organized}, err
 			}
 		}
 		moved += part.Size
 		emit.Emit(progress.Event{Stage: progress.Moved, Done: moved, Total: export.Bytes})
 	}
 	result, err := fl.finish(ctx, manifest, emit)
-	result.Import = rec.ID
 	if err != nil {
 		return result, err
 	}
@@ -169,6 +161,26 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 	}
 	return result, err
 }
+
+// zipsOf are the parts given, each a part of a takeout, with their sizes.
+func zipsOf(parts []string) (takeout.Export, error) {
+	var export takeout.Export
+	for _, path := range parts {
+		if !library.IsPart(path) {
+			return export, NotAPartError{Path: path}
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return export, err
+		}
+		export.Parts = append(export.Parts, takeout.Part{Filename: filepath.Base(path), Size: info.Size()})
+		export.Bytes += info.Size()
+	}
+	return export, nil
+}
+
+// zipsImport is the import of the parts whose work dir is key.
+func zipsImport(key string) string { return "zips/" + key }
 
 // zipsKey names the work dir of a takeout's parts by their names and sizes,
 // in any order, and the profile they go in: the same parts, wherever they

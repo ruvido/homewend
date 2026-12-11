@@ -5,7 +5,6 @@ package engine
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"io/fs"
 	"log"
@@ -86,7 +85,7 @@ func LookAt(ctx context.Context, dir string, opt library.PlanOptions, emit progr
 // copied and read back, or with how.Link given a second name on the
 // library's disk. dir is not changed. ctx stops it between two files. The
 // room on the library's disk is checked here: how.Fits is not the caller's.
-// The photos placed are kept as the import id's; "" is a new one.
+// The photos placed are kept as the import id's.
 func Import(ctx context.Context, dir, profile, id string, how library.ImportOptions, emit progress.Func) (library.Imported, error) {
 	// A profile is a folder of the library: a name like "../x" would put
 	// photos outside it, or into the folder being imported.
@@ -97,7 +96,7 @@ func Import(ctx context.Context, dir, profile, id string, how library.ImportOpti
 	// put it in or chose it.
 	c, card := cardAt(dir)
 	top := topOf(dir, c, card)
-	source := library.LocalSource + top
+	source := sourceOf(top)
 	dir, folder, err := readFolder(ctx, dir, emit)
 	if err != nil {
 		return library.Imported{}, err
@@ -120,9 +119,6 @@ func Import(ctx context.Context, dir, profile, id string, how library.ImportOpti
 	// the disk helps nobody, and a card mostly in the library already needs
 	// room for what is new on it.
 	how.Fits = func(size int64) error { return fits(root, size) }
-	if id == "" {
-		id = rand.Text()
-	}
 	rec := library.ImportRecord{ID: id, Kind: kindOf(folder, card), Name: top, Source: dir, Profile: profile, At: time.Now()}
 	if err := catalog.Record(rec, nil); err != nil {
 		return library.Imported{}, err
@@ -168,10 +164,10 @@ func kindOf(folder library.Folder, card bool) string {
 	return library.ImportFolder
 }
 
-// sourceOf is the badge of the photos imported from dir, "local/<name>":
-// a card's name as its system shows it, or the folder's. The catalog keeps
-// it as it keeps a Google account's, and the window names the photo by it.
-func sourceOf(dir string) string { return library.LocalSource + TopName(dir) }
+// sourceOf is the badge of the photos imported from a folder named top
+// (TopName), "local/<top>". The catalog keeps it as it keeps a Google
+// account's, and the window names the photo by it.
+func sourceOf(top string) string { return library.LocalSource + top }
 
 // TopName is how the folder imported is named, wherever it is said: a card
 // by its name, a folder by the last part of its path, a drive's root by

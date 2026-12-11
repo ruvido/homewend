@@ -91,9 +91,14 @@ folder, or different names to keep them apart. The library shows every
 account; the boxes beside the accounts in the sidebar choose which ones you
 see.
 
-## Takeouts
+## Imports
 
-Takeouts lists what Google holds for the account, and what of each is already
+Imports lists every takeout and every folder or card you imported, newest
+first. Click one to see the photos and videos it brought into your library;
+the ones you already had are not part of it. Folders and cards imported with
+an earlier version are not listed.
+
+A takeout says what Google holds for the account, and what of it is already
 on your disk:
 
 - **All here**: every file the takeout lists was found in your library.

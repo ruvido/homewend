@@ -123,7 +123,7 @@ a {
 	}
 }
 
-/* A page that lists things in a table: Takeouts (C1), Phones (P1). Each page
+/* A page that lists things in a table: Imports (IM1), Phones (P1). Each page
    sets its own column widths. */
 .listing {
 	padding: var(--space-32) var(--space-40);

@@ -79,9 +79,11 @@
 	// line cross-fades on those alone.
 	const line = { at: '', hidden: false, flips: 0 };
 	const flips = $derived.by(() => {
-		const at = place.kind === 'folder' && folder ? `${place.phone}/${place.id}` : '';
-		if (at && at === line.at && folder?.hidden !== line.hidden) line.flips++;
-		[line.at, line.hidden] = [at, !!folder?.hidden];
+		// A folder hidden or shown; IM2's import once read, its date and source.
+		const at = place.kind === 'folder' && folder ? `${place.phone}/${place.id}` : place.kind === 'import' ? `import:${place.id}` : '';
+		const state = place.kind === 'import' ? !!shownImport : !!folder?.hidden;
+		if (at && at === line.at && state !== line.hidden) line.flips++;
+		[line.at, line.hidden] = [at, state];
 		return line.flips;
 	});
 	const inAlbum = $derived(!!albumId);
@@ -103,10 +105,11 @@
 		let gone = false;
 		getImports().then(async (l) => {
 			const record = l.find((r) => r.id === id);
-			if (record && !gone) {
-				const name = await nameOf(record);
-				if (!gone) shownImport = { record, name };
-			}
+			if (gone) return;
+			// One the library no longer keeps: its list, not an empty page.
+			if (!record) return goto(urlOf({ kind: 'imports' }), { replaceState: true });
+			const name = await nameOf(record);
+			if (!gone) shownImport = { record, name };
 		}, () => {});
 		return () => (gone = true);
 	});
@@ -486,7 +489,8 @@
 		// IM2: when and where from, then what of it the library shows.
 		if (shownImport) {
 			const r = shownImport.record;
-			const from = r.kind === 'takeout' && !r.name ? r.source.replace(/^google\//, '') || text.importFrom.takeout : r.source;
+			const from =
+				r.kind === 'takeout' && !r.name ? r.source.replace(/^google\//, '') || text.importFrom.takeout : r.kind === 'card' ? text.importFrom.card : r.source;
 			return [text.importedFrom(day(new Date(r.at)), from), both].join(' · ');
 		}
 		return both;
@@ -642,7 +646,7 @@
 	<div class="fill" inert={open !== null} bind:this={fill} oncontextmenucapture={(e) => (point = { x: e.clientX, y: e.clientY })}>
 	{#snippet header()}
 			<div class="head" class:back={place.kind === 'import'}>
-				{#if place.kind === 'import'}<ToolbarButton variant="secondary" icon="chevron-left" title={text.withKey(text.imports, text.keys.esc)} onclick={back} />{/if}
+				{#if place.kind === 'import'}<span in:swap><ToolbarButton variant="secondary" icon="chevron-left" title={text.withKey(text.imports, text.keys.esc)} onclick={back} /></span>{/if}
 				<div class="words">
 					<div class="top">
 						<!-- IM2's name comes once its import is read: it fades in, not snaps. -->

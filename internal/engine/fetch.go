@@ -43,9 +43,6 @@ type Fetch struct {
 type Result struct {
 	Organized    library.Organized    `json:"organized"`
 	Verification library.Verification `json:"verification"`
-	// Import is the record its photos are kept under, of a takeout
-	// downloaded by hand; a download's is its job.
-	Import string `json:"import,omitempty"`
 }
 
 // Run brings the export into the library and checks it against the manifest.
@@ -214,9 +211,10 @@ func openFiling(ctx context.Context, root, profile, work string, st *state, mani
 	if err != nil {
 		return nil, err
 	}
-	// Begun before imports were kept: what it brought is found by name.
+	// Brought in part before imports were kept: what it brought is found by
+	// name. A record new here is otherwise a run's first.
 	var had map[string]bool
-	if st.begun() {
+	if st.brought() {
 		had = manifest.Names()
 	}
 	if err := catalog.Record(rec, had); err != nil {
@@ -551,12 +549,18 @@ func (st state) profileOf(account string, again bool) string {
 // profile before anything comes. The one rule for the list of takeouts, the
 // CLI's question and verify.
 func (st state) begun() bool {
+	return st.brought() || st.Profile != ""
+}
+
+// brought is whether a run unpacked a part of it, or counted it: some of
+// its photos may be in the library.
+func (st state) brought() bool {
 	for _, done := range st.Unpacked {
 		if done {
 			return true
 		}
 	}
-	return st.Profile != "" || st.Checked != nil
+	return st.Checked != nil
 }
 
 func loadState(work string) (state, error) {
