@@ -466,8 +466,14 @@ export interface ImportFile {
 	video?: boolean;
 	/** Its group's folder. */
 	group: string;
-	/** An image of a few hundred pixels at most: an icon, a logo. */
+	/** It comes in, as the groups and the choice say. */
+	in?: boolean;
+	/** An image's size in pixels, in a group picked from; small: a few hundred at most, an icon, a logo. */
+	width?: number;
+	height?: number;
 	small?: boolean;
+	/** A preview whose original is not in its library's Masters: the only copy. */
+	only?: boolean;
 }
 
 /** A group of the folder's photos: its own folders, a project, an app's previews. */
@@ -483,6 +489,9 @@ export interface ImportGroup {
 	in_library: number;
 	first?: string;
 	last?: string;
+	/** Of an Aperture library's previews: those with their original in Masters, and the only copies, which come in. */
+	originals?: number;
+	only_here?: number;
 }
 
 /** Which groups come in: left out, brought in against their kind, photos picked one by one. */
@@ -560,6 +569,8 @@ export interface ImportAsk {
 	bring_back?: string[];
 	/** A takeout downloaded by hand: its zips, and its videos given bare; dir is then their folder. */
 	zips?: string[];
+	/** Asked again with another choice: counted from the last look, nothing read again. */
+	recount?: boolean;
 }
 
 /** Among the names to bring back, every photo deleted from the library. */

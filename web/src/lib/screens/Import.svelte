@@ -254,11 +254,11 @@
 
 	// What the person has said so far, for the next look or the copy.
 	const asking = (): ImportAsk => ({ dir: im!.dir!, profile: im!.profile || profile, redates, choice, bring_back: bringBack });
-	const lookAgain = () => start(() => planImport(asking()), plan);
+	const lookAgain = () => start(() => planImport({ ...asking(), recount: true }), plan);
 
 	// Which of the folder's groups come in (I4), and the photos picked from
-	// one that stays out (I5): null, each as its kind says. A change looks
-	// again, which reads nothing twice.
+	// one that stays out (I5): null, each as its kind says. A change is
+	// counted by the engine from the look before, at once.
 	let choice = $state<Choice | null>(null);
 	let picking = $state<string | null>(null);
 	function rechoose(next: Choice) {
@@ -266,28 +266,30 @@
 		lookAgain();
 	}
 	const without = (list: string[], s: string) => list.filter((x) => x !== s);
+	// A group that comes in by its kind is ticked out; any other is ticked
+	// in, and back to what its kind brings: an app's only copies, say.
 	function tick(g: ImportGroup) {
 		const c = choice ?? { out: [], in: [], pick: [] };
-		rechoose(
-			g.in
-				? { ...c, in: without(c.in, g.folder), out: [...without(c.out, g.folder), g.folder] }
-				: { ...c, out: without(c.out, g.folder), in: [...without(c.in, g.folder), g.folder] }
-		);
+		const whole = g.kind === 'photos';
+		rechoose({
+			...c,
+			pick: c.pick.filter((p) => groupOf.get(p) !== g.folder),
+			in: g.in || whole ? without(c.in, g.folder) : [...c.in, g.folder],
+			out: g.in && whole ? [...c.out, g.folder] : without(c.out, g.folder)
+		});
 	}
 	// Each file's group, by its path: a folder may hold a hundred thousand.
 	const groupOf = $derived(new Map((plan?.files ?? []).map((f) => [f.path, f.group])));
-	const pickedIn = (g: string) => (choice?.pick ?? []).filter((p) => groupOf.get(p) === g);
-	// What would come in: the files of the groups in, and those picked.
-	const coming = $derived.by(() => {
-		const whole = new Set((plan?.groups ?? []).filter((g) => g.in).map((g) => g.folder));
-		const picked = new Set(choice?.pick ?? []);
-		return (plan?.files ?? []).filter((f) => whole.has(f.group) || picked.has(f.path));
-	});
+	// What would come in, as the engine says.
+	const coming = $derived((plan?.files ?? []).filter((f) => f.in));
+	// Of each group, how many come in.
+	const comingIn = $derived(coming.reduce((m, f) => m.set(f.group, (m.get(f.group) ?? 0) + 1), new Map<string, number>()));
+	// Picked from a group: those, and nothing else of it.
 	function pick(g: string, paths: string[]) {
 		const c = choice ?? { out: [], in: [], pick: [] };
 		const others = c.pick.filter((p) => groupOf.get(p) !== g);
 		picking = null;
-		rechoose({ ...c, pick: [...others, ...paths] });
+		rechoose({ ...c, pick: [...others, ...paths], out: [...without(c.out, g), g] });
 	}
 	const range = (g: ImportGroup) =>
 		g.first && g.last ? text.takenRange(takenDay(new Date(g.first)), takenDay(new Date(g.last))) : '';
@@ -431,7 +433,6 @@
 		<ImportPick
 			group={plan.groups.find((g) => g.folder === picking)!}
 			files={plan.files}
-			picked={pickedIn(picking)}
 			onpick={(paths) => pick(picking!, paths)}
 			onback={() => (picking = null)}
 		/>
@@ -474,9 +475,9 @@
 					<div class="table">
 						<div class="th"><span class="box"></span><span class="grow">{text.colFolder}</span><span class="kind">{text.colWhat}</span><span class="n">{text.colFiles}</span></div>
 						{#each plan.groups as g (g.folder)}
-							{@const picks = pickedIn(g.folder).length}
-							<div class="row group" class:out={!g.in}>
-								<input type="checkbox" checked={g.in} onchange={() => tick(g)} aria-label={g.folder} />
+							{@const some = g.in ? 0 : (comingIn.get(g.folder) ?? 0)}
+							<div class="row group" class:out={!g.in && !some}>
+								<input type="checkbox" checked={g.in} indeterminate={some > 0} onchange={() => tick(g)} aria-label={g.folder} />
 								<span class="grow what">
 									<span class="mono">{g.folder === '.' ? name : g.folder}</span>
 									<small>
@@ -485,13 +486,15 @@
 											: g.kind === 'project'
 												? text.whyProject(g.mark ?? '')
 												: g.kind === 'previews'
-													? text.whyPreviews(g.mark ?? '')
+													? g.only_here || g.originals
+														? text.whyOriginals(g.mark ?? '', g.originals ?? 0)
+														: text.whyPreviews(g.mark ?? '')
 													: text.whyUnsure}
 									</small>
-									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside(picks)}</button>{/if}
+									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
 								</span>
-								<span class="kind"><span class="tag {g.kind}">{text.groupKind[g.kind]}</span></span>
-								<span class="n count">{!g.in && picks ? `${picks} / ` : ''}{(g.photos + g.videos).toLocaleString('en')}</span>
+								<span class="kind"><span class="tag {g.kind}" class:some={some > 0}>{text.groupKind[g.kind]}</span></span>
+								<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{(g.photos + g.videos).toLocaleString('en')}</span>
 							</div>
 						{/each}
 					</div>
@@ -512,7 +515,7 @@
 				<h2>{text.whatHappens}</h2>
 				<dl>
 					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
-					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importAlsoOf(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
+					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
@@ -608,7 +611,7 @@
 						{#if photos > 0}<div><b>{photos.toLocaleString('en')}</b><span>{text.kindPhotos}</span></div>{/if}
 						{#if done.raw > 0}<div><b>{done.raw.toLocaleString('en')}</b><span>{text.kindRawOf}</span></div>{/if}
 						{#if done.videos > 0}<div><b>{done.videos.toLocaleString('en')}</b><span>{text.kindVideos}</span></div>{/if}
-						{#each Object.entries(done.shared ?? {}) as [person, n] (person)}<div><b>{n.toLocaleString('en')}</b><span>{text.importAlsoOf(person)}</span></div>{/each}
+						{#each Object.entries(done.shared ?? {}) as [person, n] (person)}<div><b>{n.toLocaleString('en')}</b><span>{text.importShared(person)}</span></div>{/each}
 						{#if done.albums}<div><b>{done.albums.toLocaleString('en')}</b><span>{text.kindAlbums}</span></div>{/if}
 						{#if done.guessed}<div><b>{done.guessed.toLocaleString('en')}</b><span>{text.kindEstimated}</span></div>{/if}
 						<div><b>{bytes(done.bytes)}</b><span>{text.onTheDisk}</span></div>
@@ -678,7 +681,10 @@
 		overflow-y: auto;
 		display: grid;
 		grid-template: minmax(100%, max-content) / 100%;
-		padding: 64px 40px 40px;
+		/* Its padding, for what sticks to its edges in ImportPick. */
+		--page-top: var(--space-64);
+		--page-foot: var(--space-40);
+		padding: var(--page-top) var(--space-40) var(--page-foot);
 	}
 	.step {
 		grid-area: 1 / 1;
@@ -923,8 +929,8 @@
 		background: var(--warn-soft);
 		color: var(--warn);
 	}
-	.tag.project,
-	.tag.previews {
+	.tag.project:not(.some),
+	.tag.previews:not(.some) {
 		background: var(--soft);
 		color: var(--muted);
 	}

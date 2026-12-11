@@ -322,7 +322,7 @@ export const text = {
 	toCopyEstimatedLead: 'Some files were compared without reading them whole. The copy checks each one by its content.',
 	importToCopy: 'to copy',
 	importInLibrary: 'already in your library',
-	importAlsoOf: (person: string) => `of them also ${person}'s, no extra space`,
+	importShared: (person: string) => `already in ${person}'s library · no extra space`,
 	importLeftOut: 'other files, left out',
 	importUnreadable: 'could not be read',
 	importFree: 'free on the library\'s disk',
@@ -339,10 +339,18 @@ export const text = {
 	nInLibrary: (n: number) => `${n.toLocaleString('en')} already in your library`,
 	whyProject: (mark: string) => `A project: ${mark} beside the images, most of them its own icons and pictures`,
 	whyPreviews: (app: string) => `${app}'s own previews of photos kept elsewhere`,
+	whyOriginals: (app: string, n: number) =>
+		`${app} previews · ` + (n ? `${n.toLocaleString('en')} have their original in Masters` : 'no original in Masters'),
 	whyUnsure: 'Images with no camera\'s date: scans, screenshots, photos sent or saved, maybe copies of yours',
-	groupKind: { photos: 'Photos', unsure: 'Unsure', project: 'Project', previews: 'Not photos' } as Record<string, string>,
-	choosePhotosInside: (n: number) => (n ? `Choose photos inside · ${n} picked` : 'Choose photos inside'),
+	groupKind: { photos: 'Photos', unsure: 'Unsure', project: 'Project', previews: 'Previews' } as Record<string, string>,
+	choosePhotosInside: 'Choose photos inside',
 	whichAreYours: 'Which of these are your photos?',
+	whichPreviews: 'Which previews come in?',
+	pickOnly: 'No other copy',
+	pickOriginals: 'Original in Masters',
+	pickAll: 'Select all',
+	pickNoneOf: 'Deselect all',
+	pixels: (w: number, h: number) => `${w} × ${h}`,
 	pickLead: (folder: string, kind: string) =>
 		kind === 'project'
 			? `${folder} is a project, so it stays out. The photos in it can still come in: tick them.`
