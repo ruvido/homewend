@@ -33,6 +33,9 @@ func Draw(img image.Image, e Edit) *image.NRGBA {
 		dev = newDeveloper(src, e.adjust, f)
 	}
 	dst := image.NewNRGBA(image.Rect(0, 0, f.w, f.h))
+	// Sharpen reads each px's neighbours as they came: the whole picture is
+	// made first, and developed after.
+	sharp := dev != nil && dev.was != nil
 	rows(f.h, func(from, to int) {
 		if e.crop != (crop{}) {
 			// In pieces: a turned row is a column of the photo, and px of one
@@ -48,11 +51,20 @@ func Draw(img image.Image, e Edit) *image.NRGBA {
 			if e.crop == (crop{}) {
 				copy(row, src.Pix[y*src.Stride:])
 			}
-			if dev != nil {
+			if sharp {
+				dev.keep(row, y)
+			} else if dev != nil {
 				dev.develop(row, y)
 			}
 		}
 	})
+	if sharp {
+		rows(f.h, func(from, to int) {
+			for y := from; y < to; y++ {
+				dev.develop(dst.Pix[y*dst.Stride:][:4*f.w], y)
+			}
+		})
+	}
 	return dst
 }
 

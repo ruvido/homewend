@@ -512,9 +512,11 @@ export const text = {
 		Whites: 'Whites',
 		Blacks: 'Blacks',
 		Warmth: 'Warmth',
+		Tint: 'Tint',
 		Vibrance: 'Vibrance',
 		BlackWhite: 'B&W',
 		Clarity: 'Clarity',
+		Sharpen: 'Sharpen',
 		Vignette: 'Vignette'
 	},
 	shapes: { Free: 'Free', Original: 'Original', Square: '1:1', FourFive: '4:5', ThreeTwo: '3:2', SixteenNine: '16:9' },

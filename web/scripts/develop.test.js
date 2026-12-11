@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { runnerImport } from 'vite';
 
 const { module } = await runnerImport('/src/lib/develop.ts', { configFile: false });
-const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped } = module;
+const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain } = module;
 
 // docs/edit.md, "Crop": X' = m0 X + m1 Y + m2, Y' = m3 X + m4 Y + m5, and the output's size.
 test('the frame lands where edit.md says', () => {
@@ -65,4 +65,24 @@ test('the frame stays on the photo: tilted, shaped, dragged past an edge', () =>
 	assert.ok(grown.w > 0.5 && grown.h > 0.5 && fits(grown, W, H));
 	// Flipped twice it is as it was.
 	assert.deepEqual(flipped(flipped({ ...tilted, turns: 1 })), { ...tilted, turns: 1 });
+});
+
+test('Tint and Sharpen are read, held to their ranges and written back', () => {
+	const e = readEdit({ adjust: { Tint: -40, Sharpen: 60 }, tools: 2 });
+	assert.deepEqual(JSON.parse(writeEdit(e)).adjust, { Tint: -40, Sharpen: 60 });
+	assert.deepEqual(readEdit({ adjust: { Tint: -300, Sharpen: -20 }, tools: 2 }).adjust, { Tint: -100 });
+});
+
+// docs/edit.md, a: Tint moves green alone, and the light stays where it was.
+test('Tint +100 lowers green on a grey and keeps its light', () => {
+	const enc = (l) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
+	const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+	const of117 = (n) => gain(tools.map((t) => (t === 'Tint' ? n : 0))).map((k) => Math.round(255 * enc(lin(117 / 255) * k)));
+	for (const n of [-1, -0.5, 0.5, 1]) {
+		const o = of117(n);
+		assert.ok(Math.abs(0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2] - 117) <= 2, `${n}: ${o}`);
+		assert.ok(o[0] === o[2] && (n > 0 ? o[1] < o[0] : o[1] > o[0]), `${n}: ${o}`);
+	}
+	// edit.md's Tint 100 of 117 grey, as the engine draws it.
+	assert.deepEqual(of117(1), [130, 111, 130]);
 });

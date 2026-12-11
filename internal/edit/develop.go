@@ -27,7 +27,7 @@ func enc(l float64) float64 {
 	return 1.055*math.Pow(l, 1/2.4) - 0.055
 }
 
-// Light is the luminance of r, g, b: of linear light, or, as Clarity and
+// Light is the luminance of r, g, b: of linear light, or, as Clarity, Sharpen and
 // Auto read it, of the encoded values.
 func Light(r, g, b float32) float32 { return wr*r + wg*g + wb*b }
 
@@ -50,6 +50,8 @@ func newTones(v [toolCount]float64) tones {
 	for i := range to {
 		to[i] /= from[i]
 	}
+	// Tint across it: green down towards magenta, up towards green, half a stop at most.
+	to[1] *= math.Exp2(-0.5 * v[tint])
 	keep := wr*to[0] + wg*to[1] + wb*to[2]
 	for i := range to {
 		t.gain[i] = to[i] / keep * t.stops
@@ -176,6 +178,13 @@ type developer struct {
 	dim      *table // Vignette's, by the square of the distance
 	stands   *table // Clarity's, by how far from the base: -255 to 255
 
+	// Sharpen's: how much of a px's difference from its four neighbours is
+	// added, of 1 a 255; and the light of the picture as it came, before any
+	// row of it is developed, the whole of it, so its neighbours are always
+	// the picture's own.
+	sharpen float32
+	was     []float32
+
 	base         []float32 // Clarity's, with its last column and row twice
 	baseW, baseH int
 	perX, perY   float64 // base px in a px
@@ -217,13 +226,17 @@ func newDeveloper(src *image.NRGBA, adjust [toolCount]int, f frame) *developer {
 			return v[clarity] * by / (1 + 4*math.Abs(by)) * 4
 		})
 	}
+	if adjust[sharpen] != 0 {
+		d.sharpen = d.v[sharpen] * 1.5 / 255
+		d.was = make([]float32, f.w*f.h)
+	}
 	if adjust[vignette] != 0 {
 		d.dim = newTable(func(x float64) float64 {
 			t := min(max((math.Sqrt(x)-0.4)/0.6, 0), 1)
 			return 1 - 0.6*v[vignette]*t*t*(3-2*t)
 		})
 	}
-	if !lifts && adjust[clarity] == 0 && adjust[vibrance] == 0 && adjust[blackWhite] == 0 && adjust[vignette] == 0 {
+	if !lifts && adjust[clarity] == 0 && adjust[vibrance] == 0 && adjust[blackWhite] == 0 && adjust[sharpen] == 0 && adjust[vignette] == 0 {
 		d.plain = new([3][256]byte)
 		for ch := range 3 {
 			for c := range 256 {
@@ -285,6 +298,15 @@ func blur(to, from []float32, lines, n, step int) {
 	}
 }
 
+// keep holds row y's light as it came, for Sharpen.
+func (d *developer) keep(row []byte, y int) {
+	was := d.was[y*d.f.w:][:d.f.w]
+	for x := range was {
+		p := row[4*x : 4*x+3 : 4*x+3]
+		was[x] = Light(float32(p[0]), float32(p[1]), float32(p[2]))
+	}
+}
+
 // develop works a row of what is kept, in place.
 func (d *developer) develop(row []byte, y int) {
 	if t := d.plain; t != nil {
@@ -311,6 +333,13 @@ func (d *developer) develop(row []byte, y int) {
 	midX, midY := float32(d.f.w)/2, float32(d.f.h)/2
 	downY := (float32(y) - midY) * (float32(y) - midY)
 	perR := steps / (midX*midX + midY*midY)
+
+	// The row and those either side as they came, the edge going on outside.
+	var up, here, down []float32
+	if d.was != nil {
+		w := d.f.w
+		up, here, down = d.was[max(y-1, 0)*w:][:w], d.was[y*w:][:w], d.was[min(y+1, d.f.h-1)*w:][:w]
+	}
 
 	for i := 0; i+4 <= len(row); i += 4 {
 		p := row[i : i+3 : i+3]
@@ -372,6 +401,12 @@ func (d *developer) develop(row []byte, y int) {
 			y := Light(lins.at(r*steps), lins.at(g*steps), lins.at(b*steps))
 			l := encs.at(float32(math.Sqrt(float64(y))) * steps)
 			r, g, b = l+(r-l)*colour, l+(g-l)*colour, l+(b-l)*colour
+		}
+		if here != nil {
+			x := i / 4
+			around := here[max(x-1, 0)] + here[min(x+1, len(here)-1)] + up[x] + down[x]
+			add := d.sharpen * (here[x] - around/4)
+			r, g, b = r+add, g+add, b+add
 		}
 		if dims != nil {
 			x := float32(i/4) - midX

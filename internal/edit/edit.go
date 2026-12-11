@@ -29,15 +29,17 @@ const (
 	whites
 	blacks
 	warmth
+	tint
 	vibrance
 	clarity
+	sharpen
 	vignette
 	blackWhite
 	toolCount
 )
 
 var toolNames = [toolCount]string{"Exposure", "Contrast", "Highlights", "Shadows", "Whites",
-	"Blacks", "Warmth", "Vibrance", "Clarity", "Vignette", "BlackWhite"}
+	"Blacks", "Warmth", "Tint", "Vibrance", "Clarity", "Sharpen", "Vignette", "BlackWhite"}
 
 // Edit is one edit. Two that draw the same picture are equal with ==, and the
 // zero one leaves the photo as it came.
@@ -95,11 +97,7 @@ func Parse(data []byte) (Edit, error) {
 		if err != nil {
 			return Edit{}, fmt.Errorf("edit: %s is not an integer", name)
 		}
-		low := -100
-		if tool == blackWhite {
-			low = 0
-		}
-		e.adjust[tool] = min(max(v, low), 100)
+		e.adjust[tool] = min(max(v, lowest(tool)), 100)
 	}
 	if raw, ok := fields["crop"]; ok {
 		if e.crop, err = parseCrop(raw); err != nil {
@@ -220,6 +218,14 @@ func parseCrop(raw json.RawMessage) (crop, error) {
 	return c, nil
 }
 
+// lowest is the least a tool goes to: those that only add start at 0.
+func lowest(tool int) int {
+	if tool == blackWhite || tool == sharpen {
+		return 0
+	}
+	return -100
+}
+
 // integer reads a JSON integer; one past an int's range is its end.
 func integer(raw json.RawMessage) (int, error) {
 	n, err := strconv.Atoi(string(raw))
@@ -246,11 +252,7 @@ func Adjusted(data []byte, adjust map[string]int) ([]byte, error) {
 	set := map[string]int{}
 	for name, v := range adjust {
 		if tool := slices.Index(toolNames[:], name); tool >= 0 {
-			low := -100
-			if tool == blackWhite {
-				low = 0
-			}
-			v = min(max(v, low), 100)
+			v = min(max(v, lowest(tool)), 100)
 		}
 		if v != 0 {
 			set[name] = v

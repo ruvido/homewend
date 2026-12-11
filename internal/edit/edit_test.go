@@ -36,6 +36,9 @@ var colourVectors = []struct{ settings, want string }{
 	{"Blacks -100", "0,0,0 19,0,0 117,117,117 114,147,132 215,169,139 58,121,228 236,19,192 255,255,255"},
 	{"Warmth 100", "0,0,0 68,39,13 132,114,91 130,137,99 229,155,103 91,117,173 255,59,141 255,250,201"},
 	{"Warmth -100", "0,0,0 52,40,27 103,118,145 101,141,158 181,159,164 70,121,255 204,60,221 227,255,255"},
+	{"Tint 100", "0,0,0 68,38,24 130,111,130 128,133,143 226,150,148 90,114,244 255,57,200 255,243,255"},
+	{"Tint -100", "0,0,0 52,42,17 104,122,104 102,146,113 182,164,118 70,125,196 205,63,160 227,255,227"},
+	{"Warmth 40, Tint 60", "0,0,0 68,38,19 131,113,113 129,135,124 228,152,129 90,116,214 255,58,175 255,246,248"},
 	{"Vibrance 100", "0,0,0 66,39,12 117,117,117 98,146,123 216,155,122 63,121,255 255,45,205 255,255,255"},
 	{"Vibrance -100", "0,0,0 54,41,28 117,117,117 132,134,133 192,161,144 97,119,174 188,75,155 255,255,255"},
 	{"BlackWhite 100", "0,0,0 44,44,44 117,117,117 134,134,134 168,168,168 124,124,124 133,133,133 255,255,255"},
@@ -192,13 +195,11 @@ func TestTables(t *testing.T) {
 		var v [toolCount]float64
 		e := Edit{}
 		for i := range e.adjust {
-			if i == clarity || i == vignette || r.IntN(2) == 0 {
+			// Those that read more than the px itself are tested by themselves.
+			if i == clarity || i == sharpen || i == vignette || r.IntN(2) == 0 {
 				continue
 			}
-			e.adjust[i] = r.IntN(201) - 100
-			if i == blackWhite {
-				e.adjust[i] = r.IntN(101)
-			}
+			e.adjust[i] = lowest(i) + r.IntN(101-lowest(i))
 			v[i] = float64(e.adjust[i]) / 100
 		}
 		tn := newTones(v)
@@ -342,6 +343,62 @@ func TestClarityOfATexture(t *testing.T) {
 	for y := range 200 {
 		for x := range 300 {
 			near(t, "turned", turned.NRGBAAt(199-y, 299-x), got.NRGBAAt(x, y), 1)
+		}
+	}
+}
+
+func TestTint(t *testing.T) {
+	for _, v := range []int{-100, -50, 50, 100} {
+		o := Draw(filled(1, 1, func(_, _ int) color.NRGBA { return grey(117) }), made(t, fmt.Sprintf("Tint %d", v), "")).NRGBAAt(0, 0)
+		if l := Light(float32(o.R), float32(o.G), float32(o.B)); math.Abs(float64(l)-117) > 2 {
+			t.Errorf("Tint %d: %v is %v light, not 117", v, o, l)
+		}
+		// Up is magenta, green below red and blue alike; down is green.
+		magenta := int(o.R) - int(o.G)
+		if apart(o.R, o.B) > 1 || (v > 0) != (magenta > 0) || max(magenta, -magenta) < 5*max(v, -v)/50 {
+			t.Errorf("Tint %d: %v", v, o)
+		}
+	}
+}
+
+func TestSharpen(t *testing.T) {
+	// An even grey stays as it is.
+	even := Draw(filled(5, 5, func(_, _ int) color.NRGBA { return grey(117) }), made(t, "Sharpen 100", ""))
+	for i := 0; i < len(even.Pix); i += 4 {
+		near(t, "even", even.NRGBAAt(i/4%5, i/4/5), grey(117), 0)
+	}
+	// An edge stands out, darker on its dark side and lighter on its light one.
+	step := filled(6, 1, func(x, _ int) color.NRGBA { return grey(byte(90 + 60*(x/3))) })
+	for v, want := range map[int][]byte{100: {90, 90, 68, 173, 150, 150}, 50: {90, 90, 79, 161, 150, 150}} {
+		got := Draw(step, made(t, fmt.Sprintf("Sharpen %d", v), ""))
+		for x, w := range want {
+			near(t, fmt.Sprint("the edge ", v, x), got.NRGBAAt(x, 0), grey(w), 1)
+		}
+	}
+
+	// Every px against its own neighbours as they came, across all the rows
+	// developed apart; and those of what is kept, turned.
+	src := noise(37, 300)
+	got := Draw(src, made(t, "Sharpen 70", ""))
+	light := func(x, y int) float64 {
+		c := src.NRGBAAt(min(max(x, 0), 36), min(max(y, 0), 299))
+		return wr*float64(c.R) + wg*float64(c.G) + wb*float64(c.B)
+	}
+	for y := range 300 {
+		for x := range 37 {
+			add := 0.7 * 1.5 * (light(x, y) - (light(x-1, y)+light(x+1, y)+light(x, y-1)+light(x, y+1))/4)
+			c := src.NRGBAAt(x, y)
+			want := color.NRGBA{A: c.A}
+			for ch, v := range []*uint8{&want.R, &want.G, &want.B} {
+				*v = byte(min(max(float64([3]uint8{c.R, c.G, c.B}[ch])+add+0.5, 0), 255))
+			}
+			near(t, fmt.Sprint(x, y), got.NRGBAAt(x, y), want, 1)
+		}
+	}
+	turned := Draw(src, made(t, "Sharpen 70", cropJSON(1, false, 0, 0, 0, 1, 1)))
+	for y := range 300 {
+		for x := range 37 {
+			near(t, "turned", turned.NRGBAAt(299-y, x), got.NRGBAAt(x, y), 0)
 		}
 	}
 }

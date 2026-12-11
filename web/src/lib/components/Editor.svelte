@@ -20,7 +20,7 @@
 	import ImageChoices from './ImageChoices.svelte';
 	import { blend, px, rise, swap } from '#lib/motion.js';
 	import { autoOf, getEdit, getFile, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
-	import { Developer, dragged, fitted, flipped, frameOf, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
+	import { Developer, dragged, fitted, flipped, frameOf, lowest, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
 	import { text } from '#lib/strings.js';
 	import { kept as keptAt } from '#lib/format.js';
 
@@ -34,8 +34,8 @@
 	// The panel's sections, as Photomator groups its adjustments.
 	const sections = [
 		{ id: 'light', tools: ['Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks'] },
-		{ id: 'color', tools: ['Warmth', 'Vibrance', 'BlackWhite'] },
-		{ id: 'effects', tools: ['Clarity', 'Vignette'] }
+		{ id: 'color', tools: ['Warmth', 'Tint', 'Vibrance', 'BlackWhite'] },
+		{ id: 'effects', tools: ['Clarity', 'Sharpen', 'Vignette'] }
 	] as const satisfies { id: keyof typeof text.sections; tools: Tool[] }[];
 	// Every section open: the panel scrolls when the window is short.
 	let opened = $state({ light: true, color: true, effects: true });
@@ -580,11 +580,10 @@
 								{#if s.id === 'light'}<ToolbarButton small icon="magic" label={text.auto} pressed={autoOn} disabled={!ready} title={text.withKey(text.auto, text.keys.auto)} onclick={toggleAuto} />{/if}
 							{/snippet}
 							{#each s.tools as t (t)}
-								{@const lo = t === 'BlackWhite' ? 0 : -100}
 								<Slider
 									label={text.tools[t]}
 									value={edit.adjust[t] ?? 0}
-									min={lo}
+									min={lowest(t)}
 									track={tracks[t]}
 									disabled={!ready}
 									oninput={(v) => setTool(t, v)}

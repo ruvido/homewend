@@ -7,8 +7,10 @@
 // probe, within the tolerance edit.md gives.
 
 /** The tools, in the phone's order and by their names in an edit. */
-export const tools = ['Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks', 'Warmth', 'Vibrance', 'BlackWhite', 'Clarity', 'Vignette'] as const;
+export const tools = ['Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks', 'Warmth', 'Tint', 'Vibrance', 'BlackWhite', 'Clarity', 'Sharpen', 'Vignette'] as const;
 export type Tool = (typeof tools)[number];
+/** The least a tool goes to: those that only add start at 0. */
+export const lowest = (t: Tool) => (t === 'BlackWhite' || t === 'Sharpen' ? 0 : -100);
 /** What the editor holds the frame to; never changes the picture. */
 export const shapes = ['Free', 'Original', 'Square', 'FourFive', 'ThreeTwo', 'SixteenNine'] as const;
 export type Shape = (typeof shapes)[number];
@@ -44,7 +46,7 @@ export function readEdit(value: unknown, turn = 0): Edit {
 	const int = (x: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.trunc(Number(x)) || 0));
 	const adjust: Edit['adjust'] = {};
 	for (const t of tools) {
-		const n = int(v.adjust?.[t], t === 'BlackWhite' ? 0 : -100, 100);
+		const n = int(v.adjust?.[t], lowest(t), 100);
 		if (n) adjust[t] = n;
 	}
 	const crop = v.crop
@@ -203,13 +205,13 @@ export function dragged(c: Crop, W: number, H: number, hx: number, hy: number, d
 	return towards(c, framed(c, f, [cx, cy], fw, fh), W, H);
 }
 
-// The shader: docs/edit.md, "The order", a to g, each px of what is drawn.
+// The shader: docs/edit.md, "The order", a to h, each px of what is drawn.
 const fragment = `#version 300 es
 precision highp float;
 uniform sampler2D photo, base;
 uniform vec2 size, frameSize;
 uniform mat3 toPhoto, toFrame;
-uniform float v[11];
+uniform float v[13];
 uniform vec3 gain;
 uniform float stops, white, height, steep;
 uniform bool cropping;
@@ -263,26 +265,34 @@ void main() {
 	for (int i = 0; i < 3; i++) e[i] = enc(lin(c[i]) * gain[i]);
 	if (v[2] != 0.0 || v[3] != 0.0) e *= lift(max(max(e.r, e.g), e.b));
 	e = vec3(curve(e.r), curve(e.g), curve(e.b));
-	if (v[9] != 0.0) {
+	if (v[10] != 0.0) {
 		float d = dot(W, c) - texture(base, uv).r, m = dot(W, e);
-		e += v[9] * d / (1.0 + 4.0 * abs(d)) * 4.0 * m * (1.0 - m);
+		e += v[10] * d / (1.0 + 4.0 * abs(d)) * 4.0 * m * (1.0 - m);
 	}
-	if (v[7] != 0.0) {
+	if (v[8] != 0.0) {
 		float top = max(max(e.r, e.g), e.b), low = min(min(e.r, e.g), e.b);
 		float hue = top == e.r && low == e.b && top > low ? (e.g - e.b) / (top - low) : 0.0;
-		float s = 1.0 + v[7] * clamp(1.0 - (top - low), 0.0, 1.0) * (1.0 - 2.4 * hue * (1.0 - hue));
+		float s = 1.0 + v[8] * clamp(1.0 - (top - low), 0.0, 1.0) * (1.0 - 2.4 * hue * (1.0 - hue));
 		float g = dot(W, e);
 		e = g + (e - g) * s;
 	}
-	if (v[8] != 0.0) {
+	if (v[9] != 0.0) {
 		vec3 k = clamp(e, 0.0, 1.0);
 		float g = enc(dot(W, vec3(lin(k.r), lin(k.g), lin(k.b))));
-		e = g + (e - g) * (1.0 - v[8]);
+		e = g + (e - g) * (1.0 - v[9]);
 	}
-	if (v[10] != 0.0) {
+	if (v[11] != 0.0) {
+		// The four neighbours one px of the picture loaded away, along the frame's sides.
+		vec2 texel = 1.0 / vec2(textureSize(photo, 0));
+		vec2 across = normalize(toPhoto[0].xy) * texel, down = normalize(toPhoto[1].xy) * texel;
+		float around = dot(W, texture(photo, uv - across).rgb) + dot(W, texture(photo, uv + across).rgb)
+			+ dot(W, texture(photo, uv - down).rgb) + dot(W, texture(photo, uv + down).rgb);
+		e += 1.5 * v[11] * (dot(W, c) - around / 4.0);
+	}
+	if (v[12] != 0.0) {
 		vec2 at = floor((toFrame * px).xy) - frameSize / 2.0;
 		float t = clamp((length(at) / (length(frameSize) / 2.0) - 0.4) / 0.6, 0.0, 1.0);
-		e *= 1.0 - 0.6 * v[10] * t * t * (3.0 - 2.0 * t);
+		e *= 1.0 - 0.6 * v[12] * t * t * (3.0 - 2.0 * t);
 	}
 	color = vec4(clamp(e, 0.0, 1.0), src.a);
 }`;
@@ -297,6 +307,14 @@ function daylight(m: number) {
 	const y = -3 * x * x + 2.87 * x - 0.275;
 	const X = x / y, Z = (1 - x - y) / y;
 	return [3.2404542 * X - 1.5371385 - 0.4985314 * Z, -0.969266 * X + 1.8760108 + 0.041556 * Z, 0.0556434 * X - 0.2040259 + 1.0572252 * Z];
+}
+/** Exposure, Warmth and Tint: what each channel's linear light is multiplied by (edit.md, a); v by tool. */
+export function gain(v: number[]) {
+	const stops = Math.pow(2, 4 * v[0]);
+	const m0 = 1000000 / 6504, from = daylight(m0), to = daylight(m0 + 75 * v[6]);
+	const q = to.map((x, i) => (x / from[i]) * (i === 1 ? Math.pow(2, -0.5 * v[7]) : 1));
+	const keep = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
+	return q.map((x) => (x / keep) * stops);
 }
 const enc = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 
@@ -468,16 +486,13 @@ export class Developer {
 		gl.uniform1i(this.at('cropping'), cropping ? 1 : 0);
 		const v = tools.map((t) => (e.adjust[t] ?? 0) / 100);
 		gl.uniform1fv(this.at('v'), v);
-		// a: Exposure and Warmth, worked once per edit.
+		// a: Exposure, Warmth and Tint, worked once per edit.
 		const stops = Math.pow(2, 4 * v[0]);
-		const m0d = 1000000 / 6504, from = daylight(m0d), to = daylight(m0d + 75 * v[6]);
-		const q = to.map((x, i) => x / from[i]);
-		const keep = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
-		gl.uniform3f(this.at('gain'), (q[0] / keep) * stops, (q[1] / keep) * stops, (q[2] / keep) * stops);
+		gl.uniform3fv(this.at('gain'), gain(v));
 		gl.uniform1f(this.at('stops'), stops);
 		gl.uniform1f(this.at('steep'), Math.pow(2.5, v[1]));
 		gl.uniform1f(this.at('white'), enc(stops));
-		if (v[9]) this.ensureBase();
+		if (v[10]) this.ensureBase();
 		gl.viewport(0, 0, cw, ch);
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT);
