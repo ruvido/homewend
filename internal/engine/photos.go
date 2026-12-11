@@ -294,7 +294,8 @@ func Photos(s Settings, year, album string, noDate bool, view string, limit int)
 	}
 	f := library.Filter{Year: year, NoDate: noDate, Limit: limit, Hidden: s.Hidden, Copies: true}
 	if id, ok := strings.CutPrefix(album, library.ImportPlace); ok {
-		f.Import = id
+		// What it placed, whoever's: a hidden person's photos too.
+		f.Import, f.Hidden = id, nil
 	} else if phone, id, folder := library.FolderPlace(album); folder {
 		if f.Only, err = c.InFolder(phone, id); err != nil {
 			return PhotoList{}, err

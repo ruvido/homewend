@@ -27,11 +27,17 @@
 	let running = $state('');
 	const readRunning = () => getImport().then((s) => (running = s.running ? (s.record ?? '') : ''), () => {});
 	// Read again as the library changes: an import running, a download.
+	// Its counts on a large library cost: once in a while, not each second.
+	let later: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
 		void app.libraryMoved;
 		untrack(() => {
-			getImports().then((l) => (records = l), () => (records ??= []));
 			readRunning();
+			if (later) return;
+			later = setTimeout(() => {
+				later = undefined;
+				getImports().then((l) => (records = l), () => (records ??= []));
+			}, records === null ? 0 : 2000);
 		});
 	});
 
@@ -253,7 +259,10 @@
 			// One stopped may have placed nothing: no change says it.
 			if (running) readRunning();
 		}, 1000);
-		return () => clearInterval(t);
+		return () => {
+			clearInterval(t);
+			clearTimeout(later);
+		};
 	});
 	function since(iso: string) {
 		const s = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));

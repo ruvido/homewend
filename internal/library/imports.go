@@ -31,6 +31,7 @@ CREATE TABLE import_photos (
   photo  INTEGER NOT NULL REFERENCES library_photos(id),
   PRIMARY KEY (import, photo)
 ) WITHOUT ROWID;
+CREATE INDEX import_photos_by_photo ON import_photos(photo);
 `
 
 // What an import brought in from.
@@ -66,16 +67,30 @@ type ImportRecord struct {
 // Record keeps r, once: one kept already is left as it is, its date
 // the first run's. Kept new, the files of r's profile named in had become
 // its own: what its runs brought before imports were kept, found by name as
-// Verify finds them (Manifest.Names).
+// Verify finds them (Manifest.Names): a file of that name placed by
+// another import is taken for its own, one renamed on a clash is missed.
+// An import with no id is not kept.
 func (c *Catalog) Record(r ImportRecord, had map[string]bool) error {
+	if r.ID == "" {
+		return nil
+	}
 	return c.inTx(func(tx *sql.Tx) error {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO imports (id, kind, name, source, profile, at, ended) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			r.ID, r.Kind, r.Name, r.Source, r.Profile, r.At.UnixMilli(), r.Ended)
 		if err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 || len(had) == 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			// Recorded first from what a download left, without its account.
+			_, err := tx.Exec(`UPDATE imports SET source = ? WHERE id = ? AND source = ''`, r.Source, r.ID)
+			return err
+		}
+		if len(had) == 0 {
+			return nil
 		}
 		list, err := json.Marshal(slices.Collect(maps.Keys(had)))
 		if err != nil {
@@ -94,8 +109,9 @@ func (c *Catalog) EndImport(id string) error {
 	return err
 }
 
-// Imports are the imports kept, newest first: a takeout always, as Google
-// lists it whatever it placed; another only once it placed a photo.
+// Imports are the imports kept, newest first: a download from Google
+// always, as Google lists it whatever it placed (it alone has no name);
+// another only once it placed a photo.
 func (c *Catalog) Imports() ([]ImportRecord, error) {
 	list := []ImportRecord{}
 	if kept, err := hasTable(c.db, "imports"); err != nil || !kept {
@@ -105,7 +121,7 @@ func (c *Catalog) Imports() ([]ImportRecord, error) {
 		FROM imports i LEFT JOIN (SELECT m.import, COUNT(*) AS n, SUM(`+aVideo+`) AS videos
 		  FROM import_photos m JOIN library_photos ON id = m.photo
 		  WHERE NOT `+away+` AND `+c.still("library_photos")+` GROUP BY m.import) s ON s.import = i.id
-		WHERE i.kind = ? OR EXISTS (SELECT 1 FROM import_photos WHERE import = i.id)
+		WHERE (i.kind = ? AND i.name = '') OR EXISTS (SELECT 1 FROM import_photos WHERE import = i.id)
 		ORDER BY i.at DESC, i.id`, ImportTakeout)
 	if err != nil {
 		return nil, fmt.Errorf("reading the imports: %w", err)

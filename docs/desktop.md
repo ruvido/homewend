@@ -96,7 +96,8 @@ see.
 Imports lists every takeout and every folder or card you imported, newest
 first. Click one to see the photos and videos it brought into your library;
 the ones you already had are not part of it. Folders and cards imported with
-an earlier version are not listed.
+an earlier version are not listed, nor are takeouts imported then from zips
+you downloaded yourself.
 
 A takeout says what Google holds for the account, and what of it is already
 on your disk:
