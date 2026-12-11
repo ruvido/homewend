@@ -324,6 +324,39 @@ func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
 	}
 }
 
+// An Aperture 2 version's file, as one of a library of 2009 has it (photos in
+// .approject folders, every record "version" 74): the same keys as Aperture
+// 3's at its top, nested ones of the same names below, a colour label of -1
+// beside the rating, and no flag, which Aperture 2 did not have. The rating
+// and the rotation are set here; that library's are all 0.
+func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
+	data := plistOf(`<key>RKImageAdjustments</key><array><dict><key>imageOperationDictionary</key><dict>
+<key>RKImageOperationClassName</key><string>RKRawDecodeOperation</string></dict>
+<key>index</key><integer>0</integer><key>version</key><integer>74</integer></dict></array>
+<key>colorLabelIndex</key><integer>-1</integer>
+<key>exifProperties</key><dict><key>ImageDate</key><date>2008-07-04T18:34:52Z</date><key>CaptureDayOfMonth</key><real>4</real></dict>
+<key>fileName</key><string>CRW_0001 - 2008-07-04 at 11-34-52.CRW</string>
+<key>imageDate</key><date>2008-07-04T18:34:52Z</date>
+<key>imageTimeZoneName</key><string>America/Los_Angeles</string>
+<key>mainRating</key><integer>%s</integer>
+<key>projectUuid</key><string>74ombbeaTDWnbB4jNVeTJQ</string>
+<key>rotation</key><integer>90</integer>
+<key>uuid</key><string>DAfizze7RJa/pqI8HJdrsg</string>
+<key>version</key><integer>74</integer>
+<key>versionNumber</key><integer>1</integer>`)
+	for rating, want := range map[string]AppMarks{"0": {}, "4": {Favorite: true}, "-1": {Archived: true}} {
+		v, ok := apertureVersionOf([]byte(strings.Replace(string(data), "%s", rating, 1)))
+		if !ok || v.UUID != "DAfizze7RJa/pqI8HJdrsg" || v.Project != "74ombbeaTDWnbB4jNVeTJQ" || v.Zone != "America/Los_Angeles" ||
+			!v.Date.Equal(time.Date(2008, 7, 4, 18, 34, 52, 0, time.UTC)) || v.Rotation == nil || *v.Rotation != 90 || v.Flagged {
+			t.Fatalf("rating %s: read %+v, %v", rating, v, ok)
+		}
+		var m apertureMarks
+		if m.add(v); m.marks() != want {
+			t.Errorf("rating %s: marks %+v, want %+v", rating, m.marks(), want)
+		}
+	}
+}
+
 // A stop asked for while a library is being read ends the read.
 func TestReadingALibraryStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

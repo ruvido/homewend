@@ -53,9 +53,9 @@ type apertureAlbum struct {
 	Keys   []string `plist:"KeyList"`
 }
 
-// apertureVersion is what a version's file says of it. Its marks have the
-// names of Aperture 3's records, which keeps a version's file too; a file
-// without them gives a photo none.
+// apertureVersion is what a version's file says of it. Aperture 2 and 3
+// write the same keys (read on a library of each); Aperture 2 has no flag.
+// A file without them gives a photo no marks.
 type apertureVersion struct {
 	UUID    string    `plist:"uuid"`
 	Project string    `plist:"projectUuid"`
