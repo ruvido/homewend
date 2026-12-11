@@ -102,10 +102,14 @@ func (c *Catalog) keepGiven(k Key, version string) error {
 
 // pairs are the files of a folder the library knows as previews and
 // originals of each other, by path: an original whose previews are in the
-// library (replaces), and a preview whose original is (original).
+// library (replaces), and a preview whose original is (original). given
+// are the versions that gave their marks to a photo already, by its hash
+// and the version (keepGiven), read once when there is a preview of an
+// original in.
 type pairs struct {
 	replaces map[string][]libraryPreview
 	original map[string]Key
+	given    map[[2]string]bool
 }
 
 // libraryPreview is a photo of the library that came in as a preview.
@@ -202,7 +206,7 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	for _, m := range matches {
 		want = append(want, m.preview, m.original)
 	}
-	seen := hashes.glance(ctx, want, emit)
+	seen := hashes.glance(ctx, want, &f.compared, emit)
 	if err := ctx.Err(); err != nil {
 		return p, err
 	}
@@ -211,7 +215,27 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 			m.pair()
 		}
 	}
-	return p, nil
+	if len(p.original) == 0 {
+		return p, nil
+	}
+	p.given = map[[2]string]bool{}
+	// A catalog not brought up to date, opened to be read, has none.
+	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
+		return p, err
+	}
+	rows, err := c.db.Query(`SELECT l.hash, g.version FROM marks_given g JOIN library_photos l ON l.id = g.photo WHERE l.profile = ?`, profile)
+	if err != nil {
+		return p, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var given [2]string
+		if err := rows.Scan(&given[0], &given[1]); err != nil {
+			return p, err
+		}
+		p.given[given] = true
+	}
+	return p, rows.Err()
 }
 
 // originalsOf finds the library's photos of the names of masters, no
@@ -447,18 +471,11 @@ func (p previewOf) showOn(item Item) Item {
 
 // previewGives are the marks p, a preview with marks m, gives the photo k
 // of the library at root, its original: as the app showed it (showOn),
-// those it has not (newMarks); none when its version gave them already.
-func (c *Catalog) previewGives(k Key, root string, p *previewOf, m AppMarks) (AppMarks, error) {
-	if p.version != "" {
-		// A catalog not brought up to date, opened to be read, has none.
-		if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
-			return AppMarks{}, err
-		}
-		var given bool
-		if err := c.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM marks_given g JOIN library_photos l ON l.id = g.photo
-			WHERE l.hash = ? AND l.profile = ? AND g.version = ?)`, k.Hash, k.Profile, p.version).Scan(&given); err != nil || given {
-			return AppMarks{}, err
-		}
+// those it has not (newMarks); none when its version gave them already
+// (pairs.given).
+func (c *Catalog) previewGives(k Key, root string, p *previewOf, m AppMarks, given map[[2]string]bool) (AppMarks, error) {
+	if p.version != "" && given[[2]string{k.Hash, p.version}] {
+		return AppMarks{}, nil
 	}
 	file, _, err := c.PathOf(k)
 	if err != nil {
@@ -468,14 +485,18 @@ func (c *Catalog) previewGives(k Key, root string, p *previewOf, m AppMarks) (Ap
 }
 
 // givePreview gives the photo k what its preview p, with marks m, gives it
-// (previewGives), and keeps that p's version gave them.
-func (c *Catalog) givePreview(k Key, root string, p *previewOf, m AppMarks) error {
-	given, err := c.previewGives(k, root, p, m)
+// (previewGives), and keeps that p's version gave them, in given too: a
+// second copy of its library in the same folder gives nothing again.
+func (c *Catalog) givePreview(k Key, root string, p *previewOf, m AppMarks, given map[[2]string]bool) error {
+	marks, err := c.previewGives(k, root, p, m, given)
 	if err != nil {
 		return err
 	}
-	if err := c.setMarks(k, given); err != nil {
+	if err := c.setMarks(k, marks); err != nil {
 		return err
+	}
+	if p.version != "" {
+		given[[2]string{k.Hash, p.version}] = true
 	}
 	return c.keepGiven(k, p.version)
 }

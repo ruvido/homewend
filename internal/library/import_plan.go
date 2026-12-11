@@ -552,7 +552,7 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 					file.held.Elsewhere = ""
 				}
 				if item, ok := paired[p]; ok {
-					if file.gives, err = catalog.previewGives(Key{file.hash, opt.Profile}, opt.Root, item.preview, item.Marks); err != nil {
+					if file.gives, err = catalog.previewGives(Key{file.hash, opt.Profile}, opt.Root, item.preview, item.Marks, pairs.given); err != nil {
 						return nil, err
 					}
 				}

@@ -342,14 +342,22 @@
 	const counted = $derived(im && im.of > 0 ? (im.n - 1 + fileShare) / im.of : 0);
 	const catalog = $derived(im?.stage === 'catalog');
 	const comparing = $derived(im?.stage === 'compare');
-	// A look's one bar, in parts: an app's records, its previews compared with their originals, then the files read.
-	const looked = $derived.by(() => {
+	// A look's one bar: an app's records its first third; the rest halved between its previews compared and the files read, or all the files' when none are, as that is known only once they are.
+	const looking = $derived.by(() => {
 		if (!im) return 0;
-		const parts = im.catalogued ? 3 : im.compared ? 2 : 1;
-		if (catalog) return im.n / im.of / parts;
-		if (comparing) return ((im.catalogued ? 1 : 0) + im.n / im.of) / parts;
-		return (parts - 1 + counted) / parts;
+		if (catalog) return im.n / im.of / 3;
+		const from = im.catalogued ? 1 / 3 : 0;
+		if (comparing) return from + ((im.n / im.of) * (1 - from)) / 2;
+		const reading = im.compared ? from + (1 - from) / 2 : from;
+		return reading + counted * (1 - reading);
 	});
+	// The pictures compared are counted on in two runs, their total growing with the second: the bar stays where it got to.
+	let lookedMost = $state(0);
+	$effect(() => {
+		const now = view === 'reading' ? looking : 0;
+		if (now === 0 || now > untrack(() => lookedMost)) lookedMost = now;
+	});
+	const looked = $derived(Math.max(looking, lookedMost));
 	// The photos are in; what their app kept beside them is copied last, its files counted apart.
 	const finishing = $derived(im?.stage === 'keep');
 	const share = $derived(finishing ? 1 : takeout ? (im!.bytes > 0 ? im!.moved / im!.bytes : 0) : looked);

@@ -67,8 +67,10 @@ func sightOf(path string, look *edit.Look) sight {
 type glances map[sight]glance
 
 // glance sees the sights of want, on every core at once, and keeps them in
-// h: a look again does not see them twice. emit hears each seen, N of Of.
-func (h Hashes) glance(ctx context.Context, want []sight, emit progress.Func) glances {
+// h: a look again does not see them twice. emit hears each seen, N of Of,
+// counted on from seenBefore, the pictures the look saw before, which grows
+// by those seen here: one count for the whole look.
+func (h Hashes) glance(ctx context.Context, want []sight, seenBefore *int, emit progress.Func) glances {
 	seen := glances{}
 	todo := map[sight]bool{}
 	for _, s := range want {
@@ -113,14 +115,15 @@ func (h Hashes) glance(ctx context.Context, want []sight, emit progress.Func) gl
 		wg.Wait()
 		close(results)
 	}()
-	n := 0
+	from, n := *seenBefore, 0
+	*seenBefore += len(todo)
 	for r := range results {
 		if r.ok {
 			seen[r.s] = r.g
 		}
 		h.keepGlance(r.s, r.g, r.ok)
 		n++
-		emit.Emit(progress.Event{Stage: progress.Compare, N: n, Of: len(todo)})
+		emit.Emit(progress.Event{Stage: progress.Compare, N: from + n, Of: from + len(todo)})
 	}
 	return seen
 }

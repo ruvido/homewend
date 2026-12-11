@@ -209,7 +209,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			// A preview of an original in already: the original takes its
 			// marks and its look, as it does coming in after it.
 			if _, paired := pairs.original[item.Path]; paired && item.preview != nil {
-				if err := catalog.givePreview(key, root, item.preview, item.Marks); err != nil {
+				if err := catalog.givePreview(key, root, item.preview, item.Marks, pairs.given); err != nil {
 					return done, err
 				}
 			}

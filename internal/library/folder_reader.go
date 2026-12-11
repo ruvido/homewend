@@ -77,6 +77,9 @@ type Folder struct {
 	// aperture3 are the previews of Aperture 3 libraries whose original is
 	// outside them, until the whole folder is read (resolveAperture3).
 	aperture3 []aperture3Preview
+	// compared are the pictures seen so far, which the look's next
+	// comparison counts on from (Hashes.glance).
+	compared int
 }
 
 // AppLibrary is a photo app's library in a folder: where, and whose
