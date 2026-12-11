@@ -59,7 +59,13 @@ func LookAt(ctx context.Context, dir string, opt library.PlanOptions, emit progr
 			return nil, err
 		}
 	}
-	dir, folder, err := readFolder(ctx, dir, opt.Hashes, emit)
+	compared := 0
+	dir, folder, err := readFolder(ctx, dir, opt.Hashes, func(e progress.Event) {
+		if e.Stage == progress.Compare {
+			compared = e.N
+		}
+		emit.Emit(e)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +79,14 @@ func LookAt(ctx context.Context, dir string, opt library.PlanOptions, emit progr
 	if catalog != nil {
 		defer catalog.Close()
 	}
-	look, err := library.LookAt(ctx, dir, folder, catalog, opt, emit)
+	// Continue the folder's picture count when comparing with the library.
+	look, err := library.LookAt(ctx, dir, folder, catalog, opt, func(e progress.Event) {
+		if e.Stage == progress.Compare {
+			e.N += compared
+			e.Of += compared
+		}
+		emit.Emit(e)
+	})
 	// A card taken out while it is read is said as during the copy: its
 	// files read after are only unreadable, not an error.
 	if _, gone := os.Stat(dir); gone != nil && !errors.Is(err, context.Canceled) {

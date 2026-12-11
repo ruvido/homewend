@@ -82,8 +82,7 @@ type ImportState struct {
 	Catalogued int `json:"catalogued,omitempty"`
 	// Compared are the pictures a look compared, an app's previews and
 	// originals, before its files are read.
-	Compared    int `json:"compared,omitempty"`
-	compareFrom int
+	Compared int `json:"compared,omitempty"`
 	// Filed are the files in the library and checked, by year and month;
 	// year "" month 0, the undated. A copy carried on after its card came
 	// out goes on counting.
@@ -353,19 +352,9 @@ func (s *ImportState) record(e progress.Event) {
 		if s.Kind != "plan" {
 			return
 		}
-		switch {
-		case e.Stage == progress.Catalog:
+		if e.Stage == progress.Catalog {
 			s.Catalogued = e.Of
-		case s.Stage == progress.Compare && e.N == 1:
-			// Its library's previews, then the originals already in: one
-			// count, run on. The two runs follow each other, nothing
-			// between them (ReadFolder ends, LookAt starts with them).
-			s.compareFrom = s.Of
-		case s.Stage != progress.Compare:
-			s.compareFrom = 0
-		}
-		if e.Stage == progress.Compare {
-			e.N, e.Of = s.compareFrom+e.N, s.compareFrom+e.Of
+		} else {
 			s.Compared = e.Of
 		}
 		s.Stage, s.N, s.Of = e.Stage, e.N, e.Of
