@@ -617,7 +617,7 @@
 					<PrimaryButton onclick={() => goto('/library')}>{text.seeLibraryNow}</PrimaryButton>
 					{#if done && placed > 0}<SecondaryButton onclick={() => lookAt(null, true)}>{text.anyDatesWrong}</SecondaryButton>{/if}
 				</div>
-				{#if done && placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} />{/if}
+				{#if done && placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} more={false} />{/if}
 				{#if done && ((done.left_out?.length ?? 0) > 0 || done.deleted > 0 || done.in_library > 0)}
 					<div class="out">
 						<span class="outhead">{text.notCopied}</span>

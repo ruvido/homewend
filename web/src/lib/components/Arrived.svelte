@@ -13,7 +13,8 @@
 	import { askAgain } from '#lib/retry.js';
 	import { text } from '#lib/strings.js';
 
-	let { label, photos }: { label: string; photos: GridPhoto[] } = $props();
+	// more: photos may still come. Once none will, the empty tiles go.
+	let { label, photos, more = true }: { label: string; photos: GridPhoto[]; more?: boolean } = $props();
 
 	const TILES = 6;
 	// Each tile: the photo on it, and the one it fades from.
@@ -71,6 +72,7 @@
 	</div>
 	<div class="tiles">
 		{#each tiles as t, i (i)}
+			{#if more || t.now}
 			<button class="tile" disabled={!t.now} aria-label={t.now?.name} onclick={() => t.now && view(t.now)}>
 				{#if t.was}<img src={pictureOf(t.was)} alt="" style:transform={turned(t.was)} />{/if}
 				{#if t.now}
@@ -80,6 +82,7 @@
 				{/if}
 				{#if !t.now || (!t.was && !loaded.has(t.now.id))}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}
 			</button>
+			{/if}
 		{/each}
 	</div>
 </div>
