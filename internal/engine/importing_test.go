@@ -218,13 +218,14 @@ func TestACardTakenOutWhileReadIsSaid(t *testing.T) {
 	if _, err := PlanImport(context.Background(), card, library.PlanOptions{Profile: "ron"}, nil); !errors.As(err, &gone) {
 		t.Errorf("gone before: %v", err)
 	}
-	if _, err := Import(context.Background(), card, "ron", library.ImportOptions{}, nil); !errors.As(err, &gone) {
+	if _, err := Import(context.Background(), card, "ron", "", library.ImportOptions{}, nil); !errors.As(err, &gone) {
 		t.Errorf("gone before the copy: %v", err)
 	}
 }
 
 // Carried on with the card still out, a copy stays a card's, and what came
-// in before it went out is still what the screen shows.
+// in before it went out is still what the screen shows, kept as the same
+// import.
 func TestACopyCarriedOnWithTheCardOutKeepsWhatCameIn(t *testing.T) {
 	config(t)
 	if err := SetDefaultLibrary(t.TempDir()); err != nil {
@@ -232,7 +233,7 @@ func TestACopyCarriedOnWithTheCardOutKeepsWhatCameIn(t *testing.T) {
 	}
 	gone := filepath.Join(t.TempDir(), "EOS_DIGITAL")
 	before := &library.Imported{Placed: 300}
-	im := Importing{state: ImportState{ImportAsk: ImportAsk{Dir: gone}, Kind: "import", Card: true, Imported: before, Problem: "taken-out", Error: "taken out"}}
+	im := Importing{state: ImportState{ImportAsk: ImportAsk{Dir: gone}, Kind: "import", Card: true, Imported: before, Problem: "taken-out", Error: "taken out", Record: "eos"}}
 	if err := im.Import(ImportAsk{Dir: gone, Profile: "ron"}); err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +243,9 @@ func TestACopyCarriedOnWithTheCardOutKeepsWhatCameIn(t *testing.T) {
 	}
 	if s.Imported == nil || s.Imported.Placed != 300 {
 		t.Errorf("came in: %+v, want the 300 from before", s.Imported)
+	}
+	if s.Record != "eos" {
+		t.Errorf("kept as %q, want the import carried on", s.Record)
 	}
 	// A new look at it has no plan but its own.
 	im.state.Plan = &library.ImportPlan{Photos: 7}
@@ -364,7 +368,7 @@ func TestArrivedAreTheCopysOwn(t *testing.T) {
 	}
 	before := filepath.Join(t.TempDir(), "laptop")
 	write(before, "A.JPG", "a")
-	if _, err := Import(context.Background(), before, "ron", library.ImportOptions{}, nil); err != nil {
+	if _, err := Import(context.Background(), before, "ron", "", library.ImportOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var im Importing

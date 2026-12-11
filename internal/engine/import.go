@@ -5,11 +5,13 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
@@ -84,7 +86,8 @@ func LookAt(ctx context.Context, dir string, opt library.PlanOptions, emit progr
 // copied and read back, or with how.Link given a second name on the
 // library's disk. dir is not changed. ctx stops it between two files. The
 // room on the library's disk is checked here: how.Fits is not the caller's.
-func Import(ctx context.Context, dir, profile string, how library.ImportOptions, emit progress.Func) (library.Imported, error) {
+// The photos placed are kept as the import id's; "" is a new one.
+func Import(ctx context.Context, dir, profile, id string, how library.ImportOptions, emit progress.Func) (library.Imported, error) {
 	// A profile is a folder of the library: a name like "../x" would put
 	// photos outside it, or into the folder being imported.
 	if err := CheckProfile(profile); err != nil {
@@ -92,7 +95,9 @@ func Import(ctx context.Context, dir, profile string, how library.ImportOptions,
 	}
 	// The photos' badge: the card's name, or the folder's, as the person
 	// put it in or chose it.
-	source := sourceOf(dir)
+	c, card := cardAt(dir)
+	top := topOf(dir, c, card)
+	source := library.LocalSource + top
 	dir, folder, err := readFolder(ctx, dir, emit)
 	if err != nil {
 		return library.Imported{}, err
@@ -115,8 +120,18 @@ func Import(ctx context.Context, dir, profile string, how library.ImportOptions,
 	// the disk helps nobody, and a card mostly in the library already needs
 	// room for what is new on it.
 	how.Fits = func(size int64) error { return fits(root, size) }
-	opt := library.Options{Profile: profile, SeparateMessaging: true, Account: source}
+	if id == "" {
+		id = rand.Text()
+	}
+	rec := library.ImportRecord{ID: id, Kind: kindOf(folder, card), Name: top, Source: dir, Profile: profile, At: time.Now()}
+	if err := catalog.Record(rec, nil); err != nil {
+		return library.Imported{}, err
+	}
+	opt := library.Options{Profile: profile, SeparateMessaging: true, Account: source, Import: id}
 	done, err := library.Import(ctx, folder, root, catalog, opt, how, emit)
+	if err == nil {
+		err = catalog.EndImport(id)
+	}
 	// A photo already in another profile is in this one too, given a name.
 	if done.Placed+done.InLibrary > 0 {
 		// Kept even when the run ends short: its photos are in the profile.
@@ -132,6 +147,25 @@ func Import(ctx context.Context, dir, profile string, how library.ImportOptions,
 		return done, FolderGoneError{Dir: dir}
 	}
 	return done, err
+}
+
+// kindOf is what the import of folder is said to come from: a card, an
+// app's library chosen whole, or a folder.
+func kindOf(folder library.Folder, card bool) string {
+	if card {
+		return library.ImportCard
+	}
+	for _, app := range folder.Apps {
+		if app.Root == folder.Root {
+			switch app.App {
+			case library.Aperture:
+				return library.ImportAperture
+			case library.GoogleTakeout:
+				return library.ImportTakeout
+			}
+		}
+	}
+	return library.ImportFolder
 }
 
 // sourceOf is the badge of the photos imported from dir, "local/<name>":

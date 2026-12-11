@@ -293,7 +293,11 @@ func Photos(s Settings, year, album string, noDate bool, view string, limit int)
 		isGone[g.Key] = true
 	}
 	f := library.Filter{Year: year, NoDate: noDate, Limit: limit, Hidden: s.Hidden, Copies: true}
-	if phone, id, folder := library.FolderPlace(album); folder {
+	if id, ok := strings.CutPrefix(album, library.ImportPlace); ok {
+		if f.Only, err = c.InImport(id); err != nil {
+			return PhotoList{}, err
+		}
+	} else if phone, id, folder := library.FolderPlace(album); folder {
 		if f.Only, err = c.InFolder(phone, id); err != nil {
 			return PhotoList{}, err
 		}

@@ -43,6 +43,9 @@ type Fetch struct {
 type Result struct {
 	Organized    library.Organized    `json:"organized"`
 	Verification library.Verification `json:"verification"`
+	// Import is the record its photos are kept under, of a takeout
+	// downloaded by hand; a download's is its job.
+	Import string `json:"import,omitempty"`
 }
 
 // Run brings the export into the library and checks it against the manifest.
@@ -135,7 +138,8 @@ func (f Fetch) Run(ctx context.Context, g download.Getter, emit progress.Func) (
 			return Result{}, err
 		}
 	}
-	fl, err := openFiling(ctx, f.Library, profile, work, &st, manifest, library.Options{Location: f.Location, Account: f.Account, Profile: profile, SeparateMessaging: true}, emit)
+	rec := library.ImportRecord{ID: f.Target.Job, Kind: library.ImportTakeout, Source: f.Account, Profile: profile, At: f.Export.Created}
+	fl, err := openFiling(ctx, f.Library, profile, work, &st, manifest, rec, library.Options{Location: f.Location, Account: f.Account, Profile: profile, SeparateMessaging: true}, emit)
 	if err != nil {
 		return Result{}, err
 	}
@@ -192,11 +196,10 @@ type filing struct {
 	organized library.Organized
 }
 
-// openFiling counts the years against the manifest, opens the catalog, makes
-// the folder parts are unpacked in and places what a run that was stopped
-// left there. The caller closes the
-// catalog.
-func openFiling(ctx context.Context, root, profile, work string, st *state, manifest library.Manifest, opt library.Options, emit progress.Func) (*filing, error) {
+// openFiling counts the years against the manifest, opens the catalog, keeps
+// the import rec, makes the folder parts are unpacked in and places what a
+// run that was stopped left there. The caller closes the catalog.
+func openFiling(ctx context.Context, root, profile, work string, st *state, manifest library.Manifest, rec library.ImportRecord, opt library.Options, emit progress.Func) (*filing, error) {
 	years, err := newYears(root, profile, manifest)
 	if err != nil {
 		return nil, err
@@ -211,6 +214,16 @@ func openFiling(ctx context.Context, root, profile, work string, st *state, mani
 	if err != nil {
 		return nil, err
 	}
+	// Begun before imports were kept: what it brought is found by name.
+	var had map[string]bool
+	if st.begun() {
+		had = manifest.Names()
+	}
+	if err := catalog.Record(rec, had); err != nil {
+		catalog.Close()
+		return nil, err
+	}
+	opt.Import = rec.ID
 	fl := &filing{root: root, profile: profile, work: work, unpackedDir: unpacked, st: st, opt: opt, years: years, catalog: catalog}
 	if err := fl.place(ctx, false, emit); err != nil {
 		catalog.Close()
@@ -237,6 +250,9 @@ func (fl *filing) record(name string) error {
 // against the manifest; with none, there is nothing to count against.
 func (fl *filing) finish(ctx context.Context, manifest library.Manifest, emit progress.Func) (Result, error) {
 	if err := fl.place(ctx, true, emit); err != nil {
+		return Result{}, err
+	}
+	if err := fl.catalog.EndImport(fl.opt.Import); err != nil {
 		return Result{}, err
 	}
 	if len(manifest.Media) == 0 {

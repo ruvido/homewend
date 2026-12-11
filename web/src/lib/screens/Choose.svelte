@@ -53,7 +53,7 @@
 		// A takeout from the list needs the folder too, and the list has no
 		// place to choose it.
 		if (!dir) return (failed = text.noLibraryYet);
-		if (kind === 'asked') return goto('/takeouts');
+		if (kind === 'asked') return goto('/imports');
 		if (kind === 'year') return goto(chooseUrl(account, 0));
 		try {
 			await startJob({ account, year: 0 });

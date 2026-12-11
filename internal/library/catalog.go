@@ -84,6 +84,8 @@ type Photo struct {
 	Kind    DateKind
 	Origin  Origin
 	Albums  []string
+	// Import, in a write, is the import that placed it (ImportRecord).
+	Import string
 	// Turn is how many quarter turns anticlockwise the person gave it: kept
 	// here, the file is never changed. In a list, 0 of a photo with an Edit,
 	// which says which way up it is.
@@ -595,6 +597,15 @@ func (c *Catalog) Put(photo Photo, sources ...string) error {
 		}
 		for _, album := range photo.Albums {
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO album_members (album, photo) VALUES (?, ?)`, album, id); err != nil {
+				return err
+			}
+		}
+		if photo.Import != "" {
+			video := 0
+			if IsVideo(photo.Name) {
+				video = 1
+			}
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO import_photos (import, photo, video) VALUES (?, ?, ?)`, photo.Import, id, video); err != nil {
 				return err
 			}
 		}

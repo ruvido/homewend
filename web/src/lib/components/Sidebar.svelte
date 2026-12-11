@@ -360,13 +360,12 @@
 		</button>
 		<button
 			class="row"
-			class:selected={is({ kind: 'takeouts' })}
-			title={rail ? text.takeouts : undefined}
-			onclick={() => go({ kind: 'takeouts' })}
+			class:selected={is({ kind: 'imports' }) || place.kind === 'import'}
+			title={rail ? text.imports : undefined}
+			onclick={() => go({ kind: 'imports' })}
 		>
-			<span class="lead"><Icon name="cloud-arrow-down" size={20} /></span>
-			<span class="label">{text.takeouts}</span>
-			{#if data.takeouts > 0}<span class="count">{data.takeouts}</span>{/if}
+			<span class="lead"><Icon name="box-arrow-in-down" size={20} /></span>
+			<span class="label">{text.imports}</span>
 		</button>
 		<button
 			class="row"

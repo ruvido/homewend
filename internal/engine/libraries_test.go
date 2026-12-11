@@ -238,7 +238,7 @@ func TestTwoPhonesSendTheSamePhotoAtOnce(t *testing.T) {
 // the window marks ron's photos of the same card.
 func TestAnImportInAnotherProcessIntoTheOtherLibrary(t *testing.T) {
 	if card := os.Getenv("HOMEWEND_TEST_CARD"); card != "" {
-		if _, err := Import(context.Background(), card, "ann", library.ImportOptions{}, nil); err != nil {
+		if _, err := Import(context.Background(), card, "ann", "", library.ImportOptions{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -257,7 +257,7 @@ func TestAnImportInAnotherProcessIntoTheOtherLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if done, err := Import(context.Background(), card, "ron", library.ImportOptions{}, nil); err != nil || done.Placed != photos {
+	if done, err := Import(context.Background(), card, "ron", "", library.ImportOptions{}, nil); err != nil || done.Placed != photos {
 		t.Fatalf("%+v %v", done, err)
 	}
 	other := exec.Command(os.Args[0], "-test.run=^TestAnImportInAnotherProcessIntoTheOtherLibrary$")
@@ -291,7 +291,7 @@ func TestAnImportInAnotherProcessIntoTheOtherLibrary(t *testing.T) {
 	}
 	// Again into both: nothing comes in, ron's deleted stay out.
 	for _, p := range []string{"ron", "ann"} {
-		if done, err := Import(context.Background(), card, p, library.ImportOptions{}, nil); err != nil || done.Placed != 0 || done.InLibrary != photos {
+		if done, err := Import(context.Background(), card, p, "", library.ImportOptions{}, nil); err != nil || done.Placed != 0 || done.InLibrary != photos {
 			t.Errorf("into %s again: %+v %v", p, done, err)
 		}
 	}
@@ -480,7 +480,7 @@ func TestAProfileOfOtherCapitalsIsRefused(t *testing.T) {
 	var im Importing
 	for _, p := range []string{"Ron", "ann", "bob"} {
 		_, pairing := StartPairing(p)
-		_, importing := Import(context.Background(), t.TempDir(), p, library.ImportOptions{}, nil)
+		_, importing := Import(context.Background(), t.TempDir(), p, "", library.ImportOptions{}, nil)
 		for what, err := range map[string]error{"pairing": pairing, "import": importing, "the window's import": im.Plan(ImportAsk{Dir: t.TempDir(), Profile: p})} {
 			if !errors.Is(err, ErrProfileCase) {
 				t.Errorf("%s into %s: %v", what, p, err)

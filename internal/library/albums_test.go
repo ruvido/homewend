@@ -339,7 +339,7 @@ func TestAlbumsOfACatalogBefore(t *testing.T) {
 	}
 	defer c.Close()
 	var version int
-	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != foldersSince {
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != importsSince {
 		t.Fatalf("version %d %v", version, err)
 	}
 	trip, loose := importedAlbumID("google/a", "Trip"), importedAlbumID("", "Loose")

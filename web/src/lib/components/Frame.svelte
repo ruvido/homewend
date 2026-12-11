@@ -28,7 +28,7 @@
 
 	// Below 1100px the sidebar folds to its rail and opens over the content;
 	// above, ☰ folds and unfolds it in place. Over the page it closes with ☰,
-	// its shortcut, a click beside it, or Takeouts and Settings, which leave
+	// its shortcut, a click beside it, or Imports and Settings, which leave
 	// the photos; a year or an album keeps it open, to look at the next.
 	let width = $state(1280);
 	const narrow = $derived(width < 1100);
@@ -43,7 +43,7 @@
 		else folded = !folded;
 	}
 	function placed(p: Place) {
-		if (narrow && (p.kind === 'takeouts' || p.kind === 'settings')) open = false;
+		if (narrow && (p.kind === 'imports' || p.kind === 'settings')) open = false;
 		onplace?.(p);
 	}
 	function expand() {

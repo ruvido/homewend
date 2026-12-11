@@ -39,7 +39,6 @@ export const twoPeople: Sidebar = {
 			]
 		}
 	],
-	takeouts: 5,
 	archived: 12,
 	trashed: 3,
 	favorites: 148,

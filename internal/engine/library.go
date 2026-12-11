@@ -21,8 +21,7 @@ type Overview struct {
 	Years    []YearCount   `json:"years"`
 	Albums   []AlbumCount  `json:"albums"`
 	// Folders are the paired phones' folders, by phone.
-	Folders  []PhoneFolders `json:"folders"`
-	Takeouts int            `json:"takeouts"`
+	Folders []PhoneFolders `json:"folders"`
 	// Archived, Trashed, Favorites and Videos count the photos of the
 	// profiles shown in the Archive, in the Trash, with a heart, and videos.
 	Archived  int `json:"archived"`
@@ -144,9 +143,6 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 		}
 		idOf[a.ID] = a.ID
 		o.Accounts = append(o.Accounts, a)
-		if notes, err := loadNotes(a.Dir); err == nil {
-			o.Takeouts += len(asked(notes))
-		}
 	}
 	// No library chosen yet, or nothing in it yet: the accounts are there,
 	// their photos are not.

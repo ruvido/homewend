@@ -6,10 +6,12 @@
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import { app, refresh } from '#lib/app.svelte.js';
-	import { convertNegatives, copiesOf, getPhotos, undoEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type MarkAct, type PhotoKey, type Shown, type Undo } from '#lib/api.js';
+	import { convertNegatives, copiesOf, getImports, getPhotos, undoEdits, holds, idOf, isNegative, makeCopies, mark, patched, photosIn, turn, type GridPhoto, type ImportRecord, type MarkAct, type PhotoKey, type Shown, type Undo } from '#lib/api.js';
 	import { isView } from '#lib/library.js';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import { folderPlace, placeOf, urlOf } from '#lib/places.js';
+	import { folderPlace, importPlace, placeOf, urlOf } from '#lib/places.js';
+	import { nameOf } from '#lib/imports.js';
+	import ToolbarButton from '#lib/components/ToolbarButton.svelte';
 	import { text } from '#lib/strings.js';
 	import Grid from '#lib/components/Grid.svelte';
 	import EmptyLibrary from '#lib/screens/EmptyLibrary.svelte';
@@ -30,7 +32,7 @@
 	import { folderActions, phoneFolder } from '#lib/folders.js';
 	import type { IconName } from '#lib/icons.js';
 	import { ms, swap } from '#lib/motion.js';
-	import { localNow } from '#lib/format.js';
+	import { day, localNow } from '#lib/format.js';
 
 	let open = $state<number | null>(null);
 	// The viewer opened by a tile's menu on its Info, or its editor.
@@ -92,8 +94,27 @@
 	$effect(() => {
 		if (albums.naming) untrack(() => (open = null));
 	});
+	// IM2: the import shown, as the engine keeps it, and its name.
+	let shownImport = $state<{ record: ImportRecord; name: string } | null>(null);
+	$effect(() => {
+		const id = place.kind === 'import' ? place.id : '';
+		shownImport = null;
+		if (!id) return;
+		let gone = false;
+		getImports().then(async (l) => {
+			const record = l.find((r) => r.id === id);
+			if (record && !gone) {
+				const name = await nameOf(record);
+				if (!gone) shownImport = { record, name };
+			}
+		}, () => {});
+		return () => (gone = true);
+	});
+	const back = () => goto(urlOf({ kind: 'imports' }));
 	const title = $derived(
-		place.kind === 'year'
+		place.kind === 'import'
+			? (shownImport?.name ?? '')
+			: place.kind === 'year'
 			? place.label
 			: place.kind === 'album'
 				? (app.overview?.albums.find((al) => al.id === albumId)?.name ?? '')
@@ -427,6 +448,8 @@
 		if (open !== null) return;
 		if (finder.open && (selected.size === 0 || e.target === finder.input)) finder.close();
 		else if (selected.size > 0) selected = new Set();
+		// IM2: nothing else to let go, Esc goes back to Imports.
+		else if (place.kind === 'import') back();
 	}
 
 
@@ -460,6 +483,12 @@
 		const both = text.photosAndVideos(photos.length - videos, videos);
 		// PF2: whose phone it is on and, hidden, that it is a state.
 		if (folder) return [...(folder.hidden ? [text.hiddenFromAllPhotos] : []), folder.phoneName, both].join(' · ');
+		// IM2: when and where from, then what of it the library shows.
+		if (shownImport) {
+			const r = shownImport.record;
+			const from = r.kind === 'takeout' && !r.name ? r.source.replace(/^google\//, '') || text.importFrom.takeout : r.source;
+			return [text.importedFrom(day(new Date(r.at)), from), both].join(' · ');
+		}
 		return both;
 	});
 
@@ -521,6 +550,8 @@
 						? { album: p.id }
 						: p.kind === 'folder'
 							? { album: folderPlace(p.phone, p.id) }
+						: p.kind === 'import'
+							? { album: importPlace(p.id) }
 						: isView(p.kind)
 							? { view: p.kind }
 							: {};
@@ -610,37 +641,41 @@
 	<!-- Under the viewer, out of reach of the keys; once closed, the photo seen last has them. -->
 	<div class="fill" inert={open !== null} bind:this={fill} oncontextmenucapture={(e) => (point = { x: e.clientX, y: e.clientY })}>
 	{#snippet header()}
-			<div class="head">
-				<div class="top">
-					<h1>{title}</h1>
-					{#if inAlbum || folder}
-						{@const what = folder ? text.folder : text.album}
-						<button class="icon" class:open={!!head} aria-haspopup="menu" aria-label={what} title={what} onclick={(e) => (head = e.currentTarget)}><Icon name="three-dots" size={16} /></button>
-						<span class="push"></span>
-					{/if}
-					{#if place.kind === 'trash' && loaded && photos.length > 0}
-						<PrimaryButton danger onclick={() => (emptying = copiesOf(photos))}><Icon name="trash" size={16} />{text.emptyTrash}</PrimaryButton>
+			<div class="head" class:back={place.kind === 'import'}>
+				{#if place.kind === 'import'}<ToolbarButton variant="secondary" icon="chevron-left" title={text.withKey(text.imports, text.keys.esc)} onclick={back} />{/if}
+				<div class="words">
+					<div class="top">
+						<!-- IM2's name comes once its import is read: it fades in, not snaps. -->
+						<h1>{#if place.kind === 'import'}{#key title}<span in:swap>{title}</span>{/key}{:else}{title}{/if}</h1>
+						{#if inAlbum || folder}
+							{@const what = folder ? text.folder : text.album}
+							<button class="icon" class:open={!!head} aria-haspopup="menu" aria-label={what} title={what} onclick={(e) => (head = e.currentTarget)}><Icon name="three-dots" size={16} /></button>
+							<span class="push"></span>
+						{/if}
+						{#if place.kind === 'trash' && loaded && photos.length > 0}
+							<PrimaryButton danger onclick={() => (emptying = copiesOf(photos))}><Icon name="trash" size={16} />{text.emptyTrash}</PrimaryButton>
+						{/if}
+					</div>
+					<p aria-live={loaded ? 'polite' : 'off'} hidden={emptyAlbum}>
+						<!-- The whole line cross-fades: nothing after it jumps as its width changes. -->
+						<span class="stack">{#key flips}<span in:swap out:swap={{ leaving: true }}>
+							{subtitle}{loaded ? '' : '…'}
+							{#if where}
+								<span class="state {where.kind}">
+									·
+									{#if where.kind === 'ok'}<Icon name="check-circle" size={14} />{:else if where.kind === 'missing'}<Icon name="exclamation-circle" size={14} />{:else}<Icon name="hourglass-split" size={14} />{/if}
+									{where.label}
+								</span>
+							{/if}
+						</span>{/key}</span>
+					</p>
+					{#if place.kind === 'missing' && list.length > 0}
+						<div class="out">
+							<PrimaryButton onclick={() => (takingOut = true)}>{text.takeOutAll}</PrimaryButton>
+							<span>{text.takeOutNote}</span>
+						</div>
 					{/if}
 				</div>
-				<p aria-live={loaded ? 'polite' : 'off'} hidden={emptyAlbum}>
-					<!-- The whole line cross-fades: nothing after it jumps as its width changes. -->
-					<span class="stack">{#key flips}<span in:swap out:swap={{ leaving: true }}>
-						{subtitle}{loaded ? '' : '…'}
-						{#if where}
-							<span class="state {where.kind}">
-								·
-								{#if where.kind === 'ok'}<Icon name="check-circle" size={14} />{:else if where.kind === 'missing'}<Icon name="exclamation-circle" size={14} />{:else}<Icon name="hourglass-split" size={14} />{/if}
-								{where.label}
-							</span>
-						{/if}
-					</span>{/key}</span>
-				</p>
-				{#if place.kind === 'missing' && list.length > 0}
-					<div class="out">
-						<PrimaryButton onclick={() => (takingOut = true)}>{text.takeOutAll}</PrimaryButton>
-						<span>{text.takeOutNote}</span>
-					</div>
-				{/if}
 			</div>
 	{/snippet}
 	{#if emptyAlbum}
@@ -802,6 +837,16 @@
 	}
 	.head {
 		padding: var(--space-32) 0 var(--space-8);
+	}
+	/* IM2: the way back to Imports beside the title and its line. */
+	.head.back {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--space-16);
+	}
+	.words {
+		flex: 1;
+		min-width: 0;
 	}
 	h1 {
 		font-size: var(--text-display);

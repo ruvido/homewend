@@ -19,7 +19,7 @@ import (
 // before anything is read or copied.
 func TestAnImportRefusesAProfileOutsideTheLibrary(t *testing.T) {
 	for _, profile := range []string{"../escaped", ".homewend", "a/b", ""} {
-		if _, err := Import(context.Background(), t.TempDir(), profile, library.ImportOptions{}, nil); !errors.Is(err, ErrBadProfile) {
+		if _, err := Import(context.Background(), t.TempDir(), profile, "", library.ImportOptions{}, nil); !errors.Is(err, ErrBadProfile) {
 			t.Errorf("profile %q: %v, want ErrBadProfile", profile, err)
 		}
 	}
@@ -47,7 +47,7 @@ func TestACardTakenOutHalfwayIsSaid(t *testing.T) {
 			os.RemoveAll(card) // taken out
 		}
 	}
-	done, err := Import(context.Background(), card, "ron", library.ImportOptions{}, out)
+	done, err := Import(context.Background(), card, "ron", "", library.ImportOptions{}, out)
 	var gone FolderGoneError
 	if !errors.As(err, &gone) {
 		t.Fatalf("err %v, want the folder said gone", err)
@@ -71,7 +71,7 @@ func TestAnImportedPhotoIsNamedByItsFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(card, "DCIM", "A.JPG"), []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(context.Background(), card, "ron", library.ImportOptions{}, nil); err != nil {
+	if _, err := Import(context.Background(), card, "ron", "", library.ImportOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	catalog, err := library.OpenCatalog(catalogPath(root))
@@ -109,7 +109,7 @@ func TestAnImportsProfileIsRemembered(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(card, "DCIM", name), []byte(name), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Import(context.Background(), card, "ron", library.ImportOptions{}, nil); err != nil {
+		if _, err := Import(context.Background(), card, "ron", "", library.ImportOptions{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestAnImportsProfileIsRemembered(t *testing.T) {
 	}
 	// The same card into another profile copies nothing, and its photos
 	// are in that profile all the same.
-	if _, err := Import(context.Background(), card, "anna", library.ImportOptions{}, nil); err != nil {
+	if _, err := Import(context.Background(), card, "anna", "", library.ImportOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if s, err = LoadSettings(); err != nil || !slices.Contains(s.Imported, "anna") {

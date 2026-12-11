@@ -95,6 +95,10 @@ type Options struct {
 	// "messaging/" instead of among the photographs: a quarter of a library
 	// arrives through chats. The engine sets it (decided 04/10).
 	SeparateMessaging bool
+
+	// Import is the import the photos placed are kept under
+	// (Catalog.Record); "" keeps none.
+	Import string
 }
 
 func (o Options) location() *time.Location {
@@ -240,6 +244,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 				Source: capture.Source,
 				Kind:   capture.Kind(),
 				Origin: capture.Origin,
+				Import: opt.Import,
 			}
 			if capture.Source == NoDate {
 				record.Taken = time.Time{}

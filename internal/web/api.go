@@ -609,6 +609,10 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		list, err := engine.WithPast(sess)
 		reply(w, list, err)
 	})
+	mux.HandleFunc("GET /api/imports", func(w http.ResponseWriter, r *http.Request) {
+		list, err := engine.Imports()
+		reply(w, list, err)
+	})
 	// Importing a card or a folder: the cards in now, then a look at what
 	// one would bring, then the copy, each running in the engine while the
 	// page asks where it stands.

@@ -57,7 +57,6 @@ export interface Sidebar {
 	years: Year[];
 	albums: Album[];
 	folders: PhoneFolders[];
-	takeouts: number;
 	archived: number;
 	trashed: number;
 	favorites: number;
@@ -82,7 +81,9 @@ export type Place =
 	| { kind: 'folder'; phone: string; id: string }
 	| { kind: View }
 	| { kind: 'phones' }
-	| { kind: 'takeouts' }
+	| { kind: 'imports' }
+	/** The photos one import placed (IM2), opened from Imports. */
+	| { kind: 'import'; id: string }
 	| { kind: 'settings' }
 	/** A screen of its own, no row of the sidebar: choose, the download. */
 	| { kind: 'none' };

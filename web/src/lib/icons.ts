@@ -35,6 +35,7 @@ import chevronUp from 'bootstrap-icons/icons/chevron-up.svg?raw';
 import circle from 'bootstrap-icons/icons/circle.svg?raw';
 import circleHalf from 'bootstrap-icons/icons/circle-half.svg?raw';
 import cloudArrowDown from 'bootstrap-icons/icons/cloud-arrow-down.svg?raw';
+import collection from 'bootstrap-icons/icons/collection.svg?raw';
 import codeSlash from 'bootstrap-icons/icons/code-slash.svg?raw';
 import copy from 'bootstrap-icons/icons/copy.svg?raw';
 import display from 'bootstrap-icons/icons/display.svg?raw';
@@ -120,6 +121,7 @@ const raw = {
 	'circle': circle,
 	'circle-half': circleHalf,
 	'cloud-arrow-down': cloudArrowDown,
+	'collection': collection,
 	'code-slash': codeSlash,
 	'copy': copy,
 	'display': display,

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
@@ -63,7 +64,8 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 		export.Parts = append(export.Parts, takeout.Part{Filename: filepath.Base(path), Size: info.Size()})
 		export.Bytes += info.Size()
 	}
-	work := filepath.Join(root, library.WorkDir, "zips", zipsKey(profile, export.Parts))
+	key := zipsKey(profile, export.Parts)
+	work := filepath.Join(root, library.WorkDir, "zips", key)
 	st, err := loadState(work)
 	if err != nil {
 		return Result{}, err
@@ -109,8 +111,10 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 	}
 	// Google's account is not written in the parts: they are named, as a
 	// folder imported is, by the folder they are in.
-	opt := library.Options{Account: sourceOf(filepath.Dir(parts[0])), Profile: profile, SeparateMessaging: true}
-	fl, err := openFiling(ctx, root, profile, work, &st, manifest, opt, emit)
+	dir := filepath.Dir(parts[0])
+	opt := library.Options{Account: sourceOf(dir), Profile: profile, SeparateMessaging: true}
+	rec := library.ImportRecord{ID: "zips/" + key, Kind: library.ImportTakeout, Name: TopName(dir), Source: dir, Profile: profile, At: time.Now()}
+	fl, err := openFiling(ctx, root, profile, work, &st, manifest, rec, opt, emit)
 	if err != nil {
 		return Result{}, err
 	}
@@ -135,19 +139,20 @@ func ImportTakeout(ctx context.Context, parts []string, profile string, emit pro
 			emit.Emit(already(part, i+1, len(parts)))
 		} else {
 			if err := fl.unpack(ctx, path, i+1, len(parts), emit); err != nil {
-				return Result{Organized: fl.organized}, err
+				return Result{Organized: fl.organized, Import: rec.ID}, err
 			}
 			if err := fl.record(part.Filename); err != nil {
-				return Result{Organized: fl.organized}, err
+				return Result{Organized: fl.organized, Import: rec.ID}, err
 			}
 			if err := fl.place(ctx, false, emit); err != nil {
-				return Result{Organized: fl.organized}, err
+				return Result{Organized: fl.organized, Import: rec.ID}, err
 			}
 		}
 		moved += part.Size
 		emit.Emit(progress.Event{Stage: progress.Moved, Done: moved, Total: export.Bytes})
 	}
 	result, err := fl.finish(ctx, manifest, emit)
+	result.Import = rec.ID
 	if err != nil {
 		return result, err
 	}

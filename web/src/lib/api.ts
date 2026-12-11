@@ -41,7 +41,6 @@ export interface Overview {
 	albums: { id: string; account: string; name: string; folder: string; count: number }[];
 	/** The paired phones' folders, by phone. */
 	folders: PhoneFolders[];
-	takeouts: number;
 	/** The photos of the people shown in the Archive, in the Trash, with a heart, and the videos. */
 	archived: number;
 	trashed: number;
@@ -356,6 +355,7 @@ export const stopJob = (account: string) => call<JobState>('POST', `/api/job/sto
 
 export interface Takeout {
 	id: string;
+	Job: string;
 	status: 'preparing' | 'ready' | 'expired' | '';
 	year: number;
 	known: boolean;
@@ -367,6 +367,25 @@ export interface Takeout {
 	/** What of it the library holds; absent when it never came here. */
 	local?: { profile: string; parts: number; of: number; bytes?: number; declared?: number; present?: number };
 }
+
+/** One import, as the engine keeps it: a takeout, a folder, a card, an
+ *  app's library, and what it placed. */
+export interface ImportRecord {
+	/** A takeout's job, the same as its Takeout's Job. */
+	id: string;
+	kind: 'takeout' | 'folder' | 'card' | 'aperture';
+	/** A card's or a folder's; empty for a takeout from Google. */
+	name: string;
+	/** A folder's path; a takeout's account, "google/<address>". */
+	source: string;
+	profile: string;
+	at: string;
+	ended: boolean;
+	photos: number;
+	videos: number;
+}
+
+export const getImports = () => call<ImportRecord[]>('GET', '/api/imports');
 
 /** local: only what this computer knows, Google not asked; then no status is known. */
 export const getTakeouts = (account: string, local = false) =>
@@ -603,6 +622,8 @@ export interface ImportState extends Partial<ImportAsk> {
 	/** The folder is on the library's disk: it can come in as hard links. */
 	canLink?: boolean;
 	imported?: Imported;
+	/** The import a copy's photos are kept under (ImportRecord's id). */
+	record?: string;
 	stopped?: boolean;
 	error?: string;
 	problem?: 'no-link' | 'taken-out' | 'no-space' | 'busy' | 'library-gone' | 'unknown-name' | 'ambiguous-name';

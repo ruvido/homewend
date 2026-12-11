@@ -251,7 +251,6 @@ export function sidebarOf(o: Overview): Sidebar {
 		})),
 		albums: o.albums,
 		folders: o.folders,
-		takeouts: o.takeouts,
 		archived: o.archived,
 		trashed: o.trashed,
 		favorites: o.favorites,

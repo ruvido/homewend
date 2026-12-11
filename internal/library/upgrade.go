@@ -47,6 +47,8 @@ const (
 	albumsSince = 13
 	// What phones say of their folders is kept (foldersSchema).
 	foldersSince = 14
+	// Every import and the photos it placed are kept (importsSchema).
+	importsSince = 15
 )
 
 // What linksSince was to a program from before marks, and from before edits.
@@ -134,13 +136,13 @@ var upgrading sync.Mutex
 // macOS, waits for the first even to read (catalogDSN), and it for the second.
 func upgrade(db *sql.DB, path string) error {
 	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= foldersSince {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= importsSince {
 		return err
 	}
 	// One whose links are still to be found keeps its version until they are.
 	if version == editsSince {
 		var done bool
-		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_paired') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'edit_versions') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'albums') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'phone_folders')`).Scan(&done)
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_paired') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'edit_versions') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'albums') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'phone_folders') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'imports')`).Scan(&done)
 		if err != nil || done {
 			return err
 		}
@@ -195,7 +197,7 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 		return false, err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= foldersSince {
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= importsSince {
 		return false, err
 	}
 	if err := tx.QueryRow(changed).Scan(&now); err != nil || now != before && !anyway {
@@ -224,19 +226,19 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 	if err != nil {
 		return false, err
 	}
-	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema+albumsSchema+foldersSchema, foldersSince
+	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema+albumsSchema+foldersSchema+importsSchema, importsSince
 	switch {
 	case older:
 		if err := complete(tx, version); err != nil {
 			return false, err
 		}
-		steps, since = setAside+schema+intoLibraries+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema+albumsSchema+foldersSchema, editsSince
+		steps, since = setAside+schema+intoLibraries+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema+albumsSchema+foldersSchema+importsSchema, editsSince
 	case version >= librariesSince:
 		if steps = ""; !linksFound(version) {
 			since = editsSince
 		}
 		// A program from before them, finding links, has the version go back.
-		for _, s := range []struct{ table, schema string }{{"marks", marksSchema}, {"edits", editsSchema}, {"extra_marks", extraSchema}, {"negatives", negativesSchema}, {"albums", albumsSchema}, {"phone_folders", foldersSchema}} {
+		for _, s := range []struct{ table, schema string }{{"marks", marksSchema}, {"edits", editsSchema}, {"extra_marks", extraSchema}, {"negatives", negativesSchema}, {"albums", albumsSchema}, {"phone_folders", foldersSchema}, {"imports", importsSchema}} {
 			there, err := hasTable(tx, s.table)
 			if err != nil {
 				return false, err

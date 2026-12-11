@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io/fs"
 	"log"
@@ -95,8 +96,11 @@ type ImportState struct {
 	// as hard links, taking no room. Known once the look has ended.
 	CanLink  bool              `json:"canLink,omitempty"`
 	Imported *library.Imported `json:"imported,omitempty"`
-	Stopped  bool              `json:"stopped,omitempty"` // by the person
-	Error    string            `json:"error,omitempty"`
+	// Record is the import a copy's photos are kept under (Imports), the
+	// same while a copy carries on after its card came back.
+	Record  string `json:"record,omitempty"`
+	Stopped bool   `json:"stopped,omitempty"` // by the person
+	Error   string `json:"error,omitempty"`
 	// Problem names what stopped it when a person can act on it:
 	// "taken-out" (the folder went away: a card taken out), "no-space" (Need
 	// and Free say how much), "busy" (another run holds the library),
@@ -202,7 +206,7 @@ func (im *Importing) Import(a ImportAsk) error {
 	// The dates the look read decide the groups again without a read.
 	return im.start(a, "import", func(ctx context.Context, emit progress.Func, s *ImportState, hashes library.Hashes) error {
 		how := library.ImportOptions{Asked: a.Asked, Link: a.Link, Hashes: hashes}
-		done, err := Import(ctx, a.Dir, a.Profile, how, emit)
+		done, err := Import(ctx, a.Dir, a.Profile, s.Record, how, emit)
 		s.Imported = &done
 		return err
 	})
@@ -222,7 +226,7 @@ func (im *Importing) Takeout(a ImportAsk) error {
 	return im.start(a, "takeout", func(ctx context.Context, emit progress.Func, s *ImportState, _ library.Hashes) error {
 		result, err := ImportTakeout(ctx, a.Zips, a.Profile, emit)
 		done := result.Organized.Imported()
-		s.Imported = &done
+		s.Imported, s.Record = &done, result.Import
 		return err
 	})
 }
@@ -262,6 +266,10 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 	// A new look makes a new plan: an old one is not shown for it.
 	var plan *library.ImportPlan
 	var before *library.Imported
+	record := ""
+	if kind == "import" {
+		record = rand.Text()
+	}
 	var filed map[string]map[int]int
 	var videos map[string]int
 	if same {
@@ -273,19 +281,19 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 			before, filed, videos = im.state.Imported, im.state.Filed, im.state.FiledVideos
 			// A copy carried on shows what came in before the card went out too.
 			if kind == "import" && im.state.Kind == "import" {
-				from = im.from
+				from, record = im.from, im.state.Record
 			}
 		}
 	}
 	if kind != "plan" {
 		im.from = from
 	}
-	im.state = ImportState{Running: true, ImportAsk: a, Top: top, Filed: filed, FiledVideos: videos, Kind: kind, Plan: plan, Card: card}
+	im.state = ImportState{Running: true, ImportAsk: a, Top: top, Filed: filed, FiledVideos: videos, Kind: kind, Plan: plan, Card: card, Record: record}
 	im.cancel, im.done = cancel, make(chan struct{})
 	done := im.done
 	go func() {
 		defer close(done)
-		var out ImportState
+		out := ImportState{Record: record}
 		err := run(ctx, func(e progress.Event) {
 			im.mu.Lock()
 			im.state.record(e)
@@ -298,7 +306,7 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 		if out.Plan != nil {
 			s.Plan, s.CanLink, s.look = out.Plan, out.CanLink, out.look
 		}
-		s.Imported = out.Imported
+		s.Imported, s.Record = out.Imported, out.Record
 		// Asked to carry on with the card still out: nothing new came in,
 		// and what came in before is still what to show.
 		if errors.As(err, new(FolderGoneError)) && before != nil && (out.Imported == nil || out.Imported.Placed == 0) {
