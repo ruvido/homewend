@@ -11,7 +11,7 @@
 	import { arrived, busy, failure, fraction, headline } from '#lib/job.js';
 	import { mac, text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
-	import { chooseUrl } from '#lib/places.js';
+	import { chooseUrl, urlOf } from '#lib/places.js';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Arrived from '#lib/components/Arrived.svelte';
@@ -25,6 +25,8 @@
 		if (jobsKnown() && !shown) goto('/choose', { replaceState: true });
 	});
 	const job = $derived(shown?.job);
+	// Where what it brought is seen: the takeout's own import (IM2), kept under Google's job.
+	const seen = $derived(job?.export ? urlOf({ kind: 'import', id: job.export }) : '/library');
 	const waiting = $derived(job?.stage === 'waiting');
 	// Before Google has the request: signing in checked, the export asked for.
 	// Which of the steps before Google's answer is going on: sign-in, set up, request.
@@ -184,7 +186,7 @@
 				{/if}
 			</div>
 			{#if !waiting && latest.length > 0 && arrived(job)}
-				<Arrived label={paused ? text.lastArrived : text.justArrived} photos={latest} />
+				<Arrived label={paused ? text.lastArrived : text.justArrived} photos={latest} to={seen} />
 			{/if}
 		</div>
 		{#if waiting || asking}
