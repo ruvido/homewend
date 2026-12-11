@@ -553,6 +553,11 @@ export interface ImportPlan extends Counts {
 	/** Those left unnamed past the engine's limit; the files of all of them. */
 	others_more?: number;
 	other_files: number;
+	/** Of those to copy, what the app they were kept in had set on them. */
+	hearts?: number;
+	archived?: number;
+	turned?: number;
+	edited?: number;
 }
 
 export interface Imported extends Counts {

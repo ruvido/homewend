@@ -3,7 +3,7 @@
 
 // Every sentence the window shows a person. A second language is a second
 // table with the same keys.
-import type { Outcome } from './api.js';
+import type { ImportPlan, Outcome } from './api.js';
 
 /** The words of each way an import ends with nothing new. */
 type Ends = Record<Exclude<Outcome, 'new'>, (p: { redated: number }) => string>;
@@ -328,6 +328,17 @@ export const text = {
 	importInLibrary: 'already in your library',
 	importShared: (person: string) => `already in ${person}'s library · no extra space`,
 	importLeftOut: 'other files, left out',
+	importCarried: 'with them',
+	/** What the photos bring from the app they were kept in: "1,204 hearts · 37 archived". */
+	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited'>) =>
+		[
+			p.hearts && count(p.hearts, 'heart'),
+			p.archived && count(p.archived, 'archived', 'archived'),
+			p.turned && count(p.turned, 'turned', 'turned'),
+			p.edited && count(p.edited, 'edited', 'edited')
+		]
+			.filter(Boolean)
+			.join(' · '),
 	importUnreadable: 'could not be read',
 	importFree: 'free on the library\'s disk',
 	importNoRoom: 'There is not enough room on the library\'s disk.',

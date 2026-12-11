@@ -51,6 +51,12 @@ type ImportPlan struct {
 	// files of all of them.
 	OthersMore int `json:"others_more,omitempty"`
 	OtherFiles int `json:"other_files"`
+	// Of those to copy, what the app they were kept in had set on them
+	// (AppMarks): a heart, archived, turned, edited.
+	Hearts   int `json:"hearts,omitempty"`
+	Archived int `json:"archived,omitempty"`
+	Turned   int `json:"turned,omitempty"`
+	Edited   int `json:"edited,omitempty"`
 }
 
 // ImportYear is what a year would receive, and each of its months.
@@ -588,6 +594,8 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		}
 	}
 	seen := map[string]bool{}
+	// The marks of the photos that come in, a twin's too, as the copy gives them.
+	carried := map[string]AppMarks{}
 	years := map[string]*ImportYear{}
 	for _, item := range l.f.Items {
 		facts, ok := l.files[item.Path]
@@ -649,9 +657,13 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if dated {
 			plan.Redated++
 		}
+		if m, ok := carried[hash]; ok && v == twin {
+			carried[hash] = m.with(item.Marks)
+		}
 		if v != comesIn {
 			continue
 		}
+		carried[hash] = item.Marks
 		// In another library, it adds a name and no bytes.
 		if held.Elsewhere == "" {
 			plan.Bytes += facts.size
@@ -694,6 +706,20 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		count(&y.Photos, &y.Videos)
 		if m != nil {
 			count(&m.Photos, &m.Videos)
+		}
+	}
+	for _, m := range carried {
+		if m.Favorite {
+			plan.Hearts++
+		}
+		if m.Archived {
+			plan.Archived++
+		}
+		if m.Turn != 0 {
+			plan.Turned++
+		}
+		if m.Edit != "" {
+			plan.Edited++
 		}
 	}
 	plan.LeftOut = leftOut(l.groups, in)

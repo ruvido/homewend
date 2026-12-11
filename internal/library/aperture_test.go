@@ -18,6 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"howett.net/plist"
+
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -303,11 +306,18 @@ func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
 <key>projectUuid</key><string>p-1</string>
 <key>imageDate</key><date>2005-10-03T11:57:25Z</date>
 <key>imageTimeZoneName</key><string>America/Port-au-Prince</string>
-<key>name</key><string>Tom &amp; Jerry</string>`)
+<key>name</key><string>Tom &amp; Jerry</string>
+<key>mainRating</key><integer>-1</integer>
+<key>isFlagged</key><true/>
+<key>rotation</key><integer>270</integer>`)
 	v, ok := apertureVersionOf(data)
-	want := apertureVersion{UUID: "v-1", Project: "p-1", Date: time.Date(2005, 10, 3, 11, 57, 25, 0, time.UTC), Zone: "America/Port-au-Prince"}
-	if !ok || v != want {
+	want := apertureVersion{UUID: "v-1", Project: "p-1", Date: time.Date(2005, 10, 3, 11, 57, 25, 0, time.UTC), Zone: "America/Port-au-Prince",
+		Rating: -1, Flagged: true, Rotation: new(270)}
+	if !ok || v.Rotation == nil || *v.Rotation != *want.Rotation {
 		t.Fatalf("read %+v, %v; want %+v", v, ok, want)
+	}
+	if v.Rotation, want.Rotation = nil, nil; v != want {
+		t.Fatalf("read %+v; want %+v", v, want)
 	}
 	if _, ok := apertureVersionOf(data[:len(data)/2]); ok {
 		t.Error("a file cut short is read as whole")
@@ -383,7 +393,8 @@ func aperture3Library(t *testing.T, dir string) string {
 	write(t, lib, "Previews/2013/09/02/20130902-100000/v6/thumb_DSCF7001.jpg", []byte("Aperture's thumbnail"))
 	write(t, lib, "Previews/2013/09/03/20130903-100000/v9/other.jpg", []byte("a preview of no version the database knows"))
 	write(t, lib, "Masks/g/mask.png", []byte("a brush's mask"))
-	write(t, dir, "fuji-x100/DSCF7000.JPG", exifPhoto("2013:09:02 10:00:00", "the referenced original"))
+	referenced := exifPhoto("2013:09:02 10:00:00", "the referenced original")
+	write(t, dir, "fuji-x100/DSCF7000.JPG", referenced)
 	if err := os.MkdirAll(filepath.Join(lib, "Database", "apdb"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -403,29 +414,60 @@ func aperture3Library(t *testing.T, dir string) string {
 		`INSERT INTO RKAlbum VALUES (1, 'a', 1, 3, 'Best', 'p', 0), (2, 'lastImportAlbum', 1, 3, 'Last Import', 'top', 1)`,
 		`CREATE TABLE RKAlbumVersion (modelId integer primary key, versionId integer, albumId integer)`,
 		`INSERT INTO RKAlbumVersion VALUES (1, 6, 1), (2, 6, 2)`,
-		`CREATE TABLE RKMaster (modelId integer primary key, uuid varchar, fileName varchar, imagePath varchar, fileIsReference integer)`,
-		`INSERT INTO RKMaster VALUES
-			(1, 'm1', 'DSCF6758.JPG', '` + imp + `/DSCF6758.JPG', 0),
-			(2, 'm2', 'DSCF6759.CRW', '` + imp + `/DSCF6759.CRW', 0),
-			(3, 'm3', 'DSCF6760.JPG', '2013/09/01/20130901-100000/DSCF6760.JPG', 0),
-			(4, 'm4', 'DSCF7000.JPG', 'Users/someone/Pictures/fuji x100/DSCF7000.JPG', 1),
-			(5, 'm5', 'DSCF7001.JPG', 'Users/someone/Pictures/fuji x100/DSCF7001.JPG', 1),
-			(6, 'm6', 'DSCF6761.JPG', '` + imp + `/DSCF6761.JPG', 0)`,
-		`CREATE TABLE RKVersion (modelId integer primary key, uuid varchar, masterUuid varchar, projectUuid varchar, imageDate timestamp, imageTimeZoneName varchar, isOriginal integer, versionNumber integer, isInTrash integer)`,
+		`CREATE TABLE RKMaster (modelId integer primary key, uuid varchar, fileName varchar, imagePath varchar, fileIsReference integer, fileSize integer)`,
+		fmt.Sprintf(`INSERT INTO RKMaster VALUES
+			(1, 'm1', 'DSCF6758.JPG', '`+imp+`/DSCF6758.JPG', 0, 0),
+			(2, 'm2', 'DSCF6759.CRW', '`+imp+`/DSCF6759.CRW', 0, 0),
+			(3, 'm3', 'DSCF6760.JPG', '2013/09/01/20130901-100000/DSCF6760.JPG', 0, 0),
+			(4, 'm4', 'DSCF7000.JPG', 'Users/someone/Pictures/fuji x100/DSCF7000.JPG', 1, %d),
+			(5, 'm5', 'DSCF7001.JPG', 'Users/someone/Pictures/fuji x100/DSCF7001.JPG', 1, 0),
+			(6, 'm6', 'DSCF6761.JPG', '`+imp+`/DSCF6761.JPG', 0, 0)`, len(referenced)),
+		// The managed original's version a person saw has four stars, a
+		// quarter turn clockwise and a crop; the lost original's is
+		// flagged, the referenced one's has five stars; the gone one's is
+		// rejected, and turned too.
+		`CREATE TABLE RKVersion (modelId integer primary key, uuid varchar, masterUuid varchar, projectUuid varchar, imageDate timestamp, imageTimeZoneName varchar, isOriginal integer, versionNumber integer, isInTrash integer,
+			mainRating integer, isFlagged integer, rotation integer, masterWidth integer, masterHeight integer)`,
 		fmt.Sprintf(`INSERT INTO RKVersion VALUES
-			(1, 'v1', 'm1', 'p', 0, '', 1, 1, 0),
-			(2, 'v2', 'm1', 'p', 0, '', 0, 2, 0),
-			(3, 'v3', 'm2', 'p', 0, '', 1, 1, 0),
-			(4, 'v4', 'm3', 'p', %f, 'Europe/Rome', 1, 1, 0),
-			(5, 'v5', 'm4', 'p', 0, '', 1, 1, 0),
-			(6, 'v6', 'm5', 'p', 0, '', 1, 1, 0),
-			(7, 'v7', 'm6', 'p', 0, '', 1, 1, 1)`, date),
+			(1, 'v1', 'm1', 'p', 0, '', 1, 1, 0, 0, 0, 90, 100, 50),
+			(2, 'v2', 'm1', 'p', 0, '', 0, 2, 0, 4, 0, 90, 100, 50),
+			(3, 'v3', 'm2', 'p', 0, '', 1, 1, 0, 0, 0, 0, 100, 50),
+			(4, 'v4', 'm3', 'p', %f, 'Europe/Rome', 1, 1, 0, 0, 1, 0, 100, 50),
+			(5, 'v5', 'm4', 'p', 0, '', 1, 1, 0, 5, 0, 0, 100, 50),
+			(6, 'v6', 'm5', 'p', 0, '', 1, 1, 0, -1, 0, 270, 100, 50),
+			(7, 'v7', 'm6', 'p', 0, '', 1, 1, 1, 5, 0, 0, 100, 50)`, date),
+		`CREATE TABLE RKImageAdjustment (modelId integer primary key, uuid varchar, name varchar, versionUuid varchar, maskUuid varchar, adjIndex integer, isEnabled integer, data blob, dbVersion integer)`,
 	} {
 		if _, err := db.Exec(s); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// A crop of 40 by 20 px, 10 from the left and 5 from the bottom; the
+	// raw decoding beside it is none of the photo's edits.
+	if _, err := db.Exec(`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, data) VALUES
+		('RKCropOperation', 'v2', 1, ?), ('RKRawDecodeOperation', 'v2', 1, x'00')`, apertureCropData(t, 10, 5, 40, 20)); err != nil {
+		t.Fatal(err)
+	}
 	return lib
+}
+
+// apertureCropData is a crop's data as Aperture 3 keeps it: its inputs, in
+// px from the bottom left corner, in a keyed archive.
+func apertureCropData(t *testing.T, x, y, w, h float64) []byte {
+	t.Helper()
+	data, err := plist.Marshal(map[string]any{
+		"$archiver": "NSKeyedArchiver", "$version": 100000, "$top": map[string]any{"root": plist.UID(1)},
+		"$objects": []any{"$null",
+			map[string]any{"NS.keys": []any{plist.UID(2), plist.UID(3)}, "NS.objects": []any{plist.UID(4), true}},
+			"inputKeys", "enabled",
+			map[string]any{"NS.keys": []any{plist.UID(5), plist.UID(6), plist.UID(7), plist.UID(8)}, "NS.objects": []any{x, y, w, h}},
+			"inputXOrigin", "inputYOrigin", "inputWidth", "inputHeight",
+		},
+	}, plist.BinaryFormat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 // An Aperture 3 library is read as its database says: its originals from
@@ -472,6 +514,29 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			if got := items["Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg"].Albums; !slices.Equal(got, []string{"2013 · Trip · Best", "2013 · Trip"}) {
 				t.Errorf("albums %v, want the album a person made and the project, under their folder, not Aperture's own", got)
 			}
+			// The managed original: four stars, and turned and cropped by an
+			// edit; the previews, drawn so already, only their heart or
+			// their rejection.
+			managed := items["Masters/2013/08/15/20130815-130624/DSCF6758.JPG"].dated()
+			cropped, _, _, _ := edit.Framed("", [4]float64{0.1, 0.5, 0.5, 0.9}, 3)
+			if want := (AppMarks{Favorite: true, Edit: cropped}); managed.Marks != want {
+				t.Errorf("the managed original's marks %+v, want %+v", managed.Marks, want)
+			}
+			// The referenced original takes its heart beside the library, or
+			// else its preview.
+			referenced := "../fuji-x100/DSCF7000.JPG"
+			if whole {
+				referenced = "Previews/2013/09/02/20130902-100000/v5/DSCF7000.jpg"
+			}
+			for path, want := range map[string]AppMarks{
+				"Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg": {Favorite: true},
+				"Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg": {Archived: true},
+				referenced: {Favorite: true},
+			} {
+				if got := items[path].dated().Marks; got != want {
+					t.Errorf("%s: marks %+v, want %+v", path, got, want)
+				}
+			}
 			for _, kept := range []string{"v1/DSCF6758.jpg", "v3/DSCF6759.jpg", "Masters/2013/08/15/20130815-130624/DSCF6761.JPG", "v7/DSCF6761.jpg", "thumb_DSCF7001.jpg", "v9/other.jpg", "DSCF6759.CRW", "mask.png", "Library.apdb"} {
 				if !slices.ContainsFunc(folder.Kept, func(k KeptFile) bool { return strings.HasSuffix(filepath.ToSlash(k.Path), kept) }) {
 					t.Errorf("%s not kept with the library", kept)
@@ -501,6 +566,9 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			if plan.Photos != len(want) {
 				t.Errorf("%d photos, want %d", plan.Photos, len(want))
 			}
+			if plan.Hearts != 3 || plan.Archived != 1 || plan.Turned != 0 || plan.Edited != 1 {
+				t.Errorf("the plan says %d hearts, %d archived, %d turned, %d edited; want 3, 1, 0, 1", plan.Hearts, plan.Archived, plan.Turned, plan.Edited)
+			}
 			root := t.TempDir()
 			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
 			if err != nil {
@@ -510,6 +578,11 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 			done, err := Import(context.Background(), folder, root, catalog, Options{Profile: "ron"}, ImportOptions{Fits: func(int64) error { return nil }}, nil)
 			if err != nil || done.Placed != len(want) {
 				t.Errorf("copied %d, %v; want %d", done.Placed, err, len(want))
+			}
+			hash, _ := hashOf(filepath.Join(lib, "Masters/2013/08/15/20130815-130624/DSCF6758.JPG"))
+			value, _, err := catalog.EditOf(Key{hash, "ron"}, "")
+			if p, _ := catalog.Photo(Key{hash, "ron"}); err != nil || !p.Favorite || value != cropped {
+				t.Errorf("in the library the managed original has a heart %v, the edit %s (%v); want a heart, %s", p.Favorite, value, err, cropped)
 			}
 		})
 	}
@@ -541,5 +614,101 @@ func TestAnAperture3LibraryWithADamagedDatabase(t *testing.T) {
 	}
 	if len(folder.Apps) != 1 || !slices.ContainsFunc(folder.Kept, func(k KeptFile) bool { return strings.HasSuffix(k.Path, "DSCF7001.jpg") }) {
 		t.Errorf("apps %v, the previews not kept with the library", folder.Apps)
+	}
+}
+
+// An Aperture 1 or 2 photo comes in with what its versions say: a heart
+// for three stars, the turn of the version a person saw counted from the
+// file's own orientation; one rejected, archived. A version that says
+// nothing of them gives none.
+func TestAperturePhotosComeInWithTheirMarks(t *testing.T) {
+	lib := apertureLibrary(t)
+	group := "Holidays.approject/2006-04-11 @ 092239 PM - 1.apimportgroup"
+	version := func(uuid, marks string) []byte {
+		return plistOf(`<key>uuid</key><string>` + uuid + `</string><key>projectUuid</key><string>p-holidays</string><key>imageDate</key><date>2006-04-11T20:30:00Z</date>` + marks)
+	}
+	write(t, lib, group+"/SCAN0001/OriginalVersionInfo.apversion", version("v-scan", `<key>rotation</key><integer>0</integer>`))
+	write(t, lib, group+"/SCAN0001/Version-1.apversion", version("v-scan-edit", `<key>mainRating</key><integer>3</integer><key>rotation</key><integer>90</integer>`))
+	write(t, lib, group+"/IMG_0001/OriginalVersionInfo.apversion", version("v-camera", `<key>mainRating</key><integer>-1</integer>`))
+
+	f, err := ReadFolder(context.Background(), lib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(context.Background(), lib, f, nil, PlanOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Hearts != 1 || plan.Archived != 1 || plan.Turned != 1 || plan.Edited != 0 {
+		t.Errorf("the plan says %d hearts, %d archived, %d turned, %d edited; want 1, 1, 1, 0", plan.Hearts, plan.Archived, plan.Turned, plan.Edited)
+	}
+	root := t.TempDir()
+	importCard(t, lib, root, false)
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	for name, want := range map[string]Photo{
+		"2006/04/SCAN0001.jpg": {Favorite: true, Turn: 3}, // a quarter clockwise
+		"2007/12/IMG_0001.JPG": {Archived: true},
+	} {
+		hash, _ := hashOf(filepath.Join(root, "ron", name))
+		p, err := catalog.Photo(Key{hash, "ron"})
+		if err != nil || p.Favorite != want.Favorite || p.Archived != want.Archived || p.Turn != want.Turn {
+			t.Errorf("%s: heart %v, archived %v, turn %d (%v); want %+v", name, p.Favorite, p.Archived, p.Turn, err, want)
+		}
+	}
+	// The heart is noted for the phones as one given here.
+	var noted int
+	if err := catalog.db.QueryRow(`SELECT COUNT(*) FROM marks WHERE state = ? AND value = 1`, string(Favorite)).Scan(&noted); err != nil || noted != 1 {
+		t.Errorf("%d hearts noted (%v), want 1", noted, err)
+	}
+}
+
+// A crop is read where it is on the picture, and not when it is off it.
+func TestAnAperture3CropIsReadFromTheBottomLeft(t *testing.T) {
+	if r := aperture3Crop(apertureCropData(t, 10, 5, 40, 20), 100, 50); r == nil || *r != [4]float64{0.1, 0.5, 0.5, 0.9} {
+		t.Errorf("crop %v, want 0.1, 0.5, 0.5, 0.9", r)
+	}
+	if r := aperture3Crop(apertureCropData(t, 70, 5, 40, 20), 100, 50); r != nil {
+		t.Errorf("a crop past the picture's edge is read as %v", r)
+	}
+}
+
+// A photo of an Aperture library met first as a plain file beside it takes
+// the marks of the library's copy, its twin.
+func TestATwinGivesItsMarks(t *testing.T) {
+	lib := apertureLibrary(t)
+	pictures := filepath.Dir(lib)
+	group := "Holidays.approject/2006-04-11 @ 092239 PM - 1.apimportgroup"
+	write(t, lib, group+"/IMG_0001/OriginalVersionInfo.apversion", plistOf(`<key>uuid</key><string>v-camera</string><key>mainRating</key><integer>-1</integer>`))
+	data, err := os.ReadFile(filepath.Join(lib, group, "IMG_0001/IMG_0001.JPG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, pictures, "A camera/IMG_0001.JPG", data)
+
+	f, err := ReadFolder(context.Background(), pictures, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.Items[0].Path, "A camera") {
+		t.Fatalf("the plain file is not met first: %s", f.Items[0].Path)
+	}
+	plan, err := PlanImport(context.Background(), pictures, f, nil, PlanOptions{}, nil)
+	if err != nil || plan.Archived != 1 || plan.Twins != 1 {
+		t.Errorf("the plan says %d archived of %d twins (%v), want 1 of 1", plan.Archived, plan.Twins, err)
+	}
+	root := t.TempDir()
+	importCard(t, pictures, root, false)
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	hash, _ := hashOf(filepath.Join(pictures, "A camera/IMG_0001.JPG"))
+	if p, err := catalog.Photo(Key{hash, "ron"}); err != nil || !p.Archived {
+		t.Errorf("the photo is archived %v (%v), want archived by its twin", p.Archived, err)
 	}
 }

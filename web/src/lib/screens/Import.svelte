@@ -331,6 +331,8 @@
 	const counts = (c: { photos: number; videos: number }) =>
 		`${c.photos ? c.photos.toLocaleString('en') : '—'}${c.videos ? ` · ${c.videos.toLocaleString('en')}` : ''}`;
 	const fits = $derived(!plan || !free || plan.bytes <= free);
+	// What the photos bring from the app they were kept in: hearts, archived.
+	const carried = $derived(plan ? text.importCarriedList(plan) : '');
 	// The copy's speed and time left, as a download's are measured.
 	const run = $derived(im?.running && im.kind !== 'plan' ? pace('import', im.moved, im.bytes) : null);
 	const fileShare = $derived(im && im.total > 0 ? im.done / im.total : 0);
@@ -521,6 +523,7 @@
 					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
 					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
+					{#if carried}<div><dt>{text.importCarried}</dt><dd>{carried}</dd></div>{/if}
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
 					{#if free}<div class:warn={!fits}><dt>{text.importFree}</dt><dd>{bytes(free)}</dd></div>{/if}

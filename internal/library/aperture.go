@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	// The zones the photos were taken in, wherever homewend runs: Windows
@@ -19,6 +20,7 @@ import (
 
 	"howett.net/plist"
 
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -51,12 +53,74 @@ type apertureAlbum struct {
 	Keys   []string `plist:"KeyList"`
 }
 
-// apertureVersion is what a version's file says of it.
+// apertureVersion is what a version's file says of it. Its marks have the
+// names of Aperture 3's records, which keeps a version's file too; a file
+// without them gives a photo none.
 type apertureVersion struct {
 	UUID    string    `plist:"uuid"`
 	Project string    `plist:"projectUuid"`
 	Date    time.Time `plist:"imageDate"`
 	Zone    string    `plist:"imageTimeZoneName"`
+	// Stars, -1 rejected; flagged; shown turned, clockwise degrees that count
+	// the file's own orientation, nil when not said; the original's own
+	// version, which Aperture does not show.
+	Rating   int  `plist:"mainRating"`
+	Flagged  bool `plist:"isFlagged"`
+	Rotation *int `plist:"rotation"`
+	Original bool `plist:"-"`
+}
+
+// apertureMarks is what the versions of a photo say a person set on it.
+type apertureMarks struct {
+	heart, rejected bool
+	// The rotation of the version the photo is shown as, its id, and the
+	// frame its crop keeps (x0, y0, x1, y1 in shares of the file's picture).
+	rotation *int
+	version  string
+	crop     *[4]float64
+	seen     bool // version is not the original's own
+}
+
+// add is v's: a heart for three stars or more or a flag, as any version
+// has it, rejected as any is; shown as the first version a person saw, or
+// else as the original's.
+func (m *apertureMarks) add(v apertureVersion) {
+	m.heart = m.heart || v.Rating >= 3 || v.Flagged
+	m.rejected = m.rejected || v.Rating < 0
+	if !m.seen && v.Rotation != nil {
+		m.rotation, m.version, m.crop, m.seen = v.Rotation, v.UUID, nil, !v.Original
+	}
+}
+
+// marks are the heart, and archived for a photo rejected and given no
+// heart: what a preview of it, which Aperture drew turned and cropped,
+// takes.
+func (m apertureMarks) marks() AppMarks {
+	return AppMarks{Favorite: m.heart, Archived: m.rejected && !m.heart}
+}
+
+// give gives item, the photo's own file, its marks and its turn and crop,
+// read when the file is: they are of the file's orientation.
+func (m apertureMarks) give(item *Item) {
+	item.Marks = m.marks()
+	if m.rotation == nil || *m.rotation%90 != 0 {
+		return
+	}
+	item.later = func(item Item) Item {
+		o := Orientation(item.Path)
+		from, ok := map[int]int{1: 0, 6: 90, 3: 180, 8: 270}[o]
+		if !ok {
+			return item // mirrored: Aperture's turn of it not known
+		}
+		item.Marks.Turn = ((from-*m.rotation)/90%4 + 4) % 4
+		// shortcut: Aperture's crop frame is measured on files with no orientation of their own; measure one that has one before taking its crop.
+		if m.crop != nil && o == 1 {
+			if out, _, _, ok := edit.Framed("", *m.crop, item.Marks.Turn); ok {
+				item.Marks.Edit, item.Marks.Turn = out, 0
+			}
+		}
+		return item
+	}
 }
 
 // The kinds of ApertureData.xml's albums, as Aperture 1.5 writes them: those
@@ -157,7 +221,9 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 			return nil
 		}
 		item := Item{Path: path, Capture: Capture{Source: NoDate}}
+		var marks apertureMarks
 		for _, v := range apertureVersions(photo) {
+			marks.add(v)
 			if item.Capture.Source == NoDate && v.Date.After(cocoaZero) {
 				item.Capture = apertureDate(v, zones)
 			}
@@ -167,6 +233,7 @@ func (f *Folder) readAperture(ctx context.Context, dir string) error {
 				}
 			}
 		}
+		marks.give(&item)
 		f.Items = append(f.Items, item)
 		n++
 		f.emit.Emit(progress.Event{Stage: progress.Catalog, N: n, Of: max(n, of)})
@@ -228,13 +295,15 @@ func apertureVersions(folder string) []apertureVersion {
 			continue
 		}
 		if v, ok := apertureVersionOf(data); ok {
+			// Its file says it, whatever keys it has.
+			v.Original = versionRank(name) == ""
 			versions = append(versions, v)
 		}
 	}
 	return versions
 }
 
-// apertureVersionOf reads the four keys a version's file is read for. A library
+// apertureVersionOf reads the keys a version's file is read for. A library
 // holds one file per version, each mostly its picture's EXIF and edits:
 // decoding them whole took most of the time of reading a library of ten
 // thousand photos, so the XML ones Aperture 1 and 2 write are scanned for
@@ -257,6 +326,13 @@ func apertureVersionOf(data []byte) (apertureVersion, bool) {
 		}
 		tag := string(rest[open+1 : open+end])
 		rest = rest[open+end+1:]
+		if depth == 1 && (tag == "true/" || tag == "false/") {
+			if key == "isFlagged" {
+				v.Flagged = tag == "true/"
+			}
+			key = ""
+			continue
+		}
 		if strings.HasSuffix(tag, "/") || strings.HasPrefix(tag, "?") || strings.HasPrefix(tag, "!") {
 			continue
 		}
@@ -290,6 +366,12 @@ func apertureVersionOf(data []byte) (apertureVersion, bool) {
 		case "imageDate":
 			if t, err := time.Parse(time.RFC3339, text); err == nil {
 				v.Date = t
+			}
+		case "mainRating":
+			v.Rating, _ = strconv.Atoi(strings.TrimSpace(text))
+		case "rotation":
+			if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
+				v.Rotation = &n
 			}
 		}
 		key = ""

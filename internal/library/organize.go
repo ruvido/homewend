@@ -133,6 +133,53 @@ type Item struct {
 	// is read, not when the folder is listed: a Takeout's sidecar and EXIF,
 	// thousands of reads (dated).
 	later func(Item) Item
+	// What the person set on it in the app it was kept in.
+	Marks AppMarks
+}
+
+// AppMarks is what a person set on a photo in another app, as this library
+// keeps it; given to the photo when it comes in, never over what it has.
+type AppMarks struct {
+	Favorite, Archived bool
+	Turn               int    // quarter turns anticlockwise
+	Edit               string // its JSON, "" for none
+}
+
+// with is m and what a twin of its photo brings: as giveMarks gives both.
+func (m AppMarks) with(twin AppMarks) AppMarks {
+	m.Favorite, m.Archived = m.Favorite || twin.Favorite, m.Archived || twin.Archived
+	if m.Turn == 0 && m.Edit == "" {
+		m.Turn, m.Edit = twin.Turn, twin.Edit
+	}
+	return m
+}
+
+// giveMarks gives the photo k the marks its app had set, over nothing it
+// has: a heart and archived, and a turn or an edit while it has neither.
+func (c *Catalog) giveMarks(k Key, m AppMarks) error {
+	if m.Favorite {
+		if _, err := c.Mark(Favorite, []Key{k}, true); err != nil {
+			return err
+		}
+	}
+	if m.Archived {
+		if _, err := c.Mark(Archived, []Key{k}, true); err != nil {
+			return err
+		}
+	}
+	if m.Turn == 0 && m.Edit == "" {
+		return nil
+	}
+	was, turn, err := c.EditOf(k, "")
+	if err != nil || was != "null" || turn != 0 {
+		return err
+	}
+	if m.Edit != "" {
+		_, err = c.SetEdits([]CopyKey{{Key: k}}, []string{m.Edit})
+	} else {
+		_, _, err = c.Turn(k, "", m.Turn)
+	}
+	return err
 }
 
 // dated is item with what its source knows read, when it was left to be.
@@ -251,6 +298,9 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			}
 			moved, err := placeAndRecord(item, record, home, root, catalog, opt.Account)
 			if err != nil {
+				return result, err
+			}
+			if err := catalog.giveMarks(key, item.Marks); err != nil {
 				return result, err
 			}
 			result.Placed++

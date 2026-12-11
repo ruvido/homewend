@@ -111,6 +111,8 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 	done.LeftOut = leftOut(groups, in)
 	items := slices.DeleteFunc(slices.Clone(f.Items), func(item Item) bool { return !in[item.Path] })
 	seen := map[string]bool{}
+	// The photos this run brought in: a twin of one gives it its marks too.
+	came := map[string]bool{}
 	// The run's pace: its files' bytes gone through, each read once to be
 	// known and, when new, once to be copied, half of its size for each.
 	sizes := make([]int64, len(items))
@@ -193,12 +195,17 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			for _, a := range item.Albums {
 				albums[a] = true
 			}
+			if v == twin && came[hash] {
+				if err := catalog.giveMarks(key, item.Marks); err != nil {
+					return done, err
+				}
+			}
 			continue
 		}
 		// Brought back, it is filed as new. The arrivals were emptied, so it
 		// is no move left halfway either. What its source knows comes with
-		// it: a date the camera did not write, its albums, its sidecar.
-		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Again: held.Deleted, Arrival: true}
+		// it: a date the camera did not write, its albums, its sidecar, its marks.
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true}
 		// The app the photo came through, as its source said, else its name.
 		if arrival.Capture.Origin == "" {
 			arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
@@ -232,6 +239,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
+		came[hash] = true
 		done.Placed += placed.Placed
 		done.Bytes += placed.Bytes
 		done.Undated += placed.Undated

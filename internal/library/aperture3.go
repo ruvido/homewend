@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"howett.net/plist"
 
 	"github.com/ruvido/homewend/internal/progress"
 )
@@ -43,6 +46,8 @@ type aperture3Original struct {
 	capture       Capture
 	albums        []string
 	trashed       bool // in Aperture's Trash: kept, not a photo
+	size          int64
+	marks         apertureMarks
 }
 
 // aperture3Preview is a preview read in an Aperture 3 library whose
@@ -52,6 +57,8 @@ type aperture3Preview struct {
 	item     Item
 	original string // its original's name, lower case
 	kept     KeptFile
+	size     int64 // its original's, in bytes
+	marks    apertureMarks
 }
 
 // readAperture3 adds to f the photos of the Aperture 3 library at dir: the
@@ -114,6 +121,7 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 					return nil
 				}
 				item.Capture, item.Albums = o.capture, o.albums
+				o.marks.give(&item)
 			}
 			f.Items = append(f.Items, item)
 		case part == "Previews" && !strings.HasPrefix(entry.Name(), "thumb_"):
@@ -125,8 +133,8 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 				return nil
 			}
 			f.aperture3 = append(f.aperture3, aperture3Preview{
-				item:     Item{Path: path, Capture: o.capture, Albums: o.albums},
-				original: o.name, kept: kept,
+				item:     Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks()},
+				original: o.name, kept: kept, size: o.size, marks: o.marks,
 			})
 		default:
 			f.Kept = append(f.Kept, kept)
@@ -142,21 +150,30 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 // libraries, those whose original is nowhere in the folder: by its name,
 // in their library's Masters or anywhere outside the libraries, so a raw
 // or an edited file of that name counts. The others are kept with the
-// library's files.
+// library's files; an original referenced, the only photo of its name in
+// the folder, of its size and given no marks, takes those of its version.
 func (f *Folder) resolveAperture3() {
 	if len(f.aperture3) == 0 {
 		return
 	}
-	names := map[string]bool{}
-	for _, item := range f.Items {
-		names[strings.ToLower(filepath.Base(item.Path))] = true
+	names := map[string]int{}
+	for i, item := range f.Items {
+		name := strings.ToLower(filepath.Base(item.Path))
+		if _, twice := names[name]; twice {
+			names[name] = -1
+		} else {
+			names[name] = i
+		}
 	}
 	for _, path := range f.Others {
-		names[strings.ToLower(filepath.Base(path))] = true
+		names[strings.ToLower(filepath.Base(path))] = -1
 	}
 	for _, p := range f.aperture3 {
-		if names[p.original] {
+		if i, ok := names[p.original]; ok {
 			f.Kept = append(f.Kept, p.kept)
+			if i >= 0 && f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil && sizeOf(f.Items[i].Path) == p.size {
+				p.marks.give(&f.Items[i])
+			}
 		} else {
 			f.Items = append(f.Items, p.item)
 		}
@@ -223,8 +240,14 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 	if err := rows.Err(); err != nil {
 		return nil, v, err
 	}
+	crops, err := aperture3Crops(db)
+	if err != nil {
+		// Its crops are not worth its dates and albums.
+		log.Printf("%s: its crops not read: %v", dir, err)
+	}
 	rows, err = db.Query(`SELECT v.modelId, v.uuid, v.projectUuid, v.imageDate, v.imageTimeZoneName, v.isInTrash,
-		m.uuid, m.fileName, m.imagePath, m.fileIsReference
+		v.mainRating, v.isFlagged, v.rotation, v.isOriginal, v.masterWidth, v.masterHeight,
+		m.uuid, m.fileName, m.imagePath, m.fileIsReference, m.fileSize
 		FROM RKVersion v JOIN RKMaster m ON m.uuid = v.masterUuid
 		ORDER BY v.isOriginal DESC, v.versionNumber`)
 	if err != nil {
@@ -238,14 +261,17 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 		var id int64
 		var version, project, zone, master, name, path sql.NullString
 		var date sql.NullFloat64
-		var trashed, referenced sql.NullBool
-		if err := rows.Scan(&id, &version, &project, &date, &zone, &trashed, &master, &name, &path, &referenced); err != nil {
+		var trashed, referenced, flagged, original sql.NullBool
+		var rating, rotation, width, height, size sql.NullInt64
+		if err := rows.Scan(&id, &version, &project, &date, &zone, &trashed,
+			&rating, &flagged, &rotation, &original, &width, &height,
+			&master, &name, &path, &referenced, &size); err != nil {
 			return nil, v, err
 		}
 		o := byMaster[master.String]
 		if o == nil {
 			// Trashed until a version of it is not.
-			o = &aperture3Original{name: strings.ToLower(name.String), capture: Capture{Source: NoDate}, trashed: true}
+			o = &aperture3Original{name: strings.ToLower(name.String), capture: Capture{Source: NoDate}, trashed: true, size: size.Int64}
 			if !referenced.Bool {
 				o.managed = filepath.ToSlash(path.String)
 			}
@@ -257,6 +283,13 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 		}
 		o.trashed = false
 		v.originals[version.String] = o
+		given := apertureVersion{UUID: version.String, Rating: int(rating.Int64), Flagged: flagged.Bool, Original: original.Bool}
+		if rotation.Valid {
+			given.Rotation = new(int(rotation.Int64))
+		}
+		if o.marks.add(given); o.marks.version == version.String && crops[version.String] != nil {
+			o.marks.crop = aperture3Crop(crops[version.String], float64(width.Int64), float64(height.Int64))
+		}
 		if when := cocoaZero.Add(time.Duration(date.Float64 * float64(time.Second))); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
 			o.capture = apertureDate(apertureVersion{Date: when, Zone: zone.String}, zones)
 		}
@@ -295,4 +328,83 @@ func aperture3Folders(db *sql.DB) (map[string]string, error) {
 		names[id] = name
 	}
 	return names, rows.Err()
+}
+
+// aperture3Crops are the crops of an Aperture 3 library's versions whose
+// only adjustment is a crop, by the version's id: the one this library
+// draws as Aperture did. Its raw decoding is no adjustment: this library
+// develops a raw file its own way.
+func aperture3Crops(db *sql.DB) (map[string][]byte, error) {
+	rows, err := db.Query(`SELECT versionUuid, name, data FROM RKImageAdjustment WHERE isEnabled = 1 AND name <> 'RKRawDecodeOperation'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	crops, others := map[string][]byte{}, map[string]bool{}
+	for rows.Next() {
+		var version, name sql.NullString
+		var data []byte
+		if err := rows.Scan(&version, &name, &data); err != nil {
+			return nil, err
+		}
+		if name.String == "RKCropOperation" && crops[version.String] == nil {
+			crops[version.String] = data
+		} else {
+			others[version.String] = true
+		}
+	}
+	for version := range others {
+		delete(crops, version)
+	}
+	return crops, rows.Err()
+}
+
+// aperture3Crop is the frame an Aperture 3 crop keeps of a picture of w by
+// h px, x0, y0, x1, y1 in shares from its top left corner; nil when it is
+// not read, or not on the picture. Aperture keeps it as an archived
+// dictionary of its inputs, in px from the bottom left corner (measured
+// against its previews).
+func aperture3Crop(data []byte, w, h float64) *[4]float64 {
+	var archive struct {
+		Objects []any                `plist:"$objects"`
+		Top     map[string]plist.UID `plist:"$top"`
+	}
+	if _, err := plist.Unmarshal(data, &archive); err != nil {
+		return nil
+	}
+	at := func(v any) any {
+		if u, ok := v.(plist.UID); ok && int(u) < len(archive.Objects) {
+			return archive.Objects[u]
+		}
+		return v
+	}
+	dict := func(v any) map[string]any {
+		d, _ := at(v).(map[string]any)
+		keys, _ := d["NS.keys"].([]any)
+		values, _ := d["NS.objects"].([]any)
+		out := map[string]any{}
+		for i := range min(len(keys), len(values)) {
+			if k, ok := at(keys[i]).(string); ok {
+				out[k] = at(values[i])
+			}
+		}
+		return out
+	}
+	in := dict(dict(archive.Top["root"])["inputKeys"])
+	num := func(key string) float64 {
+		switch n := in[key].(type) {
+		case float64:
+			return n
+		case uint64:
+			return float64(n)
+		case int64:
+			return float64(n)
+		}
+		return math.NaN()
+	}
+	x, y, cw, ch := num("inputXOrigin"), num("inputYOrigin"), num("inputWidth"), num("inputHeight")
+	if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= w && y+ch <= h) {
+		return nil
+	}
+	return &[4]float64{x / w, (h - y - ch) / h, (x + cw) / w, (h - y) / h}
 }
