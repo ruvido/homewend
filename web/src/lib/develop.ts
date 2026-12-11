@@ -213,7 +213,7 @@ uniform vec2 size, frameSize;
 uniform mat3 toPhoto, toFrame;
 uniform float v[13];
 uniform vec3 gain;
-uniform float stops, white, height, steep;
+uniform float stops, white, height, steep, sharpen;
 uniform bool cropping;
 out vec4 color;
 const vec3 W = vec3(0.2126, 0.7152, 0.0722);
@@ -281,13 +281,16 @@ void main() {
 		float g = enc(dot(W, vec3(lin(k.r), lin(k.g), lin(k.b))));
 		e = g + (e - g) * (1.0 - v[9]);
 	}
-	if (v[11] != 0.0) {
-		// The four neighbours one px of the picture loaded away, along the frame's sides.
-		vec2 texel = 1.0 / vec2(textureSize(photo, 0));
-		vec2 across = normalize(toPhoto[0].xy) * texel, down = normalize(toPhoto[1].xy) * texel;
-		float around = dot(W, texture(photo, uv - across).rgb) + dot(W, texture(photo, uv + across).rgb)
-			+ dot(W, texture(photo, uv - down).rgb) + dot(W, texture(photo, uv + down).rgb);
-		e += 1.5 * v[11] * (dot(W, c) - around / 4.0);
+	if (sharpen != 0.0) {
+		// The four neighbours one canvas px away, as on the phone's preview: at
+		// any scale the edge is seen. Past the photo's edge, the px's own light.
+		float here = dot(W, c), around = 0.0;
+		vec2 across = toPhoto[0].xy / size, down = toPhoto[1].xy / size;
+		for (int k = 0; k < 4; k++) {
+			vec2 at = uv + (k < 2 ? across : down) * (k % 2 == 0 ? -1.0 : 1.0);
+			around += all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0))) ? dot(W, texture(photo, at).rgb) : here;
+		}
+		e += sharpen * (here - around / 4.0);
 	}
 	if (v[12] != 0.0) {
 		vec2 at = floor((toFrame * px).xy) - frameSize / 2.0;
@@ -308,15 +311,17 @@ function daylight(m: number) {
 	const X = x / y, Z = (1 - x - y) / y;
 	return [3.2404542 * X - 1.5371385 - 0.4985314 * Z, -0.969266 * X + 1.8760108 + 0.041556 * Z, 0.0556434 * X - 0.2040259 + 1.0572252 * Z];
 }
-/** Exposure, Warmth and Tint: what each channel's linear light is multiplied by (edit.md, a); v by tool. */
-export function gain(v: number[]) {
-	const stops = Math.pow(2, 4 * v[0]);
+/** Exposure, Warmth and Tint: what each channel's linear light is multiplied by (edit.md, a); v by tool, stops Exposure's. */
+export function gain(v: number[], stops: number) {
 	const m0 = 1000000 / 6504, from = daylight(m0), to = daylight(m0 + 75 * v[6]);
 	const q = to.map((x, i) => (x / from[i]) * (i === 1 ? Math.pow(2, -0.5 * v[7]) : 1));
 	const keep = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
 	return q.map((x) => (x / keep) * stops);
 }
-const enc = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
+/** Sharpen's share of a px's difference from its neighbours (edit.md, g); v by tool. */
+export const sharpness = (v: number[]) => 1.5 * v[tools.indexOf('Sharpen')];
+export const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+export const enc = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 
 /** The size of Clarity's base of a picture w × h: 96 on the long side. */
 function baseSize(w: number, h: number) {
@@ -488,7 +493,8 @@ export class Developer {
 		gl.uniform1fv(this.at('v'), v);
 		// a: Exposure, Warmth and Tint, worked once per edit.
 		const stops = Math.pow(2, 4 * v[0]);
-		gl.uniform3fv(this.at('gain'), gain(v));
+		gl.uniform3fv(this.at('gain'), gain(v, stops));
+		gl.uniform1f(this.at('sharpen'), sharpness(v));
 		gl.uniform1f(this.at('stops'), stops);
 		gl.uniform1f(this.at('steep'), Math.pow(2.5, v[1]));
 		gl.uniform1f(this.at('white'), enc(stops));

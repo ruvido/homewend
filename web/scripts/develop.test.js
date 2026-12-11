@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { runnerImport } from 'vite';
 
 const { module } = await runnerImport('/src/lib/develop.ts', { configFile: false });
-const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain } = module;
+const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain, sharpness, lin, enc } = module;
 
 // docs/edit.md, "Crop": X' = m0 X + m1 Y + m2, Y' = m3 X + m4 Y + m5, and the output's size.
 test('the frame lands where edit.md says', () => {
@@ -73,16 +73,46 @@ test('Tint and Sharpen are read, held to their ranges and written back', () => {
 	assert.deepEqual(readEdit({ adjust: { Tint: -300, Sharpen: -20 }, tools: 2 }).adjust, { Tint: -100 });
 });
 
-// docs/edit.md, a: Tint moves green alone, and the light stays where it was.
-test('Tint +100 lowers green on a grey and keeps its light', () => {
-	const enc = (l) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
-	const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-	const of117 = (n) => gain(tools.map((t) => (t === 'Tint' ? n : 0))).map((k) => Math.round(255 * enc(lin(117 / 255) * k)));
-	for (const n of [-1, -0.5, 0.5, 1]) {
-		const o = of117(n);
-		assert.ok(Math.abs(0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2] - 117) <= 2, `${n}: ${o}`);
-		assert.ok(o[0] === o[2] && (n > 0 ? o[1] < o[0] : o[1] > o[0]), `${n}: ${o}`);
+const settings = (text) => {
+	const v = tools.map(() => 0);
+	for (const s of text.split(', ')) {
+		const [name, n] = s.split(' ');
+		v[tools.indexOf(name)] = Number(n) / 100;
 	}
-	// edit.md's Tint 100 of 117 grey, as the engine draws it.
-	assert.deepEqual(of117(1), [130, 111, 130]);
+	return v;
+};
+const byte = (e) => Math.min(Math.max(Math.trunc(255 * e + 0.5), 0), 255);
+const light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+// docs/edit.md, "Colours": the Tint rows, by step a alone (with no other tool, c leaves 0 to 1 as it is).
+test('Tint draws the reference colours', () => {
+	const inputs = '0,0,0 60,40,20 117,117,117 115,140,128 204,158,133 80,120,220 230,60,180 255,255,255';
+	for (const [text, want] of [
+		['Tint 100', '0,0,0 68,38,24 130,111,130 128,133,143 226,150,148 90,114,244 255,57,200 255,243,255'],
+		['Tint -100', '0,0,0 52,42,17 104,122,104 102,146,113 182,164,118 70,125,196 205,63,160 227,255,227'],
+		['Warmth 40, Tint 60', '0,0,0 68,38,19 131,113,113 129,135,124 228,152,129 90,116,214 255,58,175 255,246,248']
+	]) {
+		const g = gain(settings(text), 1);
+		const got = inputs.split(' ').map((c) => c.split(',').map((x, i) => byte(Math.min(enc(lin(x / 255) * g[i]), 1))).join(','));
+		got.forEach((c, i) => {
+			const w = want.split(' ')[i].split(',').map(Number);
+			assert.ok(c.split(',').every((x, ch) => Math.abs(x - w[ch]) <= 1), `${text}: ${c}, want ${w}`);
+		});
+	}
+	// Up is magenta and the light stays: 117 grey at ±50 and ±100.
+	for (const n of [-100, -50, 50, 100]) {
+		const o = gain(settings(`Tint ${n}`), 1).map((k) => byte(enc(lin(117 / 255) * k)));
+		assert.ok(Math.abs(light(o) - 117) <= 2 && o[0] === o[2] && (n > 0 ? o[1] < o[0] : o[1] > o[0]), `${n}: ${o}`);
+	}
+});
+
+// docs/edit.md, "Sharpen": six px, grey 90 then 150, neighbours held at the edge.
+test('Sharpen draws the reference step', () => {
+	const row = [90, 90, 90, 150, 150, 150];
+	for (const [n, want] of [[100, [90, 90, 68, 173, 150, 150]], [50, [90, 90, 79, 161, 150, 150]]]) {
+		const k = sharpness(settings(`Sharpen ${n}`));
+		const at = (x) => row[Math.min(Math.max(x, 0), row.length - 1)];
+		const got = row.map((c, x) => byte((c + k * (c - (at(x - 1) + at(x + 1) + 2 * c) / 4)) / 255));
+		got.forEach((c, x) => assert.ok(Math.abs(c - want[x]) <= 1, `Sharpen ${n}: ${got}, want ${want}`));
+	}
 });

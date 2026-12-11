@@ -178,10 +178,10 @@ type developer struct {
 	dim      *table // Vignette's, by the square of the distance
 	stands   *table // Clarity's, by how far from the base: -255 to 255
 
-	// Sharpen's: how much of a px's difference from its four neighbours is
-	// added, of 1 a 255; and the light of the picture as it came, before any
-	// row of it is developed, the whole of it, so its neighbours are always
-	// the picture's own.
+	// Sharpen's: the share of a px's difference in light from its four
+	// neighbours that is added to it, divided by 255 because that light is
+	// read from bytes; and the light of the whole picture as it came, kept
+	// before any row is developed, so the neighbours are always the input's.
 	sharpen float32
 	was     []float32
 
