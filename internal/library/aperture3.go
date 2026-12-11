@@ -42,23 +42,46 @@ func aperture3DB(dir string) string { return filepath.Join(dir, "Database", "apd
 // says: its name, lower case, and its path below Masters when the library
 // manages it; with what its versions knew, the date and the albums.
 type aperture3Original struct {
-	name, managed string
-	capture       Capture
-	albums        []string
-	trashed       bool // in Aperture's Trash: kept, not a photo
-	size          int64
-	marks         apertureMarks
+	apertureMaster
+	managed string
+	capture Capture
+	albums  []string
+	trashed bool // in Aperture's Trash: kept, not a photo
+	marks   apertureMarks
+}
+
+// apertureMaster is an original as Aperture recorded it: its name, lower
+// case, its size in bytes, and when it was taken, on the clock of where
+// (zero when not known).
+type apertureMaster struct {
+	name  string
+	size  int64
+	taken time.Time
+}
+
+// is whether the file at path is that original: of its name, and of its
+// size, or taken at the same second when the size differs (a raw file
+// developed, a photo edited elsewhere). A name alone is no proof: camera
+// counters repeat, DSCF0001.JPG on every card.
+func (m apertureMaster) is(path string) bool {
+	if !strings.EqualFold(filepath.Base(path), m.name) {
+		return false
+	}
+	if sizeOf(path) == m.size {
+		return true
+	}
+	when, _, ok := cameraDate(path)
+	return ok && !m.taken.IsZero() && when.Equal(m.taken)
 }
 
 // aperture3Preview is a preview read in an Aperture 3 library whose
 // original is not in it: it comes in when the original is nowhere in the
 // folder read (resolveAperture3), as the only copy.
 type aperture3Preview struct {
-	item     Item
-	original string // its original's name, lower case
-	kept     KeptFile
-	size     int64 // its original's, in bytes
-	marks    apertureMarks
+	item   Item
+	master apertureMaster
+	kept   KeptFile
+	marks  apertureMarks
 }
 
 // readAperture3 adds to f the photos of the Aperture 3 library at dir: the
@@ -133,8 +156,8 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 				return nil
 			}
 			f.aperture3 = append(f.aperture3, aperture3Preview{
-				item:     Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks()},
-				original: o.name, kept: kept, size: o.size, marks: o.marks,
+				item:   Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks()},
+				master: o.apertureMaster, kept: kept, marks: o.marks,
 			})
 		default:
 			f.Kept = append(f.Kept, kept)
@@ -147,33 +170,36 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 }
 
 // resolveAperture3 takes in, of the previews of the folder's Aperture 3
-// libraries, those whose original is nowhere in the folder: by its name,
-// in their library's Masters or anywhere outside the libraries, so a raw
-// or an edited file of that name counts. The others are kept with the
-// library's files; an original referenced, the only photo of its name in
-// the folder, of its size and given no marks, takes those of its version.
+// libraries, those whose original is nowhere in the folder: in their
+// library's Masters or anywhere outside the libraries, by its name and its
+// size or date (apertureMaster.is). The others are kept with the library's
+// files; an original found, given no marks, takes those of its version.
 func (f *Folder) resolveAperture3() {
 	if len(f.aperture3) == 0 {
 		return
 	}
-	names := map[string]int{}
+	items, others := map[string][]int{}, map[string][]string{}
 	for i, item := range f.Items {
 		name := strings.ToLower(filepath.Base(item.Path))
-		if _, twice := names[name]; twice {
-			names[name] = -1
-		} else {
-			names[name] = i
-		}
+		items[name] = append(items[name], i)
 	}
 	for _, path := range f.Others {
-		names[strings.ToLower(filepath.Base(path))] = -1
+		name := strings.ToLower(filepath.Base(path))
+		others[name] = append(others[name], path)
 	}
 	for _, p := range f.aperture3 {
-		if i, ok := names[p.original]; ok {
-			f.Kept = append(f.Kept, p.kept)
-			if i >= 0 && f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil && sizeOf(f.Items[i].Path) == p.size {
+		found := slices.ContainsFunc(others[p.master.name], p.master.is)
+		for _, i := range items[p.master.name] {
+			if !p.master.is(f.Items[i].Path) {
+				continue
+			}
+			found = true
+			if f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil {
 				p.marks.give(&f.Items[i])
 			}
+		}
+		if found {
+			f.Kept = append(f.Kept, p.kept)
 		} else {
 			f.Items = append(f.Items, p.item)
 		}
@@ -247,7 +273,7 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 	}
 	rows, err = db.Query(`SELECT v.modelId, v.uuid, v.projectUuid, v.imageDate, v.imageTimeZoneName, v.isInTrash,
 		v.mainRating, v.isFlagged, v.rotation, v.isOriginal, v.masterWidth, v.masterHeight,
-		m.uuid, m.fileName, m.imagePath, m.fileIsReference, m.fileSize
+		m.uuid, m.fileName, m.imagePath, m.fileIsReference, m.fileSize, m.imageDate
 		FROM RKVersion v JOIN RKMaster m ON m.uuid = v.masterUuid
 		ORDER BY v.isOriginal DESC, v.versionNumber`)
 	if err != nil {
@@ -260,18 +286,23 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 	for rows.Next() {
 		var id int64
 		var version, project, zone, master, name, path sql.NullString
-		var date sql.NullFloat64
+		var date, taken sql.NullFloat64
 		var trashed, referenced, flagged, original sql.NullBool
 		var rating, rotation, width, height, size sql.NullInt64
 		if err := rows.Scan(&id, &version, &project, &date, &zone, &trashed,
 			&rating, &flagged, &rotation, &original, &width, &height,
-			&master, &name, &path, &referenced, &size); err != nil {
+			&master, &name, &path, &referenced, &size, &taken); err != nil {
 			return nil, v, err
 		}
 		o := byMaster[master.String]
 		if o == nil {
 			// Trashed until a version of it is not.
-			o = &aperture3Original{name: strings.ToLower(name.String), capture: Capture{Source: NoDate}, trashed: true, size: size.Int64}
+			o = &aperture3Original{apertureMaster: apertureMaster{name: strings.ToLower(name.String), size: size.Int64}, capture: Capture{Source: NoDate}, trashed: true}
+			// Its own date, on the clock of its first version's zone: the
+			// camera's, as the file says it.
+			if c := apertureDate(apertureVersion{Date: cocoaTime(taken.Float64), Zone: zone.String}, zones); taken.Valid && c.clock {
+				o.taken = c.When
+			}
 			if !referenced.Bool {
 				o.managed = filepath.ToSlash(path.String)
 			}
@@ -290,7 +321,7 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 		if o.marks.add(given); o.marks.version == version.String && crops[version.String] != nil {
 			o.marks.crop = aperture3Crop(crops[version.String], float64(width.Int64), float64(height.Int64))
 		}
-		if when := cocoaZero.Add(time.Duration(date.Float64 * float64(time.Second))); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
+		if when := cocoaTime(date.Float64); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
 			o.capture = apertureDate(apertureVersion{Date: when, Zone: zone.String}, zones)
 		}
 		for _, name := range append(albums[id], folders[project.String]) {
@@ -300,6 +331,11 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 		}
 	}
 	return originals, v, rows.Err()
+}
+
+// cocoaTime is a date as Apple's databases keep it, seconds from cocoaZero.
+func cocoaTime(seconds float64) time.Time {
+	return cocoaZero.Add(time.Duration(seconds * float64(time.Second)))
 }
 
 // aperture3Folders are the names of an Aperture 3 library's projects and

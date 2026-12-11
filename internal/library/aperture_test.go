@@ -447,14 +447,14 @@ func aperture3Library(t *testing.T, dir string) string {
 		`INSERT INTO RKAlbum VALUES (1, 'a', 1, 3, 'Best', 'p', 0), (2, 'lastImportAlbum', 1, 3, 'Last Import', 'top', 1)`,
 		`CREATE TABLE RKAlbumVersion (modelId integer primary key, versionId integer, albumId integer)`,
 		`INSERT INTO RKAlbumVersion VALUES (1, 6, 1), (2, 6, 2)`,
-		`CREATE TABLE RKMaster (modelId integer primary key, uuid varchar, fileName varchar, imagePath varchar, fileIsReference integer, fileSize integer)`,
+		`CREATE TABLE RKMaster (modelId integer primary key, uuid varchar, fileName varchar, imagePath varchar, fileIsReference integer, fileSize integer, imageDate timestamp)`,
 		fmt.Sprintf(`INSERT INTO RKMaster VALUES
-			(1, 'm1', 'DSCF6758.JPG', '`+imp+`/DSCF6758.JPG', 0, 0),
-			(2, 'm2', 'DSCF6759.CRW', '`+imp+`/DSCF6759.CRW', 0, 0),
-			(3, 'm3', 'DSCF6760.JPG', '2013/09/01/20130901-100000/DSCF6760.JPG', 0, 0),
-			(4, 'm4', 'DSCF7000.JPG', 'Users/someone/Pictures/fuji x100/DSCF7000.JPG', 1, %d),
-			(5, 'm5', 'DSCF7001.JPG', 'Users/someone/Pictures/fuji x100/DSCF7001.JPG', 1, 0),
-			(6, 'm6', 'DSCF6761.JPG', '`+imp+`/DSCF6761.JPG', 0, 0)`, len(referenced)),
+			(1, 'm1', 'DSCF6758.JPG', '`+imp+`/DSCF6758.JPG', 0, 0, 0),
+			(2, 'm2', 'DSCF6759.CRW', '`+imp+`/DSCF6759.CRW', 0, 0, 0),
+			(3, 'm3', 'DSCF6760.JPG', '2013/09/01/20130901-100000/DSCF6760.JPG', 0, 0, 0),
+			(4, 'm4', 'DSCF7000.JPG', 'Users/someone/Pictures/fuji x100/DSCF7000.JPG', 1, %d, 0),
+			(5, 'm5', 'DSCF7001.JPG', 'Users/someone/Pictures/fuji x100/DSCF7001.JPG', 1, 0, 0),
+			(6, 'm6', 'DSCF6761.JPG', '`+imp+`/DSCF6761.JPG', 0, 0, 0)`, len(referenced)),
 		// The managed original's version a person saw has four stars, a
 		// quarter turn clockwise and a crop; the lost original's is
 		// flagged, the referenced one's has five stars; the gone one's is
@@ -482,6 +482,47 @@ func aperture3Library(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return lib
+}
+
+// A file of the original's name is the original only when Aperture would
+// say so: of its size, or, its size other, taken at the same second (a
+// photo edited elsewhere). Another camera's photo of that name is not: the
+// preview of the original lost comes in.
+func TestAnOriginalIsKnownByItsSizeOrDate(t *testing.T) {
+	dir := t.TempDir()
+	lib := aperture3Library(t, dir)
+	db, err := sql.Open("sqlite", aperture3DB(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// 10:00 in Rome on 3 September 2013, the two originals' date.
+	at := time.Date(2013, 9, 3, 8, 0, 0, 0, time.UTC).Sub(cocoaZero).Seconds()
+	for _, s := range []string{
+		fmt.Sprintf(`INSERT INTO RKMaster VALUES (7, 'm7', 'DSCF0001.JPG', 'x/DSCF0001.JPG', 1, 1000, %[1]f), (8, 'm8', 'DSCF0002.JPG', 'x/DSCF0002.JPG', 1, 1000, %[1]f)`, at),
+		`INSERT INTO RKVersion VALUES (8, 'v10', 'm7', 'p', 0, 'Europe/Rome', 1, 1, 0, 0, 0, 0, 100, 50), (9, 'v11', 'm8', 'p', 0, 'Europe/Rome', 1, 1, 0, 0, 0, 0, 100, 50)`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, lib, "Previews/2013/09/03/20130903-100000/v10/DSCF0001.jpg", []byte("the preview of a photo lost"))
+	write(t, lib, "Previews/2013/09/03/20130903-100000/v11/DSCF0002.jpg", []byte("the preview of a photo edited elsewhere"))
+	write(t, dir, "other-camera/DSCF0001.JPG", exifPhoto("2015:01:01 09:00:00", "another camera's photo of the same name"))
+	write(t, dir, "edited/DSCF0002.JPG", exifPhoto("2013:09:03 10:00:00", "the original, edited elsewhere: another size"))
+	folder, err := ReadFolder(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := func(path string) bool {
+		return slices.ContainsFunc(folder.Items, func(i Item) bool { return strings.HasSuffix(filepath.ToSlash(i.Path), path) })
+	}
+	if !in("v10/DSCF0001.jpg") || !in("other-camera/DSCF0001.JPG") {
+		t.Error("a photo of the same name, size and date other, kept out the preview of the original lost")
+	}
+	if in("v11/DSCF0002.jpg") || !in("edited/DSCF0002.JPG") {
+		t.Error("the original, edited elsewhere and taken at the same second, did not keep its preview out")
+	}
 }
 
 // apertureCropData is a crop's data as Aperture 3 keeps it: its inputs, in
