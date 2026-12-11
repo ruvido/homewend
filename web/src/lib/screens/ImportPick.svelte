@@ -5,6 +5,7 @@
      when asked. An Aperture library: the previews that are the only copy of
      a photo, then its originals. Each with its size. -->
 <script lang="ts">
+	import Pill from '#lib/components/Pill.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { untrack } from 'svelte';
 	import { importThumbUrl, type ImportFile, type ImportGroup } from '#lib/api.js';
@@ -78,7 +79,7 @@
 
 <div class="pick">
 	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
-	<span class="pill">{group.folder}</span>
+	<Pill tone="accent" dot={false}>{group.folder}</Pill>
 	<h1>{matched ? text.whichPhotos : text.whichAreYours}</h1>
 	{#if !matched}<p class="lead">{text.pickLead(group.folder, group.kind)}</p>{/if}
 	{#each shown as k, i (k.name)}
@@ -133,18 +134,6 @@
 	}
 	.back :global(svg) {
 		transform: rotate(180deg);
-	}
-	.pill {
-		align-self: flex-start;
-		height: 28px;
-		padding: 0 var(--space-12);
-		display: inline-flex;
-		align-items: center;
-		border-radius: var(--radius-full);
-		background: var(--accent-soft);
-		color: var(--accent);
-		font-family: var(--font-mono);
-		font-size: var(--text-callout);
 	}
 	h1 {
 		font-size: var(--text-title-1);

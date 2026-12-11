@@ -4,6 +4,7 @@
      Each title answers what a person wants to know there; the numbers that
      matter are the biggest thing on the screen. -->
 <script lang="ts">
+	import Pill from '#lib/components/Pill.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
@@ -427,7 +428,7 @@
 		</div>
 	{:else if view === 'reading' && im}
 		<!-- I2: every file read once, to know it; nothing copied yet. -->
-		<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importReading(name)}</span>
+		<Pill tone="accent" dot={false}><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importReading(name)}</Pill>
 		<h1>{text.importReadingTitle}</h1>
 		<p class="lead">{catalog ? text.importCatalogLead : text.importReadingLead}</p>
 		<div class="progress"><b style:width="{share * 100}%"></b></div>
@@ -450,7 +451,7 @@
 		<!-- I3: what comes in, folder by folder and by year, beside what happens. -->
 		<div class="plan">
 			<section class="main">
-				<span class="pill">{name}</span>
+				<Pill tone="accent" dot={false}>{name}</Pill>
 				<h1>{estimated && plan.photos + plan.videos > 0 ? text.toCopyEstimated(plan.photos, plan.videos) : text.toCopy(plan.photos, plan.videos)}</h1>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
 				<!-- One lead: how it ends, then, when it is an estimate, that the copy checks. -->
@@ -499,7 +500,7 @@
 									</small>
 									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
 								</span>
-								<span class="kind"><span class="tag {g.kind}" class:some={some > 0}>{text.groupKind[g.kind]}</span></span>
+								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'} dot={false}>{text.groupKind[g.kind]}</Pill></span>
 								<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{(g.photos + g.videos).toLocaleString('en')}</span>
 							</div>
 						{/each}
@@ -521,6 +522,7 @@
 				<h2>{text.whatHappens}</h2>
 				<dl>
 					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
+					{#if plan.replaced}<div><dt>{text.importReplaces}</dt><dd>{plan.replaced.toLocaleString('en')}</dd></div>{/if}
 					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
 					{#if carried}<div><dt>{text.importCarried}</dt><dd>{carried}</dd></div>{/if}
@@ -561,7 +563,7 @@
 		<!-- J2: each file copied and read back, one at a time; the years fill beside, as a download's. -->
 		<div class="end">
 			<div class="main">
-				<span class="pill live"><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</span>
+				<Pill tone="accent" dot={false}><span class="spin"><Icon name="arrow-repeat" size={14} /></span>{text.importBringing(name)}</Pill>
 				<h1 class="hero">{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
 				{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
 				<div class="progress"><b style:width="{share * 100}%"></b></div>
@@ -579,7 +581,7 @@
 		</div>
 	{:else if view === 'taken-out' && im}
 		<!-- I7: the card came out; put back, the copy carries on by itself. -->
-		<span class="pill warn">{text.importWaitingFor(name)}</span>
+		<Pill tone="warn" dot={false}>{text.importWaitingFor(name)}</Pill>
 		<h1>{text.importTakenOut(name)}</h1>
 		<p class="lead">{im.kind === 'plan' ? text.importTakenOutReadingLead : text.importTakenOutLead}</p>
 		{#if im.imported}
@@ -601,7 +603,7 @@
 		{@const placed = done?.placed ?? 0}
 		<div class="end">
 			<div class="main">
-				<span class="pill" class:ok={view === 'done'}>{#if view === 'done'}<Icon name="check-circle" size={14} />{/if}{name}</span>
+				<Pill tone={view === 'done' ? 'ok' : 'accent'} dot={false}>{#if view === 'done'}<Icon name="check-circle" size={14} />{/if}{name}</Pill>
 				<!-- How it ended, as the engine says it. -->
 				{#if view === 'stopped'}
 					<h1 class="hero">{text.importStopped}</h1>
@@ -664,7 +666,7 @@
 			{@render filedYears(true)}
 		</div>
 	{:else if im}
-		<span class="pill err">{name}</span>
+		<Pill tone="err" dot={false}>{name}</Pill>
 		<h1>{text.importFailed}</h1>
 		<p class="lead">
 			{im.problem === 'no-space'
@@ -703,13 +705,13 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 16px;
+		gap: var(--space-16);
 	}
 	/* The page scrolls whole, its scrollbar at the window's edge; what is
 	   read stays a column a line can be followed across. Picking dates
 	   takes more: the photos and the panel beside them. */
 	.step > :global(*) {
-		max-width: 760px;
+		max-width: var(--size-import-column);
 	}
 	/* The end: the column beside the years, as at the end of a download (J3, A4). */
 	.step > .end {
@@ -719,7 +721,7 @@
 		min-height: 0;
 		display: flex;
 		align-items: flex-start;
-		gap: 40px;
+		gap: var(--space-40);
 	}
 	.main {
 		flex: 1;
@@ -727,19 +729,19 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 16px;
+		gap: var(--space-16);
 	}
 	.hero {
 		font-size: var(--text-hero);
-		letter-spacing: -2px;
+		letter-spacing: var(--tracking-hero);
 		line-height: 1.05;
 	}
 	.out {
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
-		margin-top: 8px;
+		gap: var(--space-12);
+		margin-top: var(--space-8);
 	}
 	.outhead {
 		font-size: var(--text-callout);
@@ -749,11 +751,11 @@
 		height: var(--size-list-line);
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		border-bottom: 1px solid var(--line);
+		gap: var(--space-12);
+		border-bottom: var(--size-hairline) solid var(--line);
 	}
 	.outrow b {
-		font-weight: 500;
+		font-weight: var(--weight-medium);
 		color: var(--fg);
 	}
 	.outrow span {
@@ -764,68 +766,44 @@
 		font-size: var(--text-callout);
 	}
 	.step > :global(.dates) {
-		max-width: 1200px;
+		max-width: var(--size-import-wide);
 	}
 	h1 {
 		font-size: var(--text-display);
-		font-weight: 700;
+		font-weight: var(--weight-bold);
 		color: var(--fg);
 	}
 	.lead {
-		max-width: 560px;
+		max-width: var(--size-lead);
 		color: var(--muted);
-	}
-	.pill {
-		height: 28px;
-		padding: 0 12px;
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		border-radius: 999px;
-		background: var(--accent-soft);
-		color: var(--accent);
-		font-size: var(--text-callout);
-		font-weight: 600;
-	}
-	.pill.ok {
-		background: var(--ok-soft);
-		color: var(--ok);
-	}
-	.pill.warn {
-		background: var(--warn-soft);
-		color: var(--warn);
-	}
-	.pill.err {
-		background: var(--err-soft);
-		color: var(--err);
 	}
 	.spin {
 		display: grid;
 	}
 	.sources {
 		width: 100%;
-		margin-top: 8px;
+		margin-top: var(--space-8);
 		display: grid;
 		grid-template-columns: auto 1fr auto;
-		border-top: 1px solid var(--line);
+		border-top: var(--size-hairline) solid var(--line);
 	}
 	/* The space between the columns inside the cells: a gap would break each row's line. */
 	.sources .what,
 	.sources .act {
-		padding-left: 16px;
+		padding-left: var(--space-16);
 	}
 	.sources > * {
-		padding: 16px 0;
+		padding: var(--space-16) 0;
 		display: flex;
 		align-items: center;
-		border-bottom: 1px solid var(--line);
+		border-bottom: var(--size-hairline) solid var(--line);
 	}
 	.sources .tile :global(svg) {
-		width: 44px;
-		height: 44px;
-		padding: 11px;
+		width: var(--size-icon-tile);
+		height: var(--size-icon-tile);
+		padding: calc((var(--size-icon-tile) - var(--size-icon-lg)) / 2);
 		box-sizing: border-box;
-		border-radius: 10px;
+		border-radius: var(--radius-10);
 		background: var(--accent-soft);
 		color: var(--accent);
 	}
@@ -834,11 +812,11 @@
 		flex-direction: column;
 		align-items: stretch;
 		justify-content: center;
-		gap: 2px;
+		gap: var(--space-2);
 	}
 	.sources .what b {
 		font-size: var(--text-title-3);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--fg);
 	}
 	.sources .what small {
@@ -854,12 +832,12 @@
 	.numbers {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 16px 40px;
+		gap: var(--space-16) var(--space-40);
 	}
 	.numbers b {
 		display: block;
 		font-size: var(--text-title-1);
-		font-weight: 700;
+		font-weight: var(--weight-bold);
 		color: var(--fg);
 	}
 	.numbers span {
@@ -877,23 +855,23 @@
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: var(--space-8);
 		border: 0;
 		padding: 0;
 	}
 	.how legend {
-		margin-bottom: 8px;
+		margin-bottom: var(--space-8);
 		font-size: var(--text-callout);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--muted);
 	}
 	.how label {
 		display: grid;
 		grid-template-columns: auto 1fr;
-		column-gap: 12px;
-		padding: 12px 16px;
-		border: 1px solid var(--border);
-		border-radius: 12px;
+		column-gap: var(--space-12);
+		padding: var(--space-12) var(--space-16);
+		border: var(--size-hairline) solid var(--border);
+		border-radius: var(--radius-12);
 		cursor: pointer;
 	}
 	.how label.on {
@@ -912,43 +890,25 @@
 	}
 	.actions {
 		display: flex;
-		gap: 12px;
+		gap: var(--space-12);
 	}
 	.problem {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: var(--space-8);
 		color: var(--warn);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 	}
 	.note {
 		color: var(--muted);
 	}
 	.link {
 		color: var(--accent);
-		font-weight: 600;
-	}
-	.tag {
-		padding: 2px 8px;
-		border-radius: 999px;
-		font-size: var(--text-footnote);
-		font-weight: 600;
-		background: var(--ok-soft);
-		color: var(--ok);
-		white-space: nowrap;
-	}
-	.tag.unsure {
-		background: var(--warn-soft);
-		color: var(--warn);
-	}
-	.tag.project:not(.some),
-	.tag.previews:not(.some) {
-		background: var(--soft);
-		color: var(--muted);
+		font-weight: var(--weight-semibold);
 	}
 	/* I3: the folders, the years and what stays out beside what happens. */
 	.step > .plan {
-		max-width: 1200px;
+		max-width: var(--size-import-wide);
 		width: 100%;
 	}
 	.plan {
@@ -962,23 +922,23 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 20px;
+		gap: var(--space-20);
 	}
 	.main h2,
 	.panel h2 {
 		font-size: var(--text-title-3);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--fg);
 	}
 	.panel h2 {
 		font-size: var(--text-title-2);
-		font-weight: 700;
+		font-weight: var(--weight-bold);
 	}
 	.table {
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		border: 1px solid var(--line);
+		border: var(--size-hairline) solid var(--line);
 		border-radius: var(--radius-16);
 		overflow: hidden;
 	}
@@ -986,16 +946,16 @@
 	.row {
 		display: flex;
 		align-items: center;
-		gap: 16px;
-		padding: 0 20px;
-		border-bottom: 1px solid var(--line);
+		gap: var(--space-16);
+		padding: 0 var(--space-20);
+		border-bottom: var(--size-hairline) solid var(--line);
 	}
 	.th {
-		min-height: 40px;
+		min-height: var(--space-40);
 		background: var(--soft);
 		font-size: var(--text-subheadline);
-		font-weight: 600;
-		letter-spacing: 0.8px;
+		font-weight: var(--weight-semibold);
+		letter-spacing: var(--tracking-caps);
 		text-transform: uppercase;
 		color: var(--faint);
 	}
@@ -1011,13 +971,13 @@
 		min-width: 0;
 	}
 	.box {
-		width: 16px;
+		width: var(--size-icon-sm);
 	}
 	.kind {
-		width: 120px;
+		width: var(--size-slot-w);
 	}
 	.n {
-		width: 110px;
+		width: var(--size-slot-w);
 		text-align: right;
 	}
 	.count {
@@ -1033,8 +993,8 @@
 		overflow-wrap: anywhere;
 	}
 	.table input {
-		width: 16px;
-		height: 16px;
+		width: var(--size-icon-sm);
+		height: var(--size-icon-sm);
 		margin: 0;
 		accent-color: var(--accent);
 	}
@@ -1046,11 +1006,11 @@
 		background: var(--soft);
 	}
 	.year .name {
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--fg);
 	}
 	.chev {
-		width: 16px;
+		width: var(--size-icon-sm);
 		display: flex;
 		color: var(--muted);
 	}
@@ -1058,24 +1018,24 @@
 		transform: rotate(90deg);
 	}
 	.row.month {
-		min-height: 36px;
-		padding-left: 52px;
+		min-height: var(--size-list-subline);
+		padding-left: calc(var(--space-20) + var(--size-icon-sm) + var(--space-16));
 		font-size: var(--text-callout);
 		color: var(--muted);
 	}
 	.group {
 		align-items: flex-start;
-		padding-top: 16px;
-		padding-bottom: 16px;
+		padding-top: var(--space-16);
+		padding-bottom: var(--space-16);
 	}
 	.group input {
-		margin-top: 2px;
+		margin-top: var(--space-2);
 	}
 	.group .what {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 4px;
+		gap: var(--space-4);
 	}
 	.group .what .mono {
 		color: var(--fg);
@@ -1089,13 +1049,13 @@
 		color: var(--faint);
 	}
 	.panel {
-		width: 380px;
+		width: var(--size-years-panel);
 		flex-shrink: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 20px;
-		padding: 24px;
-		border: 1px solid var(--line);
+		gap: var(--space-20);
+		padding: var(--space-24);
+		border: var(--size-hairline) solid var(--line);
 		border-radius: var(--radius-16);
 		background: var(--surface);
 		position: sticky;
@@ -1104,14 +1064,14 @@
 	.panel dl {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding-bottom: 20px;
-		border-bottom: 1px solid var(--line);
+		gap: var(--space-12);
+		padding-bottom: var(--space-20);
+		border-bottom: var(--size-hairline) solid var(--line);
 	}
 	.panel dl div {
 		display: flex;
 		justify-content: space-between;
-		gap: 16px;
+		gap: var(--space-16);
 	}
 	/* The engine's own words, a sentence's start here. */
 	.panel dt::first-letter {
@@ -1122,11 +1082,11 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.panel dd.strong {
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--fg);
 	}
 	.panel dd.ok {
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--ok);
 	}
 	.panel .warn dd,
@@ -1135,7 +1095,7 @@
 	}
 	.panel .actions {
 		display: flex;
-		gap: 8px;
+		gap: var(--space-8);
 	}
 	.panel .actions > :global(:first-child) {
 		flex: 1;

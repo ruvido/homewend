@@ -326,6 +326,7 @@ export const text = {
 	toCopyEstimatedLead: 'Some files were compared without reading them whole. The copy checks each one by its content.',
 	importToCopy: 'to copy',
 	importInLibrary: 'already in your library',
+	importReplaces: 'replace their previews',
 	importShared: (person: string) => `already in ${person}'s library · no extra space`,
 	importLeftOut: 'other files, left out',
 	importCarried: 'with them',

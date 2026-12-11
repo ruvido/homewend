@@ -109,7 +109,7 @@
 							{@const on = picked.has(f.path)}
 							<button class="tile" class:on title={f.path} onclick={() => (picked = flip(picked, [f.path], !on))}>
 								{#if f.video}<span class="video"><Icon name="film" size={20} /></span>{:else}<img src={importThumbUrl(f.path)} alt={f.path} loading="lazy" />{/if}
-								{#if on}<span class="tick"><Icon name="check-lg" size={14} /></span>{/if}
+								<span class="tick"><Icon name={on ? 'check-circle' : 'circle'} size={20} /></span>
 								{#if given.has(f.path)}<span class="given">{takenDay(utc(given.get(f.path)!))}</span>{/if}
 							</button>
 						{/each}
@@ -147,44 +147,44 @@
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: var(--space-16);
 	}
 	.back {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: var(--space-4);
 		align-self: flex-start;
 		color: var(--accent);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 	}
 	.back :global(svg) {
 		transform: rotate(180deg);
 	}
 	h1 {
 		font-size: var(--text-title-1);
-		font-weight: 700;
+		font-weight: var(--weight-bold);
 		color: var(--fg);
 	}
 	.lead {
-		max-width: 560px;
+		max-width: var(--size-lead);
 		color: var(--muted);
 	}
 	.split {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 24px;
+		gap: var(--space-24);
 		align-items: flex-start;
 	}
 	.days {
-		flex: 1 1 360px;
+		flex: 1 1 var(--size-years-panel);
 		min-width: 0;
 	}
 	.day {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 10px 0;
-		border-bottom: 1px solid var(--line);
+		gap: var(--space-8);
+		min-height: var(--size-list-line);
+		border-bottom: var(--size-hairline) solid var(--line);
 	}
 	.day input {
 		accent-color: var(--accent);
@@ -193,10 +193,10 @@
 		flex: 1;
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: var(--space-4);
 		text-align: left;
 		color: var(--fg);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 	}
 	.day.open .name :global(svg) {
 		transform: rotate(90deg);
@@ -207,14 +207,14 @@
 	}
 	.tiles {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-		gap: 4px;
-		padding: 8px 0;
+		grid-template-columns: repeat(8, minmax(0, 1fr));
+		gap: var(--space-8);
+		padding: var(--space-8) 0;
 	}
 	.tile {
 		position: relative;
 		aspect-ratio: 1;
-		border-radius: 6px;
+		border-radius: var(--radius-6);
 		overflow: hidden;
 		background: var(--soft);
 	}
@@ -224,8 +224,11 @@
 		object-fit: cover;
 	}
 	.tile.on {
-		outline: 3px solid var(--accent);
-		outline-offset: -3px;
+		background: var(--accent-soft);
+	}
+	.tile.on img {
+		scale: var(--size-picked);
+		border-radius: var(--radius-6);
 	}
 	.video {
 		width: 100%;
@@ -236,34 +239,36 @@
 	}
 	.tick {
 		position: absolute;
-		top: 6px;
-		right: 6px;
-		width: 22px;
-		height: 22px;
+		top: var(--space-8);
+		left: var(--space-8);
 		display: grid;
-		place-items: center;
-		border-radius: 50%;
-		background: var(--accent);
-		color: var(--on-accent);
+		color: var(--on-photo);
+		filter: drop-shadow(0 0 var(--space-2) var(--scrim)) drop-shadow(0 var(--size-hairline) var(--space-2) var(--scrim));
+	}
+	.tile.on .tick {
+		color: var(--accent);
+		background: var(--bg);
+		border-radius: var(--radius-full);
+		filter: none;
 	}
 	.given {
 		position: absolute;
 		left: 0;
 		right: 0;
 		bottom: 0;
-		padding: 2px 4px;
-		background: #000000a0;
-		color: #fff;
+		padding: var(--space-2) var(--space-4);
+		background: var(--scrim-photo-foot);
+		color: var(--on-photo);
 		font-size: var(--text-footnote);
 	}
 	.panel {
-		flex: 0 1 320px;
+		flex: 0 1 var(--size-years-panel);
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
-		padding: 20px;
-		border: 1px solid var(--border);
-		border-radius: 12px;
+		gap: var(--space-8);
+		padding: var(--space-20);
+		border: var(--size-hairline) solid var(--border);
+		border-radius: var(--radius-16);
 		background: var(--surface);
 		position: sticky;
 		top: 0;
@@ -273,16 +278,16 @@
 		color: var(--fg);
 	}
 	.label {
-		margin-top: 8px;
+		margin-top: var(--space-8);
 		font-size: var(--text-callout);
-		font-weight: 600;
+		font-weight: var(--weight-semibold);
 		color: var(--muted);
 	}
 	.panel input {
-		height: 36px;
-		padding: 0 8px;
-		border: 1px solid var(--border);
-		border-radius: 8px;
+		height: var(--size-control);
+		padding: 0 var(--control-pad-x);
+		border: var(--size-hairline) solid var(--border);
+		border-radius: var(--radius-control);
 		background: var(--bg);
 		color: var(--fg);
 	}
@@ -296,7 +301,7 @@
 	}
 	.actions {
 		display: flex;
-		gap: 12px;
-		margin-top: 8px;
+		gap: var(--space-12);
+		margin-top: var(--space-8);
 	}
 </style>

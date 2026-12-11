@@ -121,7 +121,7 @@
 >
 	{#if step === 'choose'}
 		<div class="choose" in:reveal out:reveal={{ leaving: true }}>
-			{#if beta?.expires}<Pill tone="warn"><Icon name="hourglass-split" size={14} />{text.offerEnds(dayOf(beta.expires))}</Pill>{/if}
+			{#if beta?.expires}<Pill tone="warn" dot={false}><Icon name="hourglass-split" size={14} />{text.offerEnds(dayOf(beta.expires))}</Pill>{/if}
 			<Choices
 				label={text.choosePlan}
 				{items}
