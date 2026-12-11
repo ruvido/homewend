@@ -151,10 +151,10 @@ func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, er
 
 // appReader is the reader of the photo app's library at path, below root
 // or root itself, nil when it is none: the one place where a library is
-// told from a folder of photos. Lightroom's and Apple Photos' are not read
-// yet: their previews are told apart as groups (groupOf).
+// told from a folder of photos. Lightroom's, and Apple Photos' from Photos
+// 2, are not read yet: their previews are told apart as groups (groupOf).
 func (f *Folder) appReader(path, root string) func(context.Context, string) error {
-	if path == root || strings.HasSuffix(path, ".aplibrary") {
+	if _, apple := appleLibraries[filepath.Ext(path)]; path == root || apple {
 		if read := f.apertureReader(path); read != nil {
 			return read
 		}

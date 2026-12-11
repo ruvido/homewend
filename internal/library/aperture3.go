@@ -103,8 +103,9 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 		log.Printf("%s: its records not read, its originals come in with none: %v", dir, err)
 		originals, versions = nil, aperture3Versions{}
 	}
-	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: Aperture})
-	into := "aperture/" + filepath.Base(dir) + "-" + versions.id
+	app := appleLibraries[filepath.Ext(dir)]
+	f.Apps = append(f.Apps, AppLibrary{Root: dir, App: app})
+	into := strings.ReplaceAll(strings.ToLower(app), " ", "-") + "/" + filepath.Base(dir) + "-" + versions.id
 	byPath := map[string]*aperture3Original{}
 	for _, o := range originals {
 		if o.managed != "" {
@@ -213,12 +214,12 @@ func (f *Folder) resolveAperture3() {
 	f.aperture3 = nil
 }
 
-// onlyPreview is whether path, an item of f, is an Aperture library's
-// preview: the only copy of a photo.
+// onlyPreview is whether path, an item of f, is the preview of an
+// Apple app's library: the only copy of a photo.
 func (f Folder) onlyPreview(path string) bool {
 	lib, ok := f.appOf(path)
 	part, _, _ := strings.Cut(relativeTo(lib.Root, path), "/")
-	return ok && lib.App == Aperture && part == "Previews"
+	return ok && lib.App != GoogleTakeout && part == "Previews"
 }
 
 // aperture3Versions are an Aperture 3 library's originals by its versions'

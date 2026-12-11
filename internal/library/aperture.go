@@ -241,9 +241,10 @@ const (
 // apertureReader is the reader of dir when it is an Aperture library, nil
 // when it is none: of Aperture 3, known by its database; of Aperture 1 or
 // 2, by its photos in projects at its top or in its folders, and its albums
-// beside them.
+// beside them. iPhoto from 9.3 and Photos 1 keep theirs in the same
+// database as Aperture 3, and are read as it is.
 func (f *Folder) apertureReader(dir string) func(context.Context, string) error {
-	if filepath.Ext(dir) == ".aplibrary" && exists(aperture3DB(dir)) {
+	if _, apple := appleLibraries[filepath.Ext(dir)]; apple && exists(aperture3DB(dir)) {
 		return f.readAperture3
 	}
 	if isAperture12(dir) {

@@ -753,6 +753,41 @@ func TestAnAperture3LibraryWithADamagedDatabase(t *testing.T) {
 	}
 }
 
+// iPhoto from 9.3 and Photos 1 keep their library in Aperture 3's
+// database: one is read as Aperture's is, and named by its own app.
+func TestAnIPhotoLibraryIsReadAsAperture3s(t *testing.T) {
+	for _, name := range []string{"iPhoto Library.photolibrary", "Photos Library.photoslibrary"} {
+		dir := t.TempDir()
+		lib := filepath.Join(dir, name)
+		if err := os.Rename(aperture3Library(t, dir), lib); err != nil {
+			t.Fatal(err)
+		}
+		folder, err := ReadFolder(context.Background(), dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := appleLibraries[filepath.Ext(name)]
+		if !slices.Equal(folder.Apps, []AppLibrary{{Root: lib, App: app}}) {
+			t.Errorf("%s: apps %v", name, folder.Apps)
+		}
+		var got []string
+		for _, item := range folder.Items {
+			got = append(got, filepath.ToSlash(relativeTo(lib, item.Path)))
+		}
+		slices.Sort(got)
+		// As TestAnAperture3LibraryIsReadByItsDatabase: the original its
+		// records know, the previews of those lost, one found outside.
+		want := []string{"../fuji-x100/DSCF7000.JPG", "Masters/2013/08/15/20130815-130624/DSCF6758.JPG", "Previews/2013/09/01/20130901-100000/v4/DSCF6760.jpg", "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg"}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: items %v, want %v", name, got, want)
+		}
+		into := map[string]string{"iPhoto": "iphoto/", "Apple Photos": "apple-photos/"}[app]
+		if !slices.ContainsFunc(folder.Kept, func(k KeptFile) bool { return strings.HasPrefix(k.As, into+name+"-") }) {
+			t.Errorf("%s: its own files not kept under %s", name, into)
+		}
+	}
+}
+
 // An Aperture 1 or 2 photo comes in with what its versions say: a heart
 // for three stars, the turn of the version a person saw counted from the
 // file's own orientation; one rejected, archived. A version that says
