@@ -18,7 +18,6 @@ import (
 	"github.com/gen2brain/jpegn"
 
 	"github.com/ruvido/homewend/internal/edit"
-	"github.com/ruvido/homewend/internal/progress"
 )
 
 // A name and a size or a date say which original an app's preview is of;
@@ -68,8 +67,7 @@ type glances map[sight]glance
 
 // glance sees the sights of want, on every core at once, and keeps in h
 // those of whole pictures: a look again does not see them twice.
-// What is seen is told to emit (progress.Catalog), N of Of.
-func (h Hashes) glance(ctx context.Context, want []sight, emit progress.Func) glances {
+func (h Hashes) glance(ctx context.Context, want []sight) glances {
 	seen := glances{}
 	todo := map[sight]bool{}
 	for _, s := range want {
@@ -114,10 +112,7 @@ func (h Hashes) glance(ctx context.Context, want []sight, emit progress.Func) gl
 		wg.Wait()
 		close(results)
 	}()
-	n := 0
 	for r := range results {
-		n++
-		emit.Emit(progress.Event{Stage: progress.Catalog, N: n, Of: len(todo)})
 		if r.ok {
 			seen[r.s] = r.g
 		}

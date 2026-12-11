@@ -148,8 +148,9 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 				}
 			}
 			for _, i := range originals[lp.of.name] {
-				if path := f.Items[i].Path; lp.of.is(path) {
-					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), sizeOf(path) == lp.of.size, func() {
+				path := f.Items[i].Path
+				if is, sized := lp.of.is(path); is {
+					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), sized, func() {
 						p.replaces[path] = append(p.replaces[path], lp)
 					}})
 				}
@@ -170,7 +171,7 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	for _, m := range matches {
 		want = append(want, m.preview, m.original)
 	}
-	seen := hashes.glance(ctx, want, nil)
+	seen := hashes.glance(ctx, want)
 	if err := ctx.Err(); err != nil {
 		return p, err
 	}
@@ -208,8 +209,8 @@ func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, 
 		for _, i := range previews[name] {
 			item := f.Items[i]
 			m := item.preview.apertureMaster
-			if bytes == m.size || taken.Valid && !m.taken.IsZero() && taken.Int64 == m.taken.Unix() {
-				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), bytes == m.size, k)
+			if sized := m.sized(bytes); sized || taken.Valid && !m.taken.IsZero() && taken.Int64 == m.taken.Unix() {
+				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), sized, k)
 			}
 		}
 	}

@@ -131,7 +131,7 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 		{"preview.jpg", png, nil, false, false},
 	} {
 		preview, original := sight{path: filepath.Join(dir, c.preview)}, sightOf(c.original, c.look)
-		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}, nil).same(preview, original, c.sized); got != c.same {
+		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}).same(preview, original, c.sized); got != c.same {
 			t.Errorf("%s of %s, look %v, sized %v: same %v, want %v", c.preview, c.original, c.look, c.sized, got, c.same)
 		}
 	}
@@ -145,19 +145,19 @@ func TestAPictureIsSeenOnce(t *testing.T) {
 	path := filepath.Join(dir, "DSCF0001.JPG")
 	h := Hashes{}
 	s := sightOf(path, nil)
-	h.glance(context.Background(), []sight{s}, nil)
+	h.glance(context.Background(), []sight{s})
 	kept := h[path].glance
 	if kept == nil || !kept.ok {
 		t.Fatal("its glance not kept")
 	}
 	// Seen from what was kept: a changed glance there is what is used.
 	kept.g[0] = 9
-	if g := h.glance(context.Background(), []sight{s}, nil)[s]; g[0] != 9 {
+	if g := h.glance(context.Background(), []sight{s})[s]; g[0] != 9 {
 		t.Error("seen again")
 	}
 	// A file changed is seen again.
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 2))
-	if g := h.glance(context.Background(), []sight{s}, nil)[s]; g[0] == 9 {
+	if g := h.glance(context.Background(), []sight{s})[s]; g[0] == 9 {
 		t.Error("a changed file's old glance used")
 	}
 }

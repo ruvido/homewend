@@ -68,16 +68,21 @@ type apertureMaster struct {
 // size, or taken at the same second when the size differs (a raw file
 // developed, a photo edited elsewhere). A name alone is no proof: camera
 // counters repeat, DSCF0001.JPG on every card.
-func (m apertureMaster) is(path string) bool {
+//
+// sized: it is of the very size.
+func (m apertureMaster) is(path string) (is, sized bool) {
 	if !strings.EqualFold(filepath.Base(path), m.name) {
-		return false
+		return false, false
 	}
-	if sizeOf(path) == m.size {
-		return true
+	if m.sized(sizeOf(path)) {
+		return true, true
 	}
 	when, _, ok := cameraDate(path)
-	return ok && !m.taken.IsZero() && when.Equal(m.taken)
+	return ok && !m.taken.IsZero() && when.Equal(m.taken), false
 }
+
+// sized is whether a file of bytes is of the original's very size.
+func (m apertureMaster) sized(bytes int64) bool { return bytes == m.size }
 
 // aperture3Preview is a preview read in an Aperture 3 library whose
 // original is not in it: it comes in when the original is nowhere in the
@@ -195,23 +200,28 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 		name := strings.ToLower(filepath.Base(path))
 		others[name] = append(others[name], path)
 	}
-	// Those of its name and size or date, then their pictures, seen at once.
-	candidates := make([][]string, len(f.aperture3))
+	// Those of its name and size or date, whether of the size, then their
+	// pictures, seen at once.
+	candidates := make([]map[string]bool, len(f.aperture3))
 	var want []sight
 	for n, p := range f.aperture3 {
-		candidates[n] = append(candidates[n], others[p.master.name]...)
+		candidates[n] = map[string]bool{}
+		paths := slices.Clone(others[p.master.name])
 		for _, i := range items[p.master.name] {
-			candidates[n] = append(candidates[n], f.Items[i].Path)
+			paths = append(paths, f.Items[i].Path)
 		}
-		candidates[n] = slices.DeleteFunc(candidates[n], func(path string) bool { return !p.master.is(path) })
-		for _, path := range candidates[n] {
-			want = append(want, sight{path: p.item.Path}, sightOf(path, p.marks.look))
+		for _, path := range paths {
+			if is, sized := p.master.is(path); is {
+				candidates[n][path] = sized
+				want = append(want, sight{path: p.item.Path}, sightOf(path, p.marks.look))
+			}
 		}
 	}
-	seen := hashes.glance(ctx, want, f.emit)
+	seen := hashes.glance(ctx, want)
 	for n, p := range f.aperture3 {
 		is := func(path string) bool {
-			return slices.Contains(candidates[n], path) && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sizeOf(path) == p.master.size)
+			sized, matched := candidates[n][path]
+			return matched && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sized)
 		}
 		found := slices.ContainsFunc(others[p.master.name], is)
 		for _, i := range items[p.master.name] {
