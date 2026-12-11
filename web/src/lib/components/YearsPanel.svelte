@@ -26,7 +26,7 @@
 
 <style>
 	.years {
-		width: min(380px, 100%);
+		width: min(var(--size-years-panel), 100%);
 		flex-shrink: 0;
 		max-height: 100%;
 		overflow-y: auto;
@@ -51,7 +51,7 @@
 		color: var(--faint);
 	}
 	.years :global(.year) {
-		height: 44px;
+		height: var(--size-list-line);
 		display: flex;
 		align-items: center;
 		gap: var(--space-12);

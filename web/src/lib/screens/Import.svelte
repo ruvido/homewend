@@ -728,7 +728,7 @@
 		color: var(--muted);
 	}
 	.outrow {
-		height: 44px;
+		height: var(--size-list-line);
 		display: flex;
 		align-items: center;
 		gap: 12px;
@@ -935,7 +935,7 @@
 	}
 	.plan {
 		display: flex;
-		gap: 48px;
+		gap: var(--space-40);
 		align-items: flex-start;
 	}
 	.main {
@@ -982,7 +982,7 @@
 		color: var(--faint);
 	}
 	.row {
-		min-height: 44px;
+		min-height: var(--size-list-line);
 		color: var(--text);
 	}
 	.table > :last-child {

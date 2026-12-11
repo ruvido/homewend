@@ -407,7 +407,7 @@
 		font-size: var(--text-callout);
 	}
 	.card {
-		width: min(380px, 100%);
+		width: min(var(--size-years-panel), 100%);
 		flex-shrink: 0;
 		display: flex;
 		flex-direction: column;
