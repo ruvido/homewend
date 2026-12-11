@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -370,4 +371,78 @@ var apertureCaches = []string{".thumbnails", ".minis", ".tinies"}
 func apertureKept(dir string) string {
 	id, _ := hashOf(filepath.Join(dir, "ApertureData.xml"))
 	return "aperture/" + filepath.Base(dir) + "-" + id[:min(len(id), 12)]
+}
+
+// An Aperture 3 library keeps the originals by the day and time of their
+// import, and draws a preview of each version beside it, in a folder of
+// that version (measured on two libraries of 2013 and 2014):
+//
+//	<library>.aplibrary/Masters/2013/08/15/20130815-130624/DSCF6758.JPG
+//	<library>.aplibrary/Previews/2013/08/15/20130815-130624/<version>/DSCF6758.jpg
+//	    and beside it thumb_DSCF6758.jpg, thumb_DSCF6758_face0.jpg
+//
+// A preview of a second version is named "DSCF6758 - Version 2.jpg". Its
+// masks are in Masks/. A library whose originals were lost, or kept
+// outside it, has its previews alone.
+
+// apertureParts splits path, below root, at the Aperture library it is in,
+// root itself perhaps: lib, the library's folder; part, the folder below the
+// library (Masters, Previews…); rest, the path below part, with /.
+func apertureParts(root, path string) (lib, part, rest string, ok bool) {
+	parts := strings.Split(filepath.Base(root)+"/"+relativeTo(root, path), "/")
+	for i := range len(parts) - 2 {
+		if filepath.Ext(parts[i]) == ".aplibrary" {
+			lib = filepath.Join(filepath.Dir(root), filepath.FromSlash(strings.Join(parts[:i+1], "/")))
+			return lib, parts[i+1], strings.Join(parts[i+2:], "/"), true
+		}
+	}
+	return "", "", "", false
+}
+
+// apertureMade is whether path, below root, is a picture an Aperture 3
+// library made of its own: a thumbnail, a face, a mask; neither an
+// original nor a preview of one.
+func apertureMade(root, path string) bool {
+	_, part, rest, ok := apertureParts(root, path)
+	return ok && part != "Masters" && (part != "Previews" || strings.HasPrefix(filepath.Base(rest), "thumb_"))
+}
+
+// versionNumber is the " - Version 2" Aperture adds to the name of a preview of
+// a version that is not the first.
+var versionNumber = regexp.MustCompile(` - Version \d+$`)
+
+// apertureKey is what an original in an Aperture library's Masters and a
+// preview of it share, path below root: the library, the import's folder
+// and the name, without its extension or a version's number. preview says
+// it is a preview; "" is a file of neither.
+func apertureKey(root, path string) (key string, preview bool) {
+	lib, part, rest, ok := apertureParts(root, path)
+	if !ok || part != "Masters" && part != "Previews" {
+		return "", false
+	}
+	dir, name := filepath.Split(filepath.FromSlash(rest))
+	if preview = part == "Previews"; preview {
+		dir = filepath.Dir(filepath.Clean(dir))
+	}
+	name = versionNumber.ReplaceAllString(strings.TrimSuffix(name, filepath.Ext(name)), "")
+	return lib + "\x00" + filepath.Clean(dir) + "\x00" + strings.ToLower(name), preview
+}
+
+// apertureOriginals are the originals in the Masters of the Aperture
+// libraries in f, by apertureKey: a photo or any other file, a raw kind not
+// read here too.
+func apertureOriginals(f Folder) map[string]bool {
+	keys := map[string]bool{}
+	add := func(path string) {
+		if key, preview := apertureKey(f.Root, path); key != "" && !preview {
+			keys[key] = true
+		}
+	}
+	for _, item := range f.Items {
+		add(item.Path)
+	}
+	for _, path := range f.Others {
+		add(path)
+	}
+	return keys
 }

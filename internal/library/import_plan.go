@@ -5,6 +5,7 @@ package library
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ruvido/homewend/internal/progress"
@@ -73,8 +75,16 @@ type ImportFile struct {
 	Taken time.Time `json:"taken,omitzero"`  // its day as it would be filed by, the camera's or else; none when no day is known
 	Video bool      `json:"video,omitempty"` // else a photo
 	Group string    `json:"group"`           // its group's folder
-	// Small is an image of a few hundred pixels at most: an icon, a logo.
-	Small bool `json:"small,omitempty"`
+	// In: it comes in, as the groups and the choice say.
+	In bool `json:"in,omitempty"`
+	// Width and Height, in pixels, of an image of a group the person picks
+	// from, read from its header; Small, a few hundred at most: an icon, a
+	// logo.
+	Width  int  `json:"width,omitempty"`
+	Height int  `json:"height,omitempty"`
+	Small  bool `json:"small,omitempty"`
+	// Only: a preview whose original is not in its library's Masters.
+	Only bool `json:"only,omitempty"`
 }
 
 // ImportGroup is a group of the folder's photos and what is in it, whether
@@ -87,6 +97,10 @@ type ImportGroup struct {
 	InLibrary int       `json:"in_library"`
 	First     time.Time `json:"first,omitzero"` // the camera's dates, first and last
 	Last      time.Time `json:"last,omitzero"`
+	// Of an Aperture library's previews, those whose original is in its
+	// Masters, and those that are the only copy, which come in.
+	Originals int `json:"originals,omitempty"`
+	OnlyHere  int `json:"only_here,omitempty"`
 }
 
 // PlanOptions are what a look is for.
@@ -147,8 +161,9 @@ type readHash struct {
 	size int64
 	mod  time.Time
 	fileFacts
-	// small, once asked: an icon's size; smallKnown, whether asked.
-	small, smallKnown bool
+	// width and height, once asked (sized): an image's, in pixels.
+	width, height int
+	sized         bool
 }
 
 // fileFacts are what a look reads of a file: its content, and the date its
@@ -220,18 +235,18 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 	return facts, nil
 }
 
-// small is small(path), kept with its facts when they are.
-func (h Hashes) small(path string) bool {
+// imageSize is sizeOfImage(path), kept with its facts when they are.
+func (h Hashes) imageSize(path string) (int, int) {
 	k, ok := h[path]
-	if ok && k.smallKnown {
-		return k.small
+	if ok && k.sized {
+		return k.width, k.height
 	}
-	s := small(path)
+	w, ht := sizeOfImage(path)
 	if ok {
-		k.small, k.smallKnown = s, true
+		k.width, k.height, k.sized = w, ht, true
 		h[path] = k
 	}
-	return s
+	return w, ht
 }
 
 // dated is whether the camera wrote a date in path, as a look read it; one
@@ -391,6 +406,30 @@ type ImportOther struct {
 	Bytes int64  `json:"bytes"`
 }
 
+// Look is a folder as a look read it, each file with what the library
+// holds of it: what any choice brings is counted from it again (Plan), no
+// file read twice, so that a tick in the window answers at once. It is the
+// library as it was when read: the copy judges every file again.
+type Look struct {
+	dir string
+	f   Folder
+	// The groups, each with its paths; files, what was read of each file,
+	// one the look could not read missing.
+	groups []Group
+	files  map[string]lookedAt
+	// What stays out at the folder's top, every file of it counted.
+	others     []ImportOther
+	otherFiles int
+}
+
+// lookedAt is what a look knows of a file of the folder.
+type lookedAt struct {
+	fileFacts
+	size          int64
+	width, height int
+	held          Held
+}
+
 // PlanImport reads every photo and video of f through once, to know its
 // content, and tells what would come in. The catalog, when there is one,
 // says what the library already holds; nil is an empty library.
@@ -401,15 +440,16 @@ type ImportOther struct {
 // Dates given are counted as the import would file the photos: a name the
 // folder does not have is said here too, before the import.
 func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt PlanOptions, emit progress.Func) (ImportPlan, error) {
-	dates, err := given(opt.Redates, f)
+	look, err := LookAt(ctx, dir, f, catalog, opt, emit)
 	if err != nil {
 		return ImportPlan{}, err
 	}
-	back, err := opt.bringsBack(f)
-	if err != nil {
-		return ImportPlan{}, err
-	}
-	plan := ImportPlan{Counts: Counts{Unreadable: f.Unreadable}, Years: []ImportYear{}, Files: []ImportFile{}, Others: []ImportOther{}}
+	return look.Plan(opt.Asked)
+}
+
+// LookAt reads every photo and video of f through once, and what the
+// library holds of each, for Plan. opt.Asked is not read: Plan's.
+func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt PlanOptions, emit progress.Func) (*Look, error) {
 	// Every file read once, its content and its camera's date, before
 	// the groups are known: what the groups are depends on the dates.
 	hashes := opt.Hashes
@@ -418,41 +458,139 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 	}
 	same, err := sameFiles(f, catalog)
 	if err != nil {
-		return plan, err
+		return nil, err
 	}
-	read := map[string]fileFacts{}
+	l := &Look{dir: dir, files: map[string]lookedAt{}}
 	// What the source knows is read here too, file by file (Item.dated).
 	f.Items = slices.Clone(f.Items)
 	for i, item := range f.Items {
 		// A card is minutes to read: a stop is heard between two files.
 		if err := ctx.Err(); err != nil {
-			return plan, err
+			return nil, err
 		}
 		emit.Emit(progress.Event{Stage: progress.Read, N: i + 1, Of: len(f.Items)})
 		f.Items[i] = item.dated()
-		// Not read, it is counted below, if it comes in: the copy reads
+		// Not read, it is counted by Plan, if it comes in: the copy reads
 		// only what does.
 		if facts, err := hashes.facts(item.Path, same); err == nil {
-			read[item.Path] = facts
+			l.files[item.Path] = lookedAt{fileFacts: facts, size: hashes[item.Path].size}
 		}
 	}
-	groups, err := classify(f, func(path string) bool { return read[path].dated }, opt.Choice, nil)
-	if err != nil {
-		return plan, err
+	l.f = f
+	if l.groups, err = classify(f, func(path string) bool { return l.files[path].dated }, nil, nil); err != nil {
+		return nil, err
 	}
-	in := chosen(f, groups, opt.Choice)
+	// A file of another person's library comes in as a second name of it,
+	// where the library's disk has them; else as a copy, which takes room.
+	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
+	for _, g := range l.groups {
+		for _, p := range g.Paths {
+			file, ok := l.files[p]
+			if !ok {
+				continue
+			}
+			// The size of an image only where the person picks among them.
+			if g.Kind == Project || g.Kind == Unsure || g.Kind == Previews && g.Mark == Aperture {
+				file.width, file.height = hashes.imageSize(p)
+			}
+			if catalog != nil && file.hash != "" {
+				if file.held, err = Holds(catalog, opt.Root, Key{file.hash, opt.Profile}); err != nil {
+					return nil, err
+				}
+				if file.held.Elsewhere != "" && !links() {
+					file.held.Elsewhere = ""
+				}
+			}
+			l.files[p] = file
+		}
+	}
+
+	byName := map[string]*ImportOther{}
+	for _, path := range f.Others {
+		first, _, inside := strings.Cut(relativeTo(dir, path), "/")
+		if inside {
+			first += "/"
+		}
+		o := byName[first]
+		if o == nil {
+			o = &ImportOther{Name: first}
+			byName[first] = o
+		}
+		o.Files++
+		// Lstat: a link is counted as itself, not as what it points at.
+		if info, err := os.Lstat(path); err == nil {
+			o.Bytes += info.Size()
+		}
+	}
+	for _, o := range byName {
+		l.others = append(l.others, *o)
+	}
+	sort.Slice(l.others, func(i, j int) bool { return l.others[i].Name < l.others[j].Name })
+	l.otherFiles = len(f.Others)
+	return l, nil
+}
+
+// CanLink is whether the disk of the library at root gives the file at
+// path a second name in it: tried, the name taken away at once. The disks'
+// ids would say it on Linux and the Mac, not on Windows; the link itself
+// says it everywhere, a share included.
+func CanLink(path, root string) bool {
+	work := filepath.Join(root, WorkDir)
+	if os.MkdirAll(work, 0o755) != nil {
+		return false
+	}
+	probe := filepath.Join(work, "link-probe-"+rand.Text())
+	if hardLink(path, probe) != nil {
+		return false
+	}
+	os.Remove(probe)
+	return true
+}
+
+// linksWithin is whether the disk of the library at root gives one of its
+// own files a second name, as a copy into it does for a file another
+// person's library holds.
+func linksWithin(root string) bool {
+	if os.MkdirAll(filepath.Join(root, WorkDir), 0o755) != nil {
+		return false
+	}
+	file, err := os.CreateTemp(filepath.Join(root, WorkDir), "link-probe-")
+	if err != nil {
+		return false
+	}
+	file.Close()
+	defer os.Remove(file.Name())
+	return CanLink(file.Name(), root)
+}
+
+// Plan is what the look would bring in as asked: dates given, groups
+// chosen, photos brought back. A name the folder has not is said.
+func (l *Look) Plan(a Asked) (ImportPlan, error) {
+	dates, err := given(a.Redates, l.f)
+	if err != nil {
+		return ImportPlan{}, err
+	}
+	back, err := a.bringsBack(l.f)
+	if err != nil {
+		return ImportPlan{}, err
+	}
+	if err := a.Choice.check(l.groups); err != nil {
+		return ImportPlan{}, err
+	}
+	plan := ImportPlan{Counts: Counts{Unreadable: l.f.Unreadable}, Years: []ImportYear{}, Files: []ImportFile{}, Others: []ImportOther{}}
+	in := chosen(l.f, l.groups, a.Choice)
 	byPath := map[string]*ImportGroup{}
-	plan.Groups = make([]ImportGroup, len(groups))
-	for i, g := range groups {
-		plan.Groups[i] = ImportGroup{Group: g, In: opt.Choice.GroupIn(g)}
+	plan.Groups = make([]ImportGroup, len(l.groups))
+	for i, g := range l.groups {
+		plan.Groups[i] = ImportGroup{Group: g, In: a.Choice.GroupIn(g)}
 		for _, p := range g.Paths {
 			byPath[p] = &plan.Groups[i]
 		}
 	}
 	seen := map[string]bool{}
 	years := map[string]*ImportYear{}
-	for _, item := range f.Items {
-		facts, ok := read[item.Path]
+	for _, item := range l.f.Items {
+		facts, ok := l.files[item.Path]
 		if !ok {
 			if in[item.Path] {
 				plan.Unreadable++
@@ -464,13 +602,17 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		// A date of the year only is no day to show a photo or a group by.
 		hasDay := hasDate && !filed.Source.yearOnly()
 		group := byPath[item.Path]
-		file := ImportFile{Path: relativeTo(dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder}
+		file := ImportFile{Path: relativeTo(l.dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder, In: in[item.Path],
+			Width: facts.width, Height: facts.height, Small: facts.width > 0 && max(facts.width, facts.height) <= 400}
 		if hasDay {
 			file.Taken = taken
 		}
-		// The size of an image only where the person picks among them.
-		if group.Kind == Project || group.Kind == Unsure {
-			file.Small = hashes.small(item.Path)
+		if group.only != nil {
+			if file.Only = group.only[item.Path]; file.Only {
+				group.OnlyHere++
+			} else {
+				group.Originals++
+			}
 		}
 		plan.Files = append(plan.Files, file)
 		if file.Video {
@@ -486,14 +628,9 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 				group.Last = taken
 			}
 		}
-		var held Held
-		if catalog != nil && hash != "" {
-			if held, err = Holds(catalog, opt.Root, Key{hash, opt.Profile}); err != nil {
-				return plan, err
-			}
-			if held.Known && !held.Deleted {
-				group.InLibrary++
-			}
+		held := facts.held
+		if held.Known && !held.Deleted {
+			group.InLibrary++
 		}
 		if !in[item.Path] {
 			continue
@@ -503,7 +640,7 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		if hash == "" {
 			hash = item.Path
 		}
-		v := plan.judge(seen, hash, f.Root, item.Path, held, back(item.Path))
+		v := plan.judge(seen, hash, l.f.Root, item.Path, held, back(item.Path))
 		// Left out by a content not read: the copy may yet bring it.
 		if facts.guessed && v != comesIn {
 			plan.Estimated++
@@ -519,8 +656,8 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			continue
 		}
 		// In another library, it adds a name and no bytes.
-		if info, err := os.Stat(item.Path); err == nil && held.Elsewhere == "" {
-			plan.Bytes += info.Size()
+		if held.Elsewhere == "" {
+			plan.Bytes += facts.size
 		}
 		year, month := "", 0
 		// Filed by the date given, else by its own.
@@ -562,10 +699,10 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 			count(&m.Photos, &m.Videos)
 		}
 	}
-	plan.LeftOut = leftOut(groups, opt.Choice)
+	plan.LeftOut = leftOut(l.groups, in)
 	plan.end(plan.Photos + plan.Videos)
 	for i := range plan.Groups {
-		plan.Groups[i].Paths = nil
+		plan.Groups[i].Paths, plan.Groups[i].only = nil, nil
 	}
 	for _, y := range years {
 		// The months nothing would go in are not said.
@@ -580,30 +717,9 @@ func PlanImport(ctx context.Context, dir string, f Folder, catalog *Catalog, opt
 		}
 		return a > b
 	})
-
-	byName := map[string]*ImportOther{}
-	for _, path := range f.Others {
-		first, _, inside := strings.Cut(relativeTo(dir, path), "/")
-		if inside {
-			first += "/"
-		}
-		o := byName[first]
-		if o == nil {
-			o = &ImportOther{Name: first}
-			byName[first] = o
-		}
-		o.Files++
-		// Lstat: a link is counted as itself, not as what it points at.
-		if info, err := os.Lstat(path); err == nil {
-			o.Bytes += info.Size()
-		}
-	}
-	for _, o := range byName {
-		plan.Others = append(plan.Others, *o)
-	}
-	sort.Slice(plan.Others, func(i, j int) bool { return plan.Others[i].Name < plan.Others[j].Name })
-	plan.OtherFiles = len(f.Others)
-	kept, keptBytes := f.keptFor(in)
+	plan.Others = append(plan.Others, l.others...)
+	plan.OtherFiles = l.otherFiles
+	kept, keptBytes := l.f.keptFor(in)
 	plan.Kept, plan.KeptBytes = len(kept), keptBytes
 	plan.Others, plan.OthersMore = fewNames(plan.Others)
 	return plan, nil

@@ -108,7 +108,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 	}
 	in := chosen(f, groups, how.Choice)
 	albums := map[string]bool{}
-	done.LeftOut = leftOut(groups, how.Choice)
+	done.LeftOut = leftOut(groups, in)
 	items := slices.DeleteFunc(slices.Clone(f.Items), func(item Item) bool { return !in[item.Path] })
 	seen := map[string]bool{}
 	// The run's pace: its files' bytes gone through, each read once to be
@@ -498,7 +498,7 @@ func bringIn(src, name, hash string, i int, root string, catalog *Catalog, opt O
 		if err != nil {
 			return Organized{}, err
 		}
-		if err := os.Link(target, arrived); err != nil {
+		if err := hardLink(target, arrived); err != nil {
 			return Organized{}, fmt.Errorf("%w: %v", ErrNoLink, err)
 		}
 		// Another name for what was read to know it.

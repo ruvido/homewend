@@ -42,32 +42,42 @@ func readFolder(ctx context.Context, dir string, emit progress.Func) (string, li
 // never written: dir, a card or the library are left as they are. ctx stops
 // it between two files.
 func PlanImport(ctx context.Context, dir string, opt library.PlanOptions, emit progress.Func) (library.ImportPlan, error) {
+	look, err := LookAt(ctx, dir, opt, emit)
+	if err != nil {
+		return library.ImportPlan{}, err
+	}
+	return look.Plan(opt.Asked)
+}
+
+// LookAt reads dir as PlanImport does, and keeps what it read: any choice
+// is counted from it again at once (library.Look).
+func LookAt(ctx context.Context, dir string, opt library.PlanOptions, emit progress.Func) (*library.Look, error) {
 	if opt.Profile != "" {
 		if err := CheckProfile(opt.Profile); err != nil {
-			return library.ImportPlan{}, err
+			return nil, err
 		}
 	}
 	dir, folder, err := readFolder(ctx, dir, emit)
 	if err != nil {
-		return library.ImportPlan{}, err
+		return nil, err
 	}
-	// A photo the catalog lists and the disk lacks was deleted: the plan
+	// A photo the catalog lists and the disk lacks was deleted: the look
 	// looks for it under the library's folder.
 	var catalog *library.Catalog
 	opt.Root, catalog, err = lookAtLibrary()
 	if err != nil {
-		return library.ImportPlan{}, err
+		return nil, err
 	}
 	if catalog != nil {
 		defer catalog.Close()
 	}
-	plan, err := library.PlanImport(ctx, dir, folder, catalog, opt, emit)
+	look, err := library.LookAt(ctx, dir, folder, catalog, opt, emit)
 	// A card taken out while it is read is said as during the copy: its
 	// files read after are only unreadable, not an error.
 	if _, gone := os.Stat(dir); gone != nil && !errors.Is(err, context.Canceled) {
-		return plan, FolderGoneError{Dir: dir}
+		return nil, FolderGoneError{Dir: dir}
 	}
-	return plan, err
+	return look, err
 }
 
 // Import brings dir's photos and videos into the library, into profile:

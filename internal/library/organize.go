@@ -209,7 +209,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 				return result, err
 			}
 			from, err := Shared(catalog, root, hash, item.Path)
-			if err == nil && (from == "" || os.Link(from, home) != nil) {
+			if err == nil && (from == "" || hardLink(from, home) != nil) {
 				err = move(item.Path, home)
 			}
 			if err != nil {
@@ -376,10 +376,10 @@ func placeAndRecord(item Item, record Photo, home, root string, catalog *Catalog
 	if err != nil {
 		return false, err
 	}
-	if from != "" && os.Link(from, home) == nil {
+	if from != "" && hardLink(from, home) == nil {
 		return false, put()
 	}
-	if os.Link(item.Path, home) == nil {
+	if hardLink(item.Path, home) == nil {
 		if err := put(); err != nil {
 			return false, err
 		}

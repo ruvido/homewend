@@ -4,6 +4,7 @@
 package library
 
 import (
+	"cmp"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -53,13 +54,17 @@ type Group struct {
 	// What made it what it is: "package.json", "Lightroom", "Apple Photos".
 	Mark  string   `json:"mark,omitempty"`
 	Paths []string `json:"-"`
+	// only are an Aperture library's previews whose original is not in its
+	// Masters, by path: the only copy, they come in unless the group is
+	// chosen out. Nil where a group's previews are not matched to originals.
+	only map[string]bool
 }
 
 // Choice is which groups come in: those the person left out, and photos
 // picked one by one from a group left out. Nil is each group as its kind
 // says.
 type Choice struct {
-	Out  []string `json:"out"`  // group folders left out
+	Out  []string `json:"out"`  // group folders left out, but for their photos picked
 	In   []string `json:"in"`   // group folders brought in though their kind keeps them out
 	Pick []string `json:"pick"` // paths below the folder, from groups left out
 }
@@ -172,14 +177,31 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 		}
 		return strings.Compare(a.Folder, b.Folder)
 	})
-	if choice != nil {
-		for _, name := range slices.Concat(choice.In, choice.Out) {
-			if !slices.ContainsFunc(groups, func(g Group) bool { return g.Folder == name }) {
-				return nil, UnknownGroupError{Folder: name}
+	originals := apertureOriginals(f)
+	for i, g := range groups {
+		if g.Kind == Previews && g.Mark == Aperture {
+			groups[i].only = map[string]bool{}
+			for _, p := range g.Paths {
+				if key, _ := apertureKey(f.Root, p); !originals[key] {
+					groups[i].only[p] = true
+				}
 			}
 		}
 	}
-	return groups, nil
+	return groups, choice.check(groups)
+}
+
+// check says a folder the choice names that is no group of groups.
+func (c *Choice) check(groups []Group) error {
+	if c == nil {
+		return nil
+	}
+	for _, name := range slices.Concat(c.In, c.Out) {
+		if !slices.ContainsFunc(groups, func(g Group) bool { return g.Folder == name }) {
+			return UnknownGroupError{Folder: name}
+		}
+	}
+	return nil
 }
 
 // groupOf is the group of path, below root: the shallowest project or
@@ -192,19 +214,25 @@ func groupOf(root, path string, markOf func(string) string) (folder string, kind
 	if m := markOf(root); m != "" {
 		return ".", Project, m
 	}
-	for i, name := range dirs {
-		at := strings.Join(dirs[:i+1], "/")
-		switch {
-		case strings.HasSuffix(name, ".lrdata"):
-			return at, Previews, "Lightroom"
-		case strings.HasSuffix(name, ".photoslibrary"), strings.HasSuffix(name, ".photolibrary"), strings.HasSuffix(name, ".aplibrary"):
-			// Apple Photos keeps the photos in originals (Masters before
-			// 2015, and in iPhoto and Aperture); the rest are its previews.
-			// iPhoto before 2009 wrote Originals.
-			if i+1 < len(dirs) && (strings.EqualFold(dirs[i+1], "originals") || dirs[i+1] == "Masters") {
-				return at + "/" + dirs[i+1], Photos, ""
+	// The folder imported may be an app's library itself: its own name
+	// first, at ".".
+	names := append([]string{filepath.Base(root)}, dirs...)
+	for i, name := range names {
+		at := cmp.Or(strings.Join(dirs[:i], "/"), ".")
+		if app, ok := appleLibraries[filepath.Ext(name)]; ok {
+			// Apple's apps keep the photos in originals (Masters before
+			// 2015, and in iPhoto and Aperture); the rest are their
+			// previews. iPhoto before 2009 wrote Originals.
+			if i < len(dirs) && (strings.EqualFold(dirs[i], "originals") || dirs[i] == "Masters") {
+				return path2(at, dirs[i]), Photos, ""
 			}
-			return at, Previews, "Apple Photos"
+			return at, Previews, app
+		}
+		if strings.HasSuffix(name, ".lrdata") {
+			return at, Previews, "Lightroom"
+		}
+		if i == 0 {
+			continue
 		}
 		if m := markOf(filepath.Join(root, filepath.FromSlash(at))); m != "" {
 			return at, Project, m
@@ -216,6 +244,18 @@ func groupOf(root, path string, markOf func(string) string) (folder string, kind
 	return strings.Join(dirs, "/"), Photos, ""
 }
 
+// appleLibraries are the apps of Apple whose libraries keep the originals
+// apart from their previews, by the extension of the library's folder.
+var appleLibraries = map[string]string{".photoslibrary": "Apple Photos", ".photolibrary": "iPhoto", ".aplibrary": Aperture}
+
+// path2 is folder/name, below the folder imported: name alone at its top.
+func path2(folder, name string) string {
+	if folder == "." {
+		return name
+	}
+	return folder + "/" + name
+}
+
 // GroupIn is whether g comes in whole, by its kind and the choice.
 func (c *Choice) GroupIn(g Group) bool {
 	if c == nil {
@@ -224,34 +264,43 @@ func (c *Choice) GroupIn(g Group) bool {
 	return (g.Kind.In() && !slices.Contains(c.Out, g.Folder)) || slices.Contains(c.In, g.Folder)
 }
 
-// leftOut are the groups that do not come in whole, by their kind or as
-// chosen.
-func leftOut(groups []Group, choice *Choice) []OutGroup {
+// leftOut are the groups whose files do not all come in, by their kind or
+// as chosen, and how many of them stay out; in, which come in (chosen).
+func leftOut(groups []Group, in map[string]bool) []OutGroup {
 	var out []OutGroup
 	for _, g := range groups {
-		if !choice.GroupIn(g) {
-			// Its files counted, not kept: the look's state carries it.
-			files := len(g.Paths)
-			g.Paths = nil
+		// Its files counted, not kept: the look's state carries it.
+		files := 0
+		for _, p := range g.Paths {
+			if !in[p] {
+				files++
+			}
+		}
+		if files > 0 {
+			g.Paths, g.only = nil, nil
 			out = append(out, OutGroup{Group: g, Files: files})
 		}
 	}
 	return out
 }
 
-// chosen is which of f's items come in, by path.
+// chosen is which of f's items come in, by path: the groups in whole, the
+// photos picked, and the only copies of a group not chosen out.
 func chosen(f Folder, groups []Group, choice *Choice) map[string]bool {
 	in := map[string]bool{}
 	picked := map[string]bool{}
+	var out []string
 	if choice != nil {
 		for _, p := range choice.Pick {
 			picked[p] = true
 		}
+		out = choice.Out
 	}
 	for _, g := range groups {
 		whole := choice.GroupIn(g)
+		own := !slices.Contains(out, g.Folder)
 		for _, p := range g.Paths {
-			if whole || picked[relativeTo(f.Root, p)] {
+			if whole || picked[relativeTo(f.Root, p)] || own && g.only[p] {
 				in[p] = true
 			}
 		}
@@ -259,16 +308,19 @@ func chosen(f Folder, groups []Group, choice *Choice) map[string]bool {
 	return in
 }
 
-// small is whether the image at path is a few hundred pixels at most, read
-// from its header: the icons and logos of a project, not its photos.
-func small(path string) bool {
+// sizeOfImage is the image at path's width and height in pixels, read from
+// its header; nothing for a kind not read here.
+func sizeOfImage(path string) (int, int) {
 	file, err := os.Open(path)
 	if err != nil {
-		return false
+		return 0, 0
 	}
 	defer file.Close()
 	c, _, err := image.DecodeConfig(file)
-	return err == nil && max(c.Width, c.Height) <= 400
+	if err != nil {
+		return 0, 0
+	}
+	return c.Width, c.Height
 }
 
 // appGroup is the group of path in an app's library, below root: an

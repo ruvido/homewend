@@ -140,7 +140,8 @@ func ReadFolder(ctx context.Context, dir string, emit progress.Func) (Folder, er
 			}
 			return nil
 		}
-		if !IsMedia(path) {
+		// What an Aperture library drew for itself is no photo of anyone's.
+		if !IsMedia(path) || apertureMade(dir, path) {
 			f.Others = append(f.Others, path)
 			return nil
 		}

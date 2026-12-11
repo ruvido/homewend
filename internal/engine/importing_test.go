@@ -84,6 +84,68 @@ func TestTheWindowPlansThenImports(t *testing.T) {
 	}
 }
 
+// A tick in the window is counted from the look before, at once, with no
+// file read again: the window does not freeze on a folder of thousands. A
+// look for another person reads again.
+func TestATickIsCountedAtOnce(t *testing.T) {
+	config(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	card := t.TempDir()
+	for _, name := range []string{"DSCF0001.JPG", "DSCF0002.JPG"} {
+		if err := os.MkdirAll(filepath.Join(card, "DCIM"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(card, "DCIM", name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var im Importing
+	if err := im.Plan(ImportAsk{Dir: card, Profile: "ron"}); err != nil {
+		t.Fatal(err)
+	}
+	importEnded(t, &im)
+	// Gone after the look: a look again would not count it.
+	if err := os.Remove(filepath.Join(card, "DCIM", "DSCF0002.JPG")); err != nil {
+		t.Fatal(err)
+	}
+	out := ImportAsk{Dir: card, Profile: "ron", Recount: true, Asked: library.Asked{Choice: &library.Choice{Out: []string{"DCIM"}}}}
+	if err := im.Plan(out); err != nil {
+		t.Fatal(err)
+	}
+	if s := im.State(); s.Running || s.Plan == nil || s.Plan.Photos != 0 || s.Choice == nil {
+		t.Fatalf("ticked out: %+v, want it counted at once, none in", s)
+	}
+	if err := im.Plan(ImportAsk{Dir: card, Profile: "ron", Recount: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s := im.State(); s.Running || s.Plan.Photos != 2 {
+		t.Errorf("ticked in: %+v, want both, as the look read them", s.Plan)
+	}
+	// A folder named that is no group is said, as a look says it.
+	if err := im.Plan(ImportAsk{Dir: card, Profile: "ron", Recount: true, Asked: library.Asked{Choice: &library.Choice{In: []string{"nowhere"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if s := im.State(); s.Running || s.Error == "" {
+		t.Errorf("a folder that is no group: %+v", s)
+	}
+	// A look asked, not a recount, reads the card again: what changed on
+	// it is seen. So does a recount for another person.
+	if err := im.Plan(ImportAsk{Dir: card, Profile: "ron"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := importEnded(t, &im); s.Plan == nil || s.Plan.Photos != 1 {
+		t.Errorf("a look again: %+v, want the card read again", s.Plan)
+	}
+	if err := im.Plan(ImportAsk{Dir: card, Profile: "ann", Recount: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s := importEnded(t, &im); s.Plan == nil || s.Plan.Photos != 1 {
+		t.Errorf("another person's look: %+v, want the card read again", s.Plan)
+	}
+}
+
 // A card gone is named, for the screen that waits for it to come back.
 func TestTheWindowNamesACardTakenOut(t *testing.T) {
 	if p, _, _ := importProblem(FolderGoneError{Dir: "/media/card"}); p != "taken-out" {

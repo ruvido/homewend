@@ -6,6 +6,8 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -877,5 +879,66 @@ func TestDatesGivenInTheLibrary(t *testing.T) {
 	mustExist(t, filepath.Join(root, "ron", "2021", "05", "DSCF0002.JPG"))
 	if _, err := os.Stat(filepath.Join(root, "ron", "2018")); !os.IsNotExist(err) {
 		t.Errorf("the year it left is still there: %v", err)
+	}
+}
+
+// A file another person's library holds comes in as a second name of it, no
+// room taken; on a disk with no hard links, as a copy: the look counts its
+// bytes then, as the copy takes them, and neither says it is shared. A photo
+// deleted from this library and brought back is one of them too.
+func TestASharedFileOnADiskWithNoLinksTakesRoom(t *testing.T) {
+	for _, links := range []bool{true, false} {
+		t.Run(fmt.Sprint("links: ", links), func(t *testing.T) {
+			card, root := cameraCard(t), t.TempDir()
+			importCard(t, card, root, false)
+			// Sam had the photo of 2018, and deleted it.
+			sam := ImportOptions{Fits: func(int64) error { return nil }}
+			folder, err := ReadFolder(context.Background(), card, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			if _, err := Import(t.Context(), folder, root, c, Options{Profile: "sam"}, sam, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, "sam/2018/01/DSCF0002.JPG")); err != nil {
+				t.Fatal(err)
+			}
+			size := int64(len(exifPhoto("2018:01:01 00:01:36", "two")))
+			if !links {
+				was := hardLink
+				hardLink = func(_, _ string) error { return errors.ErrUnsupported }
+				t.Cleanup(func() { hardLink = was })
+			}
+			for _, who := range []struct {
+				profile string
+				back    []string
+				shared  map[string]int
+			}{{"ann", nil, map[string]int{"ron": 3}}, {"sam", []string{BringAllBack}, map[string]int{"ann": 1}}} {
+				opt := PlanOptions{Asked: Asked{BringBack: who.back}, Profile: who.profile, Root: root}
+				plan, err := PlanImport(t.Context(), card, folder, c, opt, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				done, err := Import(t.Context(), folder, root, c, Options{Profile: who.profile}, ImportOptions{Asked: opt.Asked, Fits: sam.Fits}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, bytes := who.shared, int64(0)
+				if !links {
+					want, bytes = nil, max(done.Bytes, 1)
+				}
+				if plan.Bytes != bytes || done.Bytes != bytes || !maps.Equal(plan.Shared, want) || !maps.Equal(done.Shared, want) {
+					t.Errorf("%s: the look %d bytes, %v; the copy %d, %v; want %d, %v", who.profile, plan.Bytes, plan.Shared, done.Bytes, done.Shared, bytes, want)
+				}
+				if who.back != nil && (plan.BroughtBack != 1 || done.BroughtBack != 1 || !links && bytes != size) {
+					t.Errorf("sam brought back %d, %d, %d bytes; want the one deleted, of %d", plan.BroughtBack, done.BroughtBack, bytes, size)
+				}
+			}
+		})
 	}
 }

@@ -6,7 +6,9 @@ package library
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -355,5 +357,106 @@ func TestTheKeptFilesAreCountedOnceThePhotosAreIn(t *testing.T) {
 		if e.Stage != progress.Keep || e.N != i || e.Of != of {
 			t.Fatalf("event %d is %+v, want %s %d of %d", i, e, progress.Keep, i, of)
 		}
+	}
+}
+
+// An Aperture 3 library, as two real ones are laid out: originals by the
+// time of their import in Masters, a preview of each version in Previews,
+// in a folder of that version, beside Aperture's thumbnails and faces; the
+// originals of some lost.
+func aperture3Library(t *testing.T, dir string) string {
+	lib := filepath.Join(dir, "aperture-2013.aplibrary")
+	imp := "2013/08/15/20130815-130624"
+	write(t, lib, "Masters/"+imp+"/DSCF6758.JPG", exifPhoto("2013:08:15 12:00:00", "an original"))
+	write(t, lib, "Masters/"+imp+"/DSCF6759.CRW", []byte("an original of a kind not read"))
+	write(t, lib, "Previews/"+imp+"/v1/DSCF6758.jpg", []byte("a preview of an original"))
+	write(t, lib, "Previews/"+imp+"/v2/DSCF6758 - Version 2.jpg", []byte("a preview of its second version"))
+	write(t, lib, "Previews/"+imp+"/v3/DSCF6759.jpg", []byte("a preview of that original"))
+	write(t, lib, "Previews/"+imp+"/v4/DSCF6760.jpg", []byte("a preview, its original lost"))
+	write(t, lib, "Previews/"+imp+"/v4/thumb_DSCF6760.jpg", []byte("Aperture's thumbnail"))
+	write(t, lib, "Previews/"+imp+"/v4/thumb_DSCF6760_face0.jpg", []byte("a face Aperture found"))
+	write(t, lib, "Previews/2013/09/01/20130901-100000/v5/DSCF6758.jpg", []byte("another import's photo of the same name, its original lost"))
+	write(t, lib, "Masks/g/mask.png", []byte("a brush's mask"))
+	write(t, lib, "Database/apdb/Library.apdb", []byte("Aperture's database"))
+	return lib
+}
+
+// The previews of an Aperture 3 library whose original is in its Masters
+// stay out, as copies; those whose original is lost are the only copy and
+// come in, unless the library is chosen out. Its thumbnails, faces and masks
+// are no photos. The library chosen itself, or a folder holding it, alike.
+func TestAnApertureLibrarysOnlyPreviewsComeIn(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		t.Run(fmt.Sprint("the library itself: ", whole), func(t *testing.T) {
+			dir := t.TempDir()
+			lib := aperture3Library(t, dir)
+			if whole {
+				dir = lib
+			}
+			folder, err := ReadFolder(context.Background(), dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(folder.Items) != 6 {
+				t.Errorf("%d items, want the original and the five previews", len(folder.Items))
+			}
+			look, err := LookAt(context.Background(), dir, folder, nil, PlanOptions{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := look.Plan(Asked{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := relativeTo(dir, lib)
+			var previews ImportGroup
+			for _, g := range plan.Groups {
+				if g.Folder == at {
+					previews = g
+				}
+			}
+			if previews.Kind != Previews || previews.Mark != Aperture || previews.In || previews.Originals != 3 || previews.OnlyHere != 2 {
+				t.Fatalf("the library's group %+v, want Aperture's previews, 3 with their original, 2 the only copy", previews)
+			}
+			only := map[string]bool{}
+			for _, f := range plan.Files {
+				if f.Only {
+					only[path.Base(f.Path)] = f.In
+				}
+			}
+			if len(only) != 2 || !only["DSCF6760.jpg"] || !only["DSCF6758.jpg"] {
+				t.Errorf("only copies %v, want the lost originals' previews, in", only)
+			}
+			if plan.Photos != 3 {
+				t.Errorf("%d photos, want the original and the two only copies", plan.Photos)
+			}
+			if len(plan.LeftOut) != 1 || plan.LeftOut[0].Files != 3 {
+				t.Errorf("left out %+v, want the 3 previews with an original", plan.LeftOut)
+			}
+			// Chosen out, none of it; ticked, all of it; picked, those picked.
+			for _, c := range []struct {
+				choice Choice
+				photos int
+			}{
+				{Choice{Out: []string{at}}, 1},
+				{Choice{In: []string{at}}, 6},
+				{Choice{Out: []string{at}, Pick: []string{path.Join(at, "Previews/2013/08/15/20130815-130624/v1/DSCF6758.jpg")}}, 2},
+			} {
+				if plan, err := look.Plan(Asked{Choice: &c.choice}); err != nil || plan.Photos != c.photos {
+					t.Errorf("%+v: %d photos, %v; want %d", c.choice, plan.Photos, err, c.photos)
+				}
+			}
+			// The copy brings what the look said.
+			root := t.TempDir()
+			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer catalog.Close()
+			done, err := Import(context.Background(), folder, root, catalog, Options{Profile: "ron"}, ImportOptions{Fits: func(int64) error { return nil }}, nil)
+			if err != nil || done.Placed != 3 {
+				t.Errorf("copied %d, %v; want 3", done.Placed, err)
+			}
+		})
 	}
 }

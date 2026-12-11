@@ -5,12 +5,10 @@ package engine
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"io/fs"
 	"log"
 	"maps"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -50,6 +48,9 @@ type ImportAsk struct {
 	// Zips are a takeout downloaded by hand, for Takeout: Dir is then
 	// the folder they are in.
 	Zips []string `json:"zips,omitempty"`
+	// Recount is a plan asked again with another choice: counted from the
+	// last look at the folder, if any, not read again.
+	Recount bool `json:"recount,omitempty"`
 }
 
 // ImportState is where the window's import stands.
@@ -105,6 +106,9 @@ type ImportState struct {
 	Problem string `json:"problem,omitempty"`
 	Need    int64  `json:"need,omitempty"`
 	Free    int64  `json:"free,omitempty"`
+	// look is what the look that made Plan read: another choice of the same
+	// folder, for the same person, is counted from it (recount).
+	look *library.Look
 }
 
 // ErrImportRunning is a second import asked for while one runs.
@@ -120,14 +124,54 @@ func (im *Importing) Plan(a ImportAsk) error {
 	if err := CheckProfile(a.Profile); err != nil {
 		return err
 	}
+	if im.recount(a) {
+		return nil
+	}
 	return im.start(a, "plan", func(ctx context.Context, emit progress.Func, s *ImportState, hashes library.Hashes) error {
-		plan, err := PlanImport(ctx, a.Dir, library.PlanOptions{Asked: a.Asked, Profile: a.Profile, Hashes: hashes}, emit)
+		look, err := LookAt(ctx, a.Dir, library.PlanOptions{Profile: a.Profile, Hashes: hashes}, emit)
+		if err != nil {
+			return err
+		}
+		plan, err := look.Plan(a.Asked)
 		if err == nil {
-			s.Plan = &plan
+			s.Plan, s.look = &plan, look
 			s.CanLink = canLink(a.Dir)
 		}
 		return err
 	})
+}
+
+// recount counts a.Asked from the last look, when a asks for a recount
+// and that look was at a's folder for a's person: a tick, a date given, a
+// photo brought back are said at once, nothing read again. False when
+// there is no such look. The counting is done outside the lock, so the
+// window's polls are not held behind it.
+func (im *Importing) recount(a ImportAsk) bool {
+	if !a.Recount {
+		return false
+	}
+	im.mu.Lock()
+	look := im.state.look
+	if im.state.Running || look == nil || im.state.Dir != a.Dir || im.state.Profile != a.Profile {
+		im.mu.Unlock()
+		return false
+	}
+	im.mu.Unlock()
+	plan, err := look.Plan(a.Asked)
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	s := &im.state
+	if s.Running || s.look != look {
+		return false
+	}
+	s.ImportAsk = a
+	s.Error, s.Problem = "", ""
+	if err != nil {
+		s.failed(err)
+		return true
+	}
+	s.Plan = &plan
+	return true
 }
 
 // Again runs what ran last once more, as it was asked: a look or a copy
@@ -252,7 +296,7 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 		s := &im.state
 		s.Running = false
 		if out.Plan != nil {
-			s.Plan, s.CanLink = out.Plan, out.CanLink
+			s.Plan, s.CanLink, s.look = out.Plan, out.CanLink, out.look
 		}
 		s.Imported = out.Imported
 		// Asked to carry on with the card still out: nothing new came in,
@@ -260,13 +304,10 @@ func (im *Importing) start(a ImportAsk, kind string, run func(context.Context, p
 		if errors.As(err, new(FolderGoneError)) && before != nil && (out.Imported == nil || out.Imported.Placed == 0) {
 			s.Imported = before
 		}
-		switch {
-		case errors.Is(err, context.Canceled):
+		if errors.Is(err, context.Canceled) {
 			s.Stopped = true
-		case err != nil:
-			log.Printf("import %s: %v", kind, err)
-			s.Error = err.Error()
-			s.Problem, s.Need, s.Free = importProblem(err)
+		} else if err != nil {
+			s.failed(err)
 		}
 	}()
 	return nil
@@ -314,6 +355,13 @@ func countIn(m map[string]int, year string) map[string]int {
 	}
 	m[year]++
 	return m
+}
+
+// failed says err, and what a person can do of it.
+func (s *ImportState) failed(err error) {
+	log.Printf("import %s: %v", s.Kind, err)
+	s.Error = err.Error()
+	s.Problem, s.Need, s.Free = importProblem(err)
 }
 
 // importProblem names an error a person can act on.
@@ -380,16 +428,10 @@ func (im *Importing) Thumbnail(ctx context.Context, path string) (string, error)
 }
 
 // canLink is whether the disk lets a file of dir have a second name in the
-// library: tried on the first file found, the name taken away at once. The
-// disks' ids would say it on Linux and the Mac, not on Windows; the link
-// itself says it everywhere, a share included.
+// library: tried on the first file found.
 func canLink(dir string) bool {
 	root, err := ChosenLibrary()
 	if err != nil {
-		return false
-	}
-	work := filepath.Join(root, library.WorkDir)
-	if err := os.MkdirAll(work, 0o755); err != nil {
 		return false
 	}
 	var first string
@@ -400,15 +442,7 @@ func canLink(dir string) bool {
 		}
 		return nil
 	})
-	if first == "" {
-		return false
-	}
-	probe := filepath.Join(work, "link-probe-"+rand.Text())
-	if err := os.Link(first, probe); err != nil {
-		return false
-	}
-	os.Remove(probe)
-	return true
+	return first != "" && library.CanLink(first, root)
 }
 
 // Stop ends the run going on between two files; what is in stays in. A
