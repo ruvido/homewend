@@ -193,17 +193,31 @@ func TestMix(t *testing.T) {
 	for _, at := range [][2]int{{3, 5}, {30, 40}, {60, 10}, {50, 60}} {
 		near(t, "tools on the grey", all.NRGBAAt(at[0], at[1]), after.NRGBAAt(at[0], at[1]), 1)
 	}
-	// Clarity's base with a mix: the colour's and the grey's, blended by
-	// BlackWhite, so a BlackWhite moving keeps both.
-	baseOf := func(adjust [toolCount]int, mix [3]float32) []float32 {
-		return newDeveloper(src64, adjust, mix, newFrame(crop{}, 64, 64)).base
-	}
-	colour := baseOf([toolCount]int{clarity: 50}, [3]float32{})
-	allGrey := baseOf([toolCount]int{clarity: 50, blackWhite: 100}, [3]float32{0.5, 0.5, 0})
-	half := baseOf([toolCount]int{clarity: 50, blackWhite: 50}, [3]float32{0.5, 0.5, 0})
-	for i := range half {
-		if want := (colour[i] + allGrey[i]) / 2; math.Abs(float64(half[i]-want)) > 1e-3 {
-			t.Fatalf("base %d: %v at BlackWhite 50, want %v between %v and %v", i, half[i], want, colour[i], allGrey[i])
+	// docs/edit.md, "Mix": BlackWhite first, and Clarity's base the
+	// colour's and the grey's blended by BlackWhite, so a BlackWhite moving
+	// keeps both.
+	for _, v := range []struct {
+		in, warm100, warm50 string
+		a, b, half          float32
+	}{
+		{"200,40,40", "160,147,129", "187,93,81", 74, 149, 111.5},
+		{"40,80,220", "69,63,54", "57,71,123", 82, 64, 73},
+	} {
+		in := colours(t, v.in)[0]
+		one := filled(8, 8, func(_, _ int) color.NRGBA { return in })
+		mix := [3]float32{0.5, 0.5, 0}
+		for _, w := range []struct {
+			bw   int
+			want string
+		}{{100, v.warm100}, {50, v.warm50}} {
+			got := Draw(one, parse(fmt.Sprintf(`{"adjust":{"BlackWhite":%d,"Warmth":60},"tools":2,"mix":[0.5,0.5,0]}`, w.bw)))
+			near(t, fmt.Sprint(v.in, " BlackWhite ", w.bw), got.NRGBAAt(0, 0), colours(t, w.want)[0], 1)
+		}
+		base := func(adjust [toolCount]int, mix [3]float32) float32 {
+			return newDeveloper(one, adjust, mix, newFrame(crop{}, 8, 8)).base[0]
+		}
+		if a, b, half := base([toolCount]int{clarity: 50}, [3]float32{}), base([toolCount]int{clarity: 50, blackWhite: 100}, mix), base([toolCount]int{clarity: 50, blackWhite: 50}, mix); a != v.a || b != v.b || half != v.half {
+			t.Errorf("%s: base %v, %v, at 50 %v; want %v, %v, %v", v.in, a, b, half, v.a, v.b, v.half)
 		}
 	}
 	if parse(`{"adjust":{"BlackWhite":100},"tools":2,"mix":[0.5,0.5,0]}`) == made(t, "BlackWhite 100", "") {

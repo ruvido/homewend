@@ -351,7 +351,7 @@ const linear = Float64Array.from({ length: 256 }, (_, c) => lin(c / 255));
 const encBySqrt = Float64Array.from({ length: 4097 }, (_, i) => enc((i / 4096) ** 2));
 
 /** Clarity's base: the light of the whole picture, blurred, 96 on the long side (edit.md, d); with a mix, that of it all grey too, as two bytes a px, which the shader blends by BlackWhite. */
-function baseOf(px: Uint8ClampedArray, w: number, h: number, mix: number[] | undefined) {
+export function baseOf(px: Uint8ClampedArray, w: number, h: number, mix: number[] | undefined) {
 	const [bw, bh] = baseSize(w, h);
 	const colour = lightOf(px, w, h, bw, bh, (r, g, b) => light[0] * r + light[1] * g + light[2] * b);
 	const grey = mix ? lightOf(px, w, h, bw, bh, (r, g, b) => Math.round(255 * encBySqrt[Math.round(4096 * Math.sqrt(Math.min(Math.max(mix[0] * linear[r] + mix[1] * linear[g] + mix[2] * linear[b], 0), 1)))])) : colour;
