@@ -36,6 +36,7 @@
 	import { bytes, roughly, takenDay } from '#lib/format.js';
 	import { forget, pace } from '#lib/pace.js';
 	import { text } from '#lib/strings.js';
+	import { urlOf } from '#lib/places.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import ImportDates from './ImportDates.svelte';
@@ -85,6 +86,9 @@
 		pending = q.has('takeout') ? TAKEOUT : (q.get('card') ?? FOLDER);
 	});
 
+	// Where what the run placed is seen: its own import (IM2), the library
+	// before it has one.
+	const seen = $derived(im?.record ? urlOf({ kind: 'import', id: im.record }) : '/library');
 	// How the folder is named on every screen, as the engine names it.
 	const name = $derived(im?.top ?? '');
 	// Said by the engine when the run began: a card taken out is no longer
@@ -566,7 +570,7 @@
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
 				</div>
 				<div class="actions"><SecondaryButton onclick={() => stop()}>{text.importStop}</SecondaryButton></div>
-				{#if latest.length > 0 && Object.keys(im.filed ?? {}).length > 0}<Arrived label={text.importArrived} photos={latest} />{/if}
+				{#if latest.length > 0 && Object.keys(im.filed ?? {}).length > 0}<Arrived label={text.importArrived} photos={latest} to={seen} />{/if}
 			</div>
 			{@render filedYears(false)}
 		</div>
@@ -619,10 +623,15 @@
 					</div>
 				{/if}
 				<div class="actions">
-					<PrimaryButton onclick={() => goto('/library')}>{text.seeLibraryNow}</PrimaryButton>
+					<!-- IM3: what it placed, on its own (IM2); nothing placed, the library. -->
+					{#if placed > 0 && im.record}
+						<PrimaryButton onclick={() => goto(seen)}>{text.seeLibrary}</PrimaryButton>
+					{:else}
+						<PrimaryButton onclick={() => goto('/library')}>{text.seeLibraryNow}</PrimaryButton>
+					{/if}
 					{#if done && placed > 0}<SecondaryButton onclick={() => lookAt(null, true)}>{text.anyDatesWrong}</SecondaryButton>{/if}
 				</div>
-				{#if done && placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} more={false} />{/if}
+				{#if done && placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} more={false} to={seen} />{/if}
 				{#if done && ((done.left_out?.length ?? 0) > 0 || done.deleted > 0 || done.in_library > 0)}
 					<div class="out">
 						<span class="outhead">{text.notCopied}</span>

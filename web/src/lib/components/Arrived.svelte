@@ -14,7 +14,8 @@
 	import { text } from '#lib/strings.js';
 
 	// more: photos may still come. Once none will, the empty tiles go.
-	let { label, photos, more = true }: { label: string; photos: GridPhoto[]; more?: boolean } = $props();
+	// to: where they are seen, the library or their import (IM2).
+	let { label, photos, more = true, to = '/library' }: { label: string; photos: GridPhoto[]; more?: boolean; to?: string } = $props();
 
 	const TILES = 6;
 	// Each tile: the photo on it, and the one it fades from.
@@ -68,7 +69,7 @@
 <div class="strip">
 	<div class="head">
 		<span>{label}</span>
-		<button class="link" onclick={() => goto('/library')}>{text.seeLibrary}<Icon name="arrow-right" size={14} /></button>
+		<button class="link" onclick={() => goto(to)}>{text.seeLibrary}<Icon name="arrow-right" size={14} /></button>
 	</div>
 	<div class="tiles">
 		{#each tiles as t, i (i)}
