@@ -54,6 +54,9 @@ const (
 	previewsSince = 16
 	// Which app versions gave their marks to a photo in already (givenSchema).
 	givenSince = 17
+	// A preview keeps the look of its original. A draft of previews kept its
+	// crop alone, and a catalog opened by it has the table without look.
+	looksSince = 18
 )
 
 // What linksSince was to a program from before marks, and from before edits.
@@ -127,6 +130,9 @@ DROP TABLE old_members;
 DROP TABLE old_photos;
 `
 
+// previewsLook is whether the previews have their look (looksSince).
+const previewsLook = `EXISTS (SELECT 1 FROM pragma_table_info('previews') WHERE name = 'look')`
+
 // upgrading holds one opening of this process at a time that has an older
 // catalog before it: the window opens it for several requests at once.
 var upgrading sync.Mutex
@@ -141,13 +147,13 @@ var upgrading sync.Mutex
 // macOS, waits for the first even to read (catalogDSN), and it for the second.
 func upgrade(db *sql.DB, path string) error {
 	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= givenSince {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= looksSince {
 		return err
 	}
 	// One whose links are still to be found keeps its version until they are.
 	if version == editsSince {
 		var done bool
-		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_paired') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'edit_versions') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'albums') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'phone_folders') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'imports') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'previews') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'described') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'marks_given')`).Scan(&done)
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'negatives') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'photos_paired') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'edit_versions') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'albums') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'phone_folders') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'imports') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'previews') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'described') AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'marks_given') AND ` + previewsLook).Scan(&done)
 		if err != nil || done {
 			return err
 		}
@@ -202,7 +208,7 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 		return false, err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= givenSince {
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version >= looksSince {
 		return false, err
 	}
 	if err := tx.QueryRow(changed).Scan(&now); err != nil || now != before && !anyway {
@@ -231,7 +237,7 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 	if err != nil {
 		return false, err
 	}
-	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema+albumsSchema+foldersSchema+importsSchema+previewsSchema+describedSchema+givenSchema, givenSince
+	steps, since := schema+marksSchema+editsSchema+extraSchema+negativesSchema+versionsSchema+albumsSchema+foldersSchema+importsSchema+previewsSchema+describedSchema+givenSchema, looksSince
 	switch {
 	case older:
 		if err := complete(tx, version); err != nil {
@@ -272,6 +278,15 @@ func upgradeOnce(db *sql.Conn, path string, anyway bool) (again bool, err error)
 	}
 	if _, err := tx.Exec(steps); err != nil {
 		return false, err
+	}
+	var looks bool
+	if err := tx.QueryRow(`SELECT ` + previewsLook).Scan(&looks); err != nil {
+		return false, err
+	}
+	if !looks {
+		if _, err := tx.Exec(`ALTER TABLE previews ADD COLUMN look TEXT NOT NULL DEFAULT ''`); err != nil {
+			return false, err
+		}
 	}
 	if !paired {
 		if err := pairAll(tx); err != nil {

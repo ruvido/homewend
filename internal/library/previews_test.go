@@ -307,8 +307,47 @@ func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
 	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
 		t.Fatalf("no table of the marks given: %v", err)
 	}
-	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != givenSince {
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != looksSince {
 		t.Errorf("version %d %v", version, err)
+	}
+}
+
+// A catalog whose previews were made by their draft, with a crop and no
+// look, gets the look: the phone's backup reads it.
+func TestPreviewsOfTheDraftGetTheirLook(t *testing.T) {
+	for _, version := range []int{editsSince, givenSince} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) { previewsOfTheDraftGetTheirLook(t, version) })
+	}
+}
+
+func previewsOfTheDraftGetTheirLook(t *testing.T, version int) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	olderAt(t, path, version, `DROP INDEX previews_by_name; ALTER TABLE previews DROP COLUMN look; ALTER TABLE previews ADD COLUMN crop TEXT NOT NULL DEFAULT ''; CREATE INDEX previews_by_name ON previews(name)`)
+	c, err = OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var look bool
+	if err := c.db.QueryRow(`SELECT ` + previewsLook).Scan(&look); err != nil || !look {
+		t.Fatalf("previews without look: %v", err)
+	}
+	if _, err := c.db.Exec(`SELECT v.look FROM previews v`); err != nil {
+		t.Error(err)
+	}
+	// One whose links are still to be found keeps its version until they are.
+	want := looksSince
+	if version == editsSince {
+		want = editsSince
+	}
+	var now int
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&now); err != nil || now != want {
+		t.Errorf("version %d %v, want %d", now, err, want)
 	}
 }
 
