@@ -257,28 +257,45 @@ func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f fra
 func toByte(e float32) byte { return byte(min(max(int(255*e+0.5), 0), 255)) }
 
 // setBase makes Clarity's base: the light of the whole picture, blurred, 96
-// on the long side whatever the picture's size.
+// on the long side whatever the picture's size. With greyFirst, that of the
+// picture as it came and that of it all grey, blended by BlackWhite: a
+// base the editor keeps while BlackWhite moves (edit.md, "The order", 2).
 func (d *developer) setBase(src *image.NRGBA) {
 	w, h := src.Rect.Dx(), src.Rect.Dy()
 	long := max(w, h)
 	bw, bh := max((192*w+long)/(2*long), 1), max((192*h+long)/(2*long), 1)
-	values := make([]float32, bw*bh)
-	rows(bh, func(from, to int) {
-		for j := 8 * from; j < 8*to; j++ {
-			line := src.Pix[(2*j+1)*h/(16*bh)*src.Stride:]
-			for i := range 8 * bw {
-				p := [3]byte(line[4*((2*i+1)*w/(16*bw)):])
-				if d.greyFirst {
-					d.first(p[:])
+	light := func(grey bool) []float32 {
+		values := make([]float32, bw*bh)
+		rows(bh, func(from, to int) {
+			for j := 8 * from; j < 8*to; j++ {
+				line := src.Pix[(2*j+1)*h/(16*bh)*src.Stride:]
+				for i := range 8 * bw {
+					p := line[4*((2*i+1)*w/(16*bw)):][:3:3]
+					var l float32
+					if grey {
+						l = float32(toByte(d.grey(float32(p[0])/255, float32(p[1])/255, float32(p[2])/255)))
+					} else {
+						l = Light(float32(p[0]), float32(p[1]), float32(p[2]))
+					}
+					values[j/8*bw+i/8] += l / 64
 				}
-				values[j/8*bw+i/8] += Light(float32(p[0]), float32(p[1]), float32(p[2])) / 64
 			}
+		})
+		blurred := make([]float32, bw*bh)
+		for range 3 {
+			blur(blurred, values, bh, bw, 1)
+			blur(values, blurred, bw, bh, bw)
 		}
-	})
-	blurred := make([]float32, bw*bh)
-	for range 3 {
-		blur(blurred, values, bh, bw, 1)
-		blur(values, blurred, bw, bh, bw)
+		for i, v := range values {
+			values[i] = float32(toByte(v / 255))
+		}
+		return values
+	}
+	values := light(false)
+	if d.greyFirst {
+		for i, g := range light(true) {
+			values[i] += (g - values[i]) * d.v[blackWhite]
+		}
 	}
 	d.baseW, d.baseH = bw, bh
 	d.perX, d.perY = float64(bw)/float64(w), float64(bh)/float64(h)
@@ -286,7 +303,7 @@ func (d *developer) setBase(src *image.NRGBA) {
 	for y := range bh + 1 {
 		row := values[min(y, bh-1)*bw:][:bw]
 		for x := range bw + 1 {
-			d.base = append(d.base, float32(toByte(row[min(x, bw-1)]/255)))
+			d.base = append(d.base, row[min(x, bw-1)])
 		}
 	}
 }

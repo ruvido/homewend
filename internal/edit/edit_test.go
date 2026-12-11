@@ -193,6 +193,19 @@ func TestMix(t *testing.T) {
 	for _, at := range [][2]int{{3, 5}, {30, 40}, {60, 10}, {50, 60}} {
 		near(t, "tools on the grey", all.NRGBAAt(at[0], at[1]), after.NRGBAAt(at[0], at[1]), 1)
 	}
+	// Clarity's base with a mix: the colour's and the grey's, blended by
+	// BlackWhite, so a BlackWhite moving keeps both.
+	baseOf := func(adjust [toolCount]int, mix [3]float32) []float32 {
+		return newDeveloper(src64, adjust, mix, newFrame(crop{}, 64, 64)).base
+	}
+	colour := baseOf([toolCount]int{clarity: 50}, [3]float32{})
+	allGrey := baseOf([toolCount]int{clarity: 50, blackWhite: 100}, [3]float32{0.5, 0.5, 0})
+	half := baseOf([toolCount]int{clarity: 50, blackWhite: 50}, [3]float32{0.5, 0.5, 0})
+	for i := range half {
+		if want := (colour[i] + allGrey[i]) / 2; math.Abs(float64(half[i]-want)) > 1e-3 {
+			t.Fatalf("base %d: %v at BlackWhite 50, want %v between %v and %v", i, half[i], want, colour[i], allGrey[i])
+		}
+	}
 	if parse(`{"adjust":{"BlackWhite":100},"tools":2,"mix":[0.5,0.5,0]}`) == made(t, "BlackWhite 100", "") {
 		t.Error("a mix does not count")
 	}
