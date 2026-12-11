@@ -18,6 +18,7 @@ import (
 	"github.com/gen2brain/jpegn"
 
 	"github.com/ruvido/homewend/internal/edit"
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // A name and a size or a date say which original an app's preview is of;
@@ -67,7 +68,8 @@ type glances map[sight]glance
 
 // glance sees the sights of want, on every core at once, and keeps in h
 // those of whole pictures: a look again does not see them twice.
-func (h Hashes) glance(ctx context.Context, want []sight) glances {
+// What is seen is told to emit (progress.Catalog), N of Of.
+func (h Hashes) glance(ctx context.Context, want []sight, emit progress.Func) glances {
 	seen := glances{}
 	todo := map[sight]bool{}
 	for _, s := range want {
@@ -90,12 +92,10 @@ func (h Hashes) glance(ctx context.Context, want []sight) glances {
 		wg.Go(func() {
 			for s := range next {
 				r := result{s: s}
-				if !s.original {
-					r.g, r.ok = previewGlance(s.path)
-				} else if s.look == (edit.Look{}) {
-					r.g, r.ok = originalGlance(s.path, nil)
+				if s.original {
+					r.g, r.ok = originalGlance(s.path, s.look)
 				} else {
-					r.g, r.ok = originalGlance(s.path, &s.look)
+					r.g, r.ok = previewGlance(s.path)
 				}
 				results <- r
 			}
@@ -114,7 +114,10 @@ func (h Hashes) glance(ctx context.Context, want []sight) glances {
 		wg.Wait()
 		close(results)
 	}()
+	n := 0
 	for r := range results {
+		n++
+		emit.Emit(progress.Event{Stage: progress.Catalog, N: n, Of: len(todo)})
 		if r.ok {
 			seen[r.s] = r.g
 		}
@@ -161,16 +164,15 @@ func (h Hashes) keepGlance(s sight, g glance, ok bool) {
 
 // same is whether the preview's picture is of the photo the original is:
 // the two seen, alike within glanceNear, the original turned any quarter,
-// as the app may have shown it. A picture not read is no match: the two
-// are kept apart.
-func (seen glances) same(preview, original sight) bool {
+// as the app may have shown it. Two that are not alike are kept apart. An
+// original with no small picture to see (a video, a PNG, a TIFF) is its
+// preview's only when it is of the very size the app kept: sized; its
+// name and second alone are no proof.
+func (seen glances) same(preview, original sight, sized bool) bool {
 	p, ok := seen[preview]
-	if !ok {
-		return false
-	}
-	o, ok := seen[original]
-	if !ok {
-		return false
+	o, ok2 := seen[original]
+	if !ok || !ok2 {
+		return sized
 	}
 	for range 4 {
 		if p.alike(o) >= glanceNear {
@@ -215,8 +217,8 @@ func jpegGlance(path string) (glance, bool) {
 
 // originalGlance is the glance of an original, from the small JPEG its
 // camera wrote in it, its bars cut, and cropped by look: not ok for one
-// with none.
-func originalGlance(path string, look *edit.Look) (glance, bool) {
+// with none; the zero look is all of it.
+func originalGlance(path string, look edit.Look) (glance, bool) {
 	// FlashPix's, a Fuji's, read only when the EXIF has none.
 	data := exifThumbnail(path)
 	if data == nil {
@@ -232,7 +234,7 @@ func originalGlance(path string, look *edit.Look) (glance, bool) {
 		return glance{}, false
 	}
 	crop := b
-	if look != nil {
+	if look != (edit.Look{}) {
 		cx, cy := float64(b.Min.X)+(0.5+look.X)*float64(b.Dx()), float64(b.Min.Y)+(0.5+look.Y)*float64(b.Dy())
 		hw, hh := look.W*float64(b.Dx())/2, look.H*float64(b.Dy())/2
 		crop = image.Rect(int(math.Round(cx-hw)), int(math.Round(cy-hh)), int(math.Round(cx+hw)), int(math.Round(cy+hh))).Intersect(b)

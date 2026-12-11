@@ -100,6 +100,7 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	// pictures are seen to be one.
 	type match struct {
 		preview, original sight
+		sized             bool // of the size the app kept
 		pair              func()
 	}
 	var matches []match
@@ -148,7 +149,7 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 			}
 			for _, i := range originals[lp.of.name] {
 				if path := f.Items[i].Path; lp.of.is(path) {
-					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), func() {
+					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), sizeOf(path) == lp.of.size, func() {
 						p.replaces[path] = append(p.replaces[path], lp)
 					}})
 				}
@@ -159,8 +160,8 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 		}
 	}
 	if len(masters) > 0 {
-		if err := c.originalsOf(f, masters, root, profile, previews, func(preview, original sight, k Key) {
-			matches = append(matches, match{preview, original, func() { p.original[preview.path] = k }})
+		if err := c.originalsOf(f, masters, root, profile, previews, func(preview, original sight, sized bool, k Key) {
+			matches = append(matches, match{preview, original, sized, func() { p.original[preview.path] = k }})
 		}); err != nil {
 			return p, err
 		}
@@ -169,9 +170,12 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	for _, m := range matches {
 		want = append(want, m.preview, m.original)
 	}
-	seen := hashes.glance(ctx, want)
+	seen := hashes.glance(ctx, want, nil)
+	if err := ctx.Err(); err != nil {
+		return p, err
+	}
 	for _, m := range matches {
-		if seen.same(m.preview, m.original) {
+		if seen.same(m.preview, m.original, m.sized) {
 			m.pair()
 		}
 	}
@@ -180,8 +184,9 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 
 // originalsOf finds the library's photos of the names of masters, no
 // previews themselves, of the size or date the previews of f (by name,
-// previews) say: each given to match, as two sights, with its key.
-func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, previews map[string][]int, match func(preview, original sight, k Key)) error {
+// previews) say: each given to match, as two sights, whether of the size,
+// and its key.
+func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, previews map[string][]int, match func(preview, original sight, sized bool, k Key)) error {
 	list, err := json.Marshal(masters)
 	if err != nil {
 		return err
@@ -204,7 +209,7 @@ func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, 
 			item := f.Items[i]
 			m := item.preview.apertureMaster
 			if bytes == m.size || taken.Valid && !m.taken.IsZero() && taken.Int64 == m.taken.Unix() {
-				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), k)
+				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), bytes == m.size, k)
 			}
 		}
 	}
@@ -348,7 +353,7 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 		file := filepath.Join(root, filepath.FromSlash(p.Path))
 		for _, album := range albums {
 			// Under the preview's own profile, which a look over all of them may not be.
-			if link := filepath.Join(root, p.Profile, "albums", album, filepath.Base(file)); linked(link, file) {
+			if link := filepath.Join(profileRoot(root, Options{Profile: p.Profile}), "albums", album, filepath.Base(file)); linked(link, file) {
 				os.Remove(link)
 			}
 		}

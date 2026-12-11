@@ -148,6 +148,10 @@ func ReadFolder(ctx context.Context, dir string, hashes Hashes, emit progress.Fu
 		return nil
 	})
 	f.resolveAperture3(ctx, hashes)
+	// Stopped while the pictures were seen: what was not seen is no answer.
+	if err == nil {
+		err = ctx.Err()
+	}
 	f.emit = nil
 	return f, err
 }

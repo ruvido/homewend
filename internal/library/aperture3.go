@@ -199,9 +199,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	candidates := make([][]string, len(f.aperture3))
 	var want []sight
 	for n, p := range f.aperture3 {
-		for _, path := range others[p.master.name] {
-			candidates[n] = append(candidates[n], path)
-		}
+		candidates[n] = append(candidates[n], others[p.master.name]...)
 		for _, i := range items[p.master.name] {
 			candidates[n] = append(candidates[n], f.Items[i].Path)
 		}
@@ -210,10 +208,10 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			want = append(want, sight{path: p.item.Path}, sightOf(path, p.marks.look))
 		}
 	}
-	seen := hashes.glance(ctx, want)
+	seen := hashes.glance(ctx, want, f.emit)
 	for n, p := range f.aperture3 {
 		is := func(path string) bool {
-			return slices.Contains(candidates[n], path) && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look))
+			return slices.Contains(candidates[n], path) && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sizeOf(path) == p.master.size)
 		}
 		found := slices.ContainsFunc(others[p.master.name], is)
 		for _, i := range items[p.master.name] {
