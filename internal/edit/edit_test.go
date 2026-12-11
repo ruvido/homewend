@@ -185,6 +185,14 @@ func TestMix(t *testing.T) {
 	for i, want := range colours(t, "188,188,188 188,188,188 0,0,0 255,255,255") {
 		near(t, "mix of halves", got.NRGBAAt(i, 0), want, 1)
 	}
+	// Grey first: the other tools work on that grey picture.
+	src64 := filled(64, 64, func(x, y int) color.NRGBA { return color.NRGBA{uint8(4 * x), uint8(4 * y), uint8(2 * (x + y)), 255} })
+	grey := Draw(src64, parse(`{"adjust":{"BlackWhite":100},"tools":2,"mix":[0.5,0.5,0]}`))
+	all := Draw(src64, parse(`{"adjust":{"BlackWhite":100,"Warmth":60,"Contrast":40,"Clarity":70,"Sharpen":50},"tools":2,"mix":[0.5,0.5,0]}`))
+	after := Draw(grey, parse(`{"adjust":{"Warmth":60,"Contrast":40,"Clarity":70,"Sharpen":50},"tools":2}`))
+	for _, at := range [][2]int{{3, 5}, {30, 40}, {60, 10}, {50, 60}} {
+		near(t, "tools on the grey", all.NRGBAAt(at[0], at[1]), after.NRGBAAt(at[0], at[1]), 1)
+	}
 	if parse(`{"adjust":{"BlackWhite":100},"tools":2,"mix":[0.5,0.5,0]}`) == made(t, "BlackWhite 100", "") {
 		t.Error("a mix does not count")
 	}

@@ -178,6 +178,9 @@ type developer struct {
 	mix      [3]float32 // the weights of BlackWhite's light
 	dim      *table     // Vignette's, by the square of the distance
 	stands   *table     // Clarity's, by how far from the base: -255 to 255
+	// greyFirst: BlackWhite is drawn before every other tool, a mix
+	// given: the picture the tools were set on was grey already.
+	greyFirst bool
 
 	// Sharpen's: the share of a px's difference in light from its four
 	// neighbours that is added to it, divided by 255 because that light is
@@ -194,7 +197,7 @@ type developer struct {
 func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f frame) *developer {
 	d := &developer{f: f, mix: [3]float32{wr, wg, wb}}
 	if mix != ([3]float32{}) {
-		d.mix = mix
+		d.mix, d.greyFirst = mix, true
 	}
 	var v [toolCount]float64
 	for i, a := range adjust {
@@ -240,7 +243,7 @@ func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f fra
 			return 1 - 0.6*v[vignette]*t*t*(3-2*t)
 		})
 	}
-	if !lifts && adjust[clarity] == 0 && adjust[vibrance] == 0 && adjust[blackWhite] == 0 && adjust[sharpen] == 0 && adjust[vignette] == 0 {
+	if !lifts && adjust[clarity] == 0 && adjust[vibrance] == 0 && (adjust[blackWhite] == 0 || d.greyFirst) && adjust[sharpen] == 0 && adjust[vignette] == 0 {
 		d.plain = new([3][256]byte)
 		for ch := range 3 {
 			for c := range 256 {
@@ -264,7 +267,10 @@ func (d *developer) setBase(src *image.NRGBA) {
 		for j := 8 * from; j < 8*to; j++ {
 			line := src.Pix[(2*j+1)*h/(16*bh)*src.Stride:]
 			for i := range 8 * bw {
-				p := line[4*((2*i+1)*w/(16*bw)):][:4:4]
+				p := [3]byte(line[4*((2*i+1)*w/(16*bw)):])
+				if d.greyFirst {
+					d.first(p[:])
+				}
 				values[j/8*bw+i/8] += Light(float32(p[0]), float32(p[1]), float32(p[2])) / 64
 			}
 		}
@@ -311,6 +317,22 @@ func (d *developer) keep(row []byte, y int) {
 	}
 }
 
+// grey is BlackWhite's light of r, g, b, encoded, 0 to 1.
+func (d *developer) grey(r, g, b float32) float32 {
+	y := d.mix[0]*d.lin.at(r*steps) + d.mix[1]*d.lin.at(g*steps) + d.mix[2]*d.lin.at(b*steps)
+	return d.enc.at(float32(math.Sqrt(float64(max(y, 0)))) * steps)
+}
+
+// first makes px p black and white with the mix, rounded to bytes as the
+// grey picture the tools were set on was: with greyFirst, the input of
+// everything else (edit.md, "The order", 2).
+func (d *developer) first(p []byte) {
+	l := d.grey(float32(p[0])/255, float32(p[1])/255, float32(p[2])/255)
+	for c, v := range p[:3] {
+		p[c] = toByte(l + (float32(v)/255-l)*(1-d.v[blackWhite]))
+	}
+}
+
 // develop works a row of what is kept, in place.
 func (d *developer) develop(row []byte, y int) {
 	if t := d.plain; t != nil {
@@ -321,7 +343,8 @@ func (d *developer) develop(row []byte, y int) {
 		return
 	}
 	vVibrance, colour := d.v[vibrance], 1-d.v[blackWhite]
-	curve, base, stands, dims, lins, encs := d.curve, d.base, d.stands, d.dim, d.lin, d.enc
+	curve, base, stands, dims := d.curve, d.base, d.stands, d.dim
+	blacken := d.enc != nil && !d.greyFirst
 	lit := base != nil || vVibrance != 0
 	across := d.baseW + 1
 
@@ -401,9 +424,8 @@ func (d *developer) develop(row []byte, y int) {
 				r, g, b = r+(r-l)*s, g+(g-l)*s, b+(b-l)*s
 			}
 		}
-		if encs != nil {
-			y := d.mix[0]*lins.at(r*steps) + d.mix[1]*lins.at(g*steps) + d.mix[2]*lins.at(b*steps)
-			l := encs.at(float32(math.Sqrt(float64(max(y, 0)))) * steps)
+		if blacken {
+			l := d.grey(r, g, b)
 			r, g, b = l+(r-l)*colour, l+(g-l)*colour, l+(b-l)*colour
 		}
 		if here != nil {
