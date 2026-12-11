@@ -14,7 +14,7 @@
 	import { text } from '#lib/strings.js';
 	import { badgeOf } from '#lib/filter.js';
 	import { bytes, takenAt } from '#lib/format.js';
-	import { app } from '#lib/app.svelte.js';
+	import { app, personOf } from '#lib/app.svelte.js';
 	import Avatar from './Avatar.svelte';
 	import Menu, { type MenuItem } from './Menu.svelte';
 	import { Opener } from '#lib/menu.svelte.js';
@@ -426,6 +426,9 @@
 						</button>
 					{/each}
 				</div>
+			{:else if (app.overview?.profiles.length ?? 0) > 1}
+				<!-- A photo of one person, among more: whose it is, said all the same. -->
+				<div class="whose"><span class="pill only"><Avatar account={{ id: p.profile, name: p.profile, email: p.profile }} index={personOf(p.profile)} size={20} />{p.profile}</span></div>
 			{/if}
 			{#if p.missing}
 				<button class="pill" onclick={() => (takingOut = true)}>{text.takeOutOne}</button>
@@ -802,7 +805,8 @@
 		color: var(--on-photo-muted);
 		transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 	}
-	.whose .pill[aria-pressed='true'] {
+	.whose .pill[aria-pressed='true'],
+	.whose .pill.only {
 		background: var(--on-photo-soft);
 		color: var(--on-photo);
 	}
