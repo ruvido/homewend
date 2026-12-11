@@ -156,7 +156,8 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 				return nil
 			}
 			f.aperture3 = append(f.aperture3, aperture3Preview{
-				item:   Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks()},
+				item: Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks(),
+					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.crop}},
 				master: o.apertureMaster, kept: kept, marks: o.marks,
 			})
 		default:

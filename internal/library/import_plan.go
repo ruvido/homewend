@@ -433,6 +433,9 @@ type lookedAt struct {
 	size          int64
 	width, height int
 	held          Held
+	// replaces: it is the original of previews the library has, in it;
+	// paired, a preview whose original the library has.
+	replaces, paired bool
 }
 
 // PlanImport reads every photo and video of f through once, to know its
@@ -485,6 +488,10 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	if l.groups, err = classify(f, func(path string) bool { return l.files[path].dated }, nil, nil); err != nil {
 		return nil, err
 	}
+	pairs, err := catalog.pairsOf(f, opt.Profile)
+	if err != nil {
+		return nil, err
+	}
 	// A file of another person's library comes in as a second name of it,
 	// where the library's disk has them; else as a copy, which takes room.
 	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
@@ -499,10 +506,16 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 			if sized {
 				file.width, file.height = hashes.imageSize(p)
 			}
-			if catalog != nil && file.hash != "" {
-				if file.held, err = Holds(catalog, opt.Root, Key{file.hash, opt.Profile}); err != nil {
+			_, file.paired = pairs.original[p]
+			if catalog != nil && (file.hash != "" || file.paired || len(pairs.replaces[p]) > 0) {
+				if file.hash, file.held, err = pairs.held(catalog, opt.Root, opt.Profile, p, file.hash); err != nil {
 					return nil, err
 				}
+				previews, err := pairs.replacing(catalog, opt.Root, opt.Profile, p)
+				if err != nil {
+					return nil, err
+				}
+				file.replaces = len(previews) > 0
 				if file.held.Elsewhere != "" && !links() {
 					file.held.Elsewhere = ""
 				}
@@ -615,7 +628,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if hasDay {
 			file.Taken = taken
 		}
-		if l.f.onlyPreview(item.Path) {
+		if l.f.onlyPreview(item.Path) && !facts.paired {
 			file.Only = true
 			group.OnlyHere++
 		}
@@ -662,6 +675,9 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		}
 		if v != comesIn {
 			continue
+		}
+		if facts.replaces {
+			plan.Replaced++
 		}
 		carried[hash] = item.Marks
 		// In another library, it adds a name and no bytes.

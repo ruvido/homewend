@@ -534,3 +534,16 @@ func TestNotPhotosAreCountedInFiles(t *testing.T) {
 		t.Errorf("got:\n%s", out)
 	}
 }
+
+// A dry run says what the photos bring from the app they were kept in, as
+// the window does, and how many originals take their previews' place.
+func TestTheSummarySaysWhatThePhotosCarry(t *testing.T) {
+	plan := library.ImportPlan{Hearts: 448, Archived: 1, Edited: 11, Counts: library.Counts{Replaced: 3, Outcome: library.OutcomeNew}}
+	s := summary{Counts: plan.Counts, copied: 500, carried: carried(plan), last: "fresh"}
+	out := captured(t, func() { sayImport(&printer{out: look{}}, importWords{dryRun: true}, s) })
+	for _, want := range []string{"with them: 448 hearts · 1 archived · 11 edited", "3 replace their previews"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q, want %q", out, want)
+		}
+	}
+}

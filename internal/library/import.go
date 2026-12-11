@@ -107,6 +107,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		return done, err
 	}
 	in := chosen(f, groups, how.Choice)
+	// The originals of previews the library has, and the previews of
+	// originals it has: read once.
+	pairs, err := catalog.pairsOf(f, opt.Profile)
+	if err != nil {
+		return done, err
+	}
 	albums := map[string]bool{}
 	done.LeftOut = leftOut(groups, in)
 	items := slices.DeleteFunc(slices.Clone(f.Items), func(item Item) bool { return !in[item.Path] })
@@ -162,11 +168,11 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			}
 		}
 		when, dated := dates[item.Path]
-		key := Key{hash, opt.Profile}
-		held, err := Holds(catalog, root, key)
+		hash, held, err := pairs.held(catalog, root, opt.Profile, item.Path, hash)
 		if err != nil {
 			return done, err
 		}
+		key := Key{hash, opt.Profile}
 		v := done.judge(seen, hash, f.Root, item.Path, held, back(item.Path))
 		if v == staysOut {
 			continue
@@ -205,7 +211,17 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// Brought back, it is filed as new. The arrivals were emptied, so it
 		// is no move left halfway either. What its source knows comes with
 		// it: a date the camera did not write, its albums, its sidecar, its marks.
-		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true}
+		// The original of previews the library has takes their place, shown
+		// as the app showed it.
+		previews, err := pairs.replacing(catalog, root, opt.Profile, item.Path)
+		if err != nil {
+			return done, err
+		}
+		if len(previews) > 0 && item.Marks == (AppMarks{}) {
+			(apertureMarks{rotation: previews[0].of.rotation, crop: previews[0].of.crop}).give(&item)
+			item = item.dated()
+		}
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview}
 		// The app the photo came through, as its source said, else its name.
 		if arrival.Capture.Origin == "" {
 			arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
@@ -238,6 +254,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		}
 		if err != nil {
 			return done, err
+		}
+		if err := replacePreviews(root, catalog, key, item.Path, previews, opt); err != nil {
+			return done, err
+		}
+		if len(previews) > 0 {
+			done.Replaced++
 		}
 		came[hash] = true
 		done.Placed += placed.Placed

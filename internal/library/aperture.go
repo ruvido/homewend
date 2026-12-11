@@ -107,12 +107,11 @@ func (m apertureMarks) give(item *Item) {
 		return
 	}
 	item.later = func(item Item) Item {
-		o := Orientation(item.Path)
-		from, ok := map[int]int{1: 0, 6: 90, 3: 180, 8: 270}[o]
+		turn, o, ok := m.turnOf(item.Path)
 		if !ok {
-			return item // mirrored: Aperture's turn of it not known
+			return item
 		}
-		item.Marks.Turn = ((from-*m.rotation)/90%4 + 4) % 4
+		item.Marks.Turn = turn
 		// shortcut: Aperture's crop frame is measured on files with no orientation of their own; measure one that has one before taking its crop.
 		if m.crop != nil && o == 1 {
 			if out, _, _, ok := edit.Framed("", *m.crop, item.Marks.Turn); ok {
@@ -121,6 +120,22 @@ func (m apertureMarks) give(item *Item) {
 		}
 		return item
 	}
+}
+
+// turnOf is the quarter turns anticlockwise that show the file at path as
+// Aperture did, and the file's own EXIF orientation: Aperture's rotation
+// counts it. Not ok with no rotation, or a file mirrored, Aperture's turn
+// of which is not known.
+func (m apertureMarks) turnOf(path string) (turn, orientation int, ok bool) {
+	if m.rotation == nil || *m.rotation%90 != 0 {
+		return 0, 0, false
+	}
+	o := Orientation(path)
+	from, ok := map[int]int{1: 0, 6: 90, 3: 180, 8: 270}[o]
+	if !ok {
+		return 0, o, false
+	}
+	return ((from-*m.rotation)/90%4 + 4) % 4, o, true
 }
 
 // The kinds of ApertureData.xml's albums, as Aperture 1.5 writes them: those

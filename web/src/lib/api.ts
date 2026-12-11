@@ -528,6 +528,8 @@ export interface Counts {
 	/** Deleted from the library: left out, and brought back; those left out by path, and how many more. */
 	deleted: number;
 	brought_back: number;
+	/** Of those that come in, the originals of photos the library has as an app's previews: each takes their place. */
+	replaced?: number;
 	/** Of those that come in, the ones another person's library holds, by that profile: no space. */
 	shared?: Record<string, number>;
 	deleted_names?: string[];

@@ -135,6 +135,9 @@ type Item struct {
 	later func(Item) Item
 	// What the person set on it in the app it was kept in.
 	Marks AppMarks
+	// preview: it is an app's preview of an original not there, kept as
+	// one (previewsSchema).
+	preview *previewOf
 }
 
 // AppMarks is what a person set on a photo in another app, as this library
@@ -302,6 +305,11 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			}
 			if err := catalog.giveMarks(key, item.Marks); err != nil {
 				return result, err
+			}
+			if item.preview != nil {
+				if err := catalog.notePreview(key, *item.preview); err != nil {
+					return result, err
+				}
 			}
 			result.Placed++
 			if moved {

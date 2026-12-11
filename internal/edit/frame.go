@@ -5,6 +5,7 @@ package edit
 
 import (
 	"encoding/json"
+	"errors"
 )
 
 // Framed is the edit data, its JSON ("" or null for none), with a crop that
@@ -99,3 +100,54 @@ func Unframed(data, added, before string, quarters int) string {
 // turnsOf are the crop's clockwise turns that show a photo as the computer
 // turned it, quarters anticlockwise.
 func turnsOf(quarters int) int { return ((-quarters)%4 + 4) % 4 }
+
+// Onto is the edit data, made on a picture that was the frame r (x0, y0, x1,
+// y1 in shares of the file's picture) of a file turned quarters
+// anticlockwise, as an edit of that file: what a person did to a preview
+// another app drew, given to its original. Its crop is of the picture
+// shown, so it keeps its place inside the frame; the frame turns with the
+// file, mirrored first when the crop mirrors. An edit with no crop takes
+// one that shows the frame as the preview was. A tilt keeps its angle.
+func Onto(data string, r [4]float64, quarters int) (string, error) {
+	if _, err := Parse([]byte(data)); err != nil {
+		return "", err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(data), &fields); err != nil || fields == nil {
+		return "", errors.New("edit: no edit to move")
+	}
+	c := crop{w: 1, h: 1}
+	shape := json.RawMessage(`"Free"`)
+	if raw, there := fields["crop"]; there {
+		var err error
+		if c, err = parseCrop(raw); err != nil {
+			return "", err
+		}
+		if c == (crop{}) {
+			c = crop{w: 1, h: 1}
+		}
+		var f map[string]json.RawMessage
+		if json.Unmarshal(raw, &f) == nil && f["shape"] != nil {
+			shape = f["shape"]
+		}
+	}
+	// The file mirrored, then turned: its turn goes the other way.
+	turns := (c.turns + turnsOf(quarters)) & 3
+	if c.flip {
+		turns = (c.turns - turnsOf(quarters)) & 3
+		r[0], r[2] = 1-r[2], 1-r[0]
+	}
+	x, y, w, h := (r[0]+r[2])/2-0.5, (r[1]+r[3])/2-0.5, r[2]-r[0], r[3]-r[1]
+	for range turns {
+		x, y, w, h = -y, x, h, w
+	}
+	frame := map[string]any{"turns": turns, "flip": c.flip, "angle": c.angle, "shape": shape,
+		"x": float64(float32(x + float64(c.x)*w)), "y": float64(float32(y + float64(c.y)*h)),
+		"w": float64(float32(w * float64(c.w))), "h": float64(float32(h * float64(c.h)))}
+	var err error
+	if fields["crop"], err = json.Marshal(frame); err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(fields)
+	return string(out), err
+}

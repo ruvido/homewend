@@ -39,6 +39,9 @@ type Counts struct {
 	// out, and those brought back, counted as new too.
 	Deleted     int `json:"deleted"`
 	BroughtBack int `json:"brought_back"`
+	// Of those that come in, the originals of photos the library has only
+	// as an app's previews: each takes its previews' place.
+	Replaced int `json:"replaced,omitempty"`
 	// Of those that come in, the ones another person's library holds, by
 	// that library's profile: given a second name of its file, no space.
 	Shared map[string]int `json:"shared,omitempty"`

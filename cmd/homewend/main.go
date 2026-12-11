@@ -821,7 +821,7 @@ func importCommand(args []string) int {
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"import": plan, "dir": dir})
 		return exitOK
 	}
-	sayImport(out, w, summary{Counts: plan.Counts, copied: plan.Photos + plan.Videos, years: plan.Years,
+	sayImport(out, w, summary{Counts: plan.Counts, copied: plan.Photos + plan.Videos, years: plan.Years, carried: carried(plan),
 		others: plan.Others, othersMore: plan.OthersMore, otherFiles: plan.OtherFiles,
 		last: fmt.Sprintf(text["result import"], mediaCount(plan.Photos, plan.Videos), size(plan.Bytes))})
 	return exitOK
@@ -1139,7 +1139,24 @@ type summary struct {
 	others     []library.ImportOther
 	othersMore int
 	otherFiles int
-	last       string
+	// What the photos bring from the app they were kept in, a look's.
+	carried string
+	last    string
+}
+
+// carried is what the photos a look brings carry from the app they were
+// kept in: "448 hearts · 24 archived · 35 turned · 11 edited".
+func carried(plan library.ImportPlan) string {
+	var parts []string
+	for _, c := range []struct {
+		n   int
+		key string
+	}{{plan.Hearts, "hearts"}, {plan.Archived, "marked archived"}, {plan.Turned, "marked turned"}, {plan.Edited, "marked edited"}} {
+		if c.n > 0 {
+			parts = append(parts, counted(c.n, c.key))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // sayImport says a look (a dry run) or its copy one way for both, as a
@@ -1177,6 +1194,12 @@ func sayImport(out *printer, w importWords, s summary) {
 	}
 	if s.undated > 0 {
 		note(fmt.Sprintf(text["imported undated"], s.undated))
+	}
+	if s.carried != "" {
+		note(fmt.Sprintf(text["row carried"], s.carried))
+	}
+	if s.Replaced > 0 {
+		note(fmt.Sprintf(w.words("row replaced"), s.Replaced))
 	}
 	row("date", s.Redated, w.words("row redated"), nil)
 	row("keep", s.Kept, fmt.Sprintf(text["row kept"], size(s.KeptBytes)), nil)

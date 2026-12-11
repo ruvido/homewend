@@ -1,0 +1,215 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package library
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/ruvido/homewend/internal/edit"
+)
+
+// A year of an Aperture library whose referenced original DSCF7001.JPG is
+// kept with another year: its library brings the preview (rejected, so
+// archived; turned 270° in Aperture; in the album Best), the other year
+// the original. It returns the two folders and the preview's path.
+func yearsApart(t *testing.T) (library, camera, preview string) {
+	t.Helper()
+	library, camera = t.TempDir(), t.TempDir()
+	lib := aperture3Library(t, library)
+	original := exifPhoto("2013:09:02 10:00:00", "the original of DSCF7001, kept with another year")
+	write(t, camera, "fuji/DSCF7001.JPG", original)
+	db, err := sql.Open("sqlite", aperture3DB(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE RKMaster SET fileSize = ? WHERE uuid = 'm5'`, len(original)); err != nil {
+		t.Fatal(err)
+	}
+	return library, camera, filepath.Join(lib, "Previews/2013/09/02/20130902-100000/v6/DSCF7001.jpg")
+}
+
+// importInto imports dir into the library at root as the import id, after
+// a look at it, and returns both.
+func importInto(t *testing.T, dir, root, id string, catalog *Catalog) (ImportPlan, Imported) {
+	t.Helper()
+	f, err := ReadFolder(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look, err := LookAt(context.Background(), dir, f, catalog, PlanOptions{Profile: "ron", Root: root}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := look.Plan(Asked{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := Import(context.Background(), f, root, catalog, Options{Profile: "ron", Import: id, Account: LocalSource + id}, ImportOptions{Fits: func(int64) error { return nil }}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan, done
+}
+
+func hashAt(t *testing.T, path string) string {
+	t.Helper()
+	hash, err := hashOf(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hash
+}
+
+// Imported a year at a time, a photo comes in once: its original, met
+// later, takes the place of its preview, with all the preview had, and the
+// look before says so. The person's turn adds to Aperture's; an edit of the
+// preview is moved onto the original as Aperture showed it.
+func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
+	const edited = `{"adjust":{"Exposure":10},"tools":2}`
+	for _, by := range []string{"turn", "edit"} {
+		t.Run(by, func(t *testing.T) {
+			library, camera, previewFile := yearsApart(t)
+			root := t.TempDir()
+			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer catalog.Close()
+			importInto(t, library, root, "2013", catalog)
+			preview := Key{hashAt(t, previewFile), "ron"}
+			p, err := catalog.Photo(preview)
+			if err != nil || !p.Archived {
+				t.Fatalf("the preview %+v, %v: want it in, archived", p, err)
+			}
+			if _, err := catalog.Mark(Favorite, []Key{preview}, true); err != nil {
+				t.Fatal(err)
+			}
+			if by == "turn" {
+				_, _, err = catalog.Turn(preview, "", 1)
+			} else {
+				_, err = catalog.SetEdits([]CopyKey{{Key: preview}}, []string{edited})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var before int
+			catalog.db.QueryRow(`SELECT COUNT(*) FROM library_photos`).Scan(&before)
+
+			plan, done := importInto(t, camera, root, "2014", catalog)
+			if plan.Replaced != 1 || plan.Photos != 1 {
+				t.Errorf("the look says %d replace their previews, %d photos; want 1, 1", plan.Replaced, plan.Photos)
+			}
+			if done.Placed != 1 || done.Replaced != 1 {
+				t.Errorf("the copy placed %d, replaced %d; want 1, 1", done.Placed, done.Replaced)
+			}
+			var after int
+			catalog.db.QueryRow(`SELECT COUNT(*) FROM library_photos`).Scan(&after)
+			if after != before {
+				t.Errorf("%d photos in the library, were %d: the original came in as a second copy", after, before)
+			}
+			if _, known, _ := catalog.PathOf(preview); known {
+				t.Error("the preview is still in the library")
+			}
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p.Path))); !os.IsNotExist(err) {
+				t.Errorf("the preview's file is still there: %v", err)
+			}
+			original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"}
+			o, err := catalog.Photo(original)
+			if err != nil || !o.Favorite || !o.Archived {
+				t.Fatalf("the original %+v, %v: want its preview's heart and archive", o, err)
+			}
+			albums, err := catalog.AlbumsOf(original)
+			if err != nil || !slices.Contains(albums, "2013 · Trip · Best") {
+				t.Errorf("the original's albums %v, %v; want the preview's", albums, err)
+			}
+			mustExist(t, filepath.Join(root, "ron", "albums", "2013 · Trip · Best", "DSCF7001.JPG"))
+			if _, err := os.Stat(filepath.Join(root, "ron", "albums", "2013 · Trip · Best", "DSCF7001.jpg")); filepath.Base(p.Path) != "DSCF7001.JPG" && !os.IsNotExist(err) {
+				t.Error("the preview's name is still in its album")
+			}
+			var imports []string
+			rows, err := catalog.db.Query(`SELECT import FROM import_photos WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = 'ron') ORDER BY import`, original.Hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var id string
+				rows.Scan(&id)
+				imports = append(imports, id)
+			}
+			rows.Close()
+			if !slices.Equal(imports, []string{"2013", "2014"}) {
+				t.Errorf("the original is of the imports %v, want both", imports)
+			}
+			// Aperture turned it a quarter clockwise: one anticlockwise to
+			// show it upright, and the person's one more.
+			value, turn, err := catalog.EditOf(original, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, wantTurn := "null", 2
+			if by == "edit" {
+				want, _ = edit.Onto(edited, [4]float64{0, 0, 1, 1}, 1)
+				wantTurn = 1
+			}
+			if value != want || turn != wantTurn {
+				t.Errorf("the original's edit %s, turn %d; want %s, %d", value, turn, want, wantTurn)
+			}
+			var remembered int
+			catalog.db.QueryRow(`SELECT COUNT(*) FROM previews`).Scan(&remembered)
+			if remembered != 1 {
+				t.Errorf("%d previews remembered, want the library's other lost original's", remembered)
+			}
+		})
+	}
+}
+
+// Imported the other way round, the original first, the preview stays out
+// as the photo the library has; and a preview the person put in the Trash
+// keeps its original out too.
+func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
+	t.Run("original first", func(t *testing.T) {
+		library, camera, previewFile := yearsApart(t)
+		root := t.TempDir()
+		catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer catalog.Close()
+		importInto(t, camera, root, "2014", catalog)
+		plan, done := importInto(t, library, root, "2013", catalog)
+		if plan.InLibrary != 1 || done.InLibrary != 1 {
+			t.Errorf("in the library: the look says %d, the copy %d; want the original, 1", plan.InLibrary, done.InLibrary)
+		}
+		if _, known, _ := catalog.PathOf(Key{hashAt(t, previewFile), "ron"}); known {
+			t.Error("the preview came in beside its original")
+		}
+		albums, _ := catalog.AlbumsOf(Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"})
+		if !slices.Contains(albums, "2013 · Trip · Best") {
+			t.Errorf("the original's albums %v, want the preview's", albums)
+		}
+	})
+	t.Run("preview in the Trash", func(t *testing.T) {
+		library, camera, previewFile := yearsApart(t)
+		root := t.TempDir()
+		catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer catalog.Close()
+		importInto(t, library, root, "2013", catalog)
+		if _, err := catalog.Mark(Trashed, []Key{{hashAt(t, previewFile), "ron"}}, true); err != nil {
+			t.Fatal(err)
+		}
+		plan, done := importInto(t, camera, root, "2014", catalog)
+		if plan.Photos != 0 || plan.Replaced != 0 || done.Placed != 0 {
+			t.Errorf("the look brings %d, replacing %d; the copy placed %d: want the original out with its preview", plan.Photos, plan.Replaced, done.Placed)
+		}
+	})
+}

@@ -71,3 +71,59 @@ func TestFramedLeavesThePersons(t *testing.T) {
 		t.Errorf("changed: %s", back)
 	}
 }
+
+// A person's edit of a preview, drawn from its original as another app
+// framed and turned it, is the same picture as that edit given to the
+// original by Onto: turned either way, mirrored or not, cropped or not.
+func TestOntoDrawsThePreviewsEdit(t *testing.T) {
+	// An original no two corners of which look alike.
+	src := image.NewRGBA(image.Rect(0, 0, 240, 160))
+	for y := range 160 {
+		for x := range 240 {
+			src.Set(x, y, color.RGBA{uint8(x), uint8(y), uint8((x * y) % 251), 255})
+		}
+	}
+	apps := []struct {
+		r        [4]float64
+		quarters int
+	}{{[4]float64{0, 0, 1, 1}, 0}, {[4]float64{0, 0, 1, 1}, 1}, {[4]float64{0.1, 0.2, 0.7, 0.9}, 0}, {[4]float64{0.1, 0.2, 0.7, 0.9}, 3}, {[4]float64{0.25, 0, 1, 0.5}, 2}}
+	edits := []string{
+		`{"adjust":{"Exposure":10},"tools":2}`,
+		`{"adjust":{},"crop":{"turns":1,"flip":false,"angle":0,"x":0.1,"y":-0.05,"w":0.5,"h":0.6,"shape":"Free"},"tools":2}`,
+		`{"adjust":{},"crop":{"turns":2,"flip":true,"angle":0,"x":-0.1,"y":0.1,"w":0.7,"h":0.5,"shape":"Free"},"tools":2}`,
+		`{"adjust":{},"crop":{"turns":3,"flip":true,"angle":0,"x":0,"y":0,"w":1,"h":1,"shape":"Free"},"tools":2}`,
+	}
+	for _, app := range apps {
+		framed, _, _, ok := Framed("", app.r, app.quarters)
+		if !ok {
+			t.Fatal("not framed")
+		}
+		shown, _ := Parse([]byte(framed))
+		preview := Draw(src, shown)
+		for _, data := range edits {
+			on, _ := Parse([]byte(data))
+			want := Draw(preview, on)
+			moved, err := Onto(data, app.r, app.quarters)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, err := Parse([]byte(moved))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Draw(src, e)
+			if d := got.Rect.Size().Sub(want.Rect.Size()); d.X*d.X > 1 || d.Y*d.Y > 1 {
+				t.Fatalf("%v %d, %s: %v, want %v", app.r, app.quarters, data, got.Rect.Size(), want.Rect.Size())
+			}
+			for _, at := range [][2]float64{{0.2, 0.2}, {0.8, 0.3}, {0.5, 0.5}, {0.3, 0.8}} {
+				a := want.NRGBAAt(int(at[0]*float64(want.Rect.Dx())), int(at[1]*float64(want.Rect.Dy())))
+				b := got.NRGBAAt(int(at[0]*float64(got.Rect.Dx())), int(at[1]*float64(got.Rect.Dy())))
+				if diff(a.R, b.R) > 6 || diff(a.G, b.G) > 6 || diff(a.B, b.B) > 6 {
+					t.Fatalf("%v %d, %s: at %v %v, want %v", app.r, app.quarters, data, at, b, a)
+				}
+			}
+		}
+	}
+}
+
+func diff(a, b uint8) int { return max(int(a), int(b)) - min(int(a), int(b)) }
