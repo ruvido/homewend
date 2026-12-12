@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { runnerImport } from 'vite';
 
 const { module } = await runnerImport('/src/lib/develop.ts', { configFile: false });
-const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain, sharpness, lin, enc } = module;
+const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain, sharpness, lin, enc, baseOf } = module;
 
 // docs/edit.md, "Crop": X' = m0 X + m1 Y + m2, Y' = m3 X + m4 Y + m5, and the output's size.
 test('the frame lands where edit.md says', () => {
@@ -114,5 +114,15 @@ test('Sharpen draws the reference step', () => {
 		const at = (x) => row[Math.min(Math.max(x, 0), row.length - 1)];
 		const got = row.map((c, x) => byte((c + k * (c - (at(x - 1) + at(x + 1) + 2 * c) / 4)) / 255));
 		got.forEach((c, x) => assert.ok(Math.abs(c - want[x]) <= 1, `Sharpen ${n}: ${got}, want ${want}`));
+	}
+});
+
+// docs/edit.md, "Mix": Clarity's base of a picture of one colour, mix 0.5,0.5,0: A and B; the shader blends them by BlackWhite.
+test("Clarity's base with a mix is the reference blend", () => {
+	for (const [rgb, a, b] of [[[200, 40, 40], 74, 149], [[40, 80, 220], 82, 64]]) {
+		const px = new Uint8ClampedArray(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : rgb[i % 4]));
+		const { bytes } = baseOf(px, 8, 8, [0.5, 0.5, 0]);
+		assert.deepEqual([bytes[0], bytes[1]], [a, b], `${rgb}`);
+		assert.equal(baseOf(px, 8, 8, undefined).bytes[1], a, 'no mix: B is A');
 	}
 });

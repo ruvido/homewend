@@ -223,11 +223,19 @@ uniform mat3 toPhoto, toFrame;
 uniform float v[13];
 uniform vec3 gain, mix;
 uniform float stops, white, height, steep, sharpen;
-uniform bool cropping;
+uniform bool cropping, greyFirst;
 out vec4 color;
 const vec3 W = vec3(${light.join(', ')});
 float lin(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 float enc(float l) { return l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1.0 / 2.4) - 0.055; }
+// f's grey: the light of k by mix.
+float grey(vec3 k) { return enc(clamp(dot(mix, vec3(lin(k.r), lin(k.g), lin(k.b))), 0.0, 1.0)); }
+// The px the tools work on: with a mix, f first, rounded to bytes (edit.md, "The order", 2).
+vec3 first(vec3 c) {
+	if (!greyFirst) return c;
+	float g = grey(c);
+	return floor((g + (c - g) * (1.0 - v[9])) * 255.0 + 0.5) / 255.0;
+}
 float end(float x, float up, float still) {
 	if (up == 0.0) return x;
 	float n = -0.2 * up;
@@ -270,12 +278,13 @@ void main() {
 	}
 	vec2 uv = X / size;
 	vec4 src = texture(photo, uv);
-	vec3 c = src.rgb, e;
+	vec3 c = first(src.rgb), e;
 	for (int i = 0; i < 3; i++) e[i] = enc(lin(c[i]) * gain[i]);
 	if (v[2] != 0.0 || v[3] != 0.0) e *= lift(max(max(e.r, e.g), e.b));
 	e = vec3(curve(e.r), curve(e.g), curve(e.b));
 	if (v[10] != 0.0) {
-		float d = dot(W, c) - texture(base, uv).r, m = dot(W, e);
+		vec2 b = texture(base, uv).rg;
+		float d = dot(W, c) - (greyFirst ? b.r + (b.g - b.r) * v[9] : b.r), m = dot(W, e);
 		e += v[10] * d / (1.0 + 4.0 * abs(d)) * 4.0 * m * (1.0 - m);
 	}
 	if (v[8] != 0.0) {
@@ -285,9 +294,8 @@ void main() {
 		float g = dot(W, e);
 		e = g + (e - g) * s;
 	}
-	if (v[9] != 0.0) {
-		vec3 k = clamp(e, 0.0, 1.0);
-		float g = enc(clamp(dot(mix, vec3(lin(k.r), lin(k.g), lin(k.b))), 0.0, 1.0));
+	if (v[9] != 0.0 && !greyFirst) {
+		float g = grey(clamp(e, 0.0, 1.0));
 		e = g + (e - g) * (1.0 - v[9]);
 	}
 	if (sharpen != 0.0) {
@@ -297,7 +305,7 @@ void main() {
 		vec2 across = toPhoto[0].xy / size, down = toPhoto[1].xy / size;
 		for (int k = 0; k < 4; k++) {
 			vec2 at = uv + (k < 2 ? across : down) * (k % 2 == 0 ? -1.0 : 1.0);
-			around += all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0))) ? dot(W, texture(photo, at).rgb) : here;
+			around += all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0))) ? dot(W, first(texture(photo, at).rgb)) : here;
 		}
 		e += sharpen * (here - around / 4.0);
 	}
@@ -338,15 +346,28 @@ function baseSize(w: number, h: number) {
 	return [Math.max(Math.floor((192 * w + long) / (2 * long)), 1), Math.max(Math.floor((192 * h + long) / (2 * long)), 1)];
 }
 
-/** Clarity's base: the light of the whole picture, blurred, 96 on the long side (edit.md, d). */
-function baseOf(px: Uint8ClampedArray, w: number, h: number) {
+/** lin of each byte; enc by the square root of light, at every 1/4096, as the engine's tables. */
+const linear = Float64Array.from({ length: 256 }, (_, c) => lin(c / 255));
+const encBySqrt = Float64Array.from({ length: 4097 }, (_, i) => enc((i / 4096) ** 2));
+
+/** Clarity's base: the light of the whole picture, blurred, 96 on the long side (edit.md, d); with a mix, that of it all grey too, as two bytes a px, which the shader blends by BlackWhite. */
+export function baseOf(px: Uint8ClampedArray, w: number, h: number, mix: number[] | undefined) {
 	const [bw, bh] = baseSize(w, h);
+	const colour = lightOf(px, w, h, bw, bh, (r, g, b) => light[0] * r + light[1] * g + light[2] * b);
+	const grey = mix ? lightOf(px, w, h, bw, bh, (r, g, b) => Math.round(255 * encBySqrt[Math.round(4096 * Math.sqrt(Math.min(Math.max(mix[0] * linear[r] + mix[1] * linear[g] + mix[2] * linear[b], 0), 1)))])) : colour;
+	const bytes = new Uint8Array(2 * bw * bh);
+	for (let i = 0; i < bw * bh; i++) [bytes[2 * i], bytes[2 * i + 1]] = [colour[i], grey[i]];
+	return { bw, bh, bytes };
+}
+
+/** A base of the light of each px read, by of, in bytes. */
+function lightOf(px: Uint8ClampedArray, w: number, h: number, bw: number, bh: number, of: (r: number, g: number, b: number) => number) {
 	let values = new Float32Array(bw * bh), other = new Float32Array(bw * bh);
 	for (let j = 0; j < 8 * bh; j++) {
 		const row = Math.floor(((2 * j + 1) * h) / (16 * bh)) * w;
 		for (let i = 0; i < 8 * bw; i++) {
 			const p = 4 * (row + Math.floor(((2 * i + 1) * w) / (16 * bw)));
-			values[Math.floor(j / 8) * bw + Math.floor(i / 8)] += (light[0] * px[p] + light[1] * px[p + 1] + light[2] * px[p + 2]) / 64;
+			values[Math.floor(j / 8) * bw + Math.floor(i / 8)] += of(px[p], px[p + 1], px[p + 2]) / 64;
 		}
 	}
 	// A box of 5 along lines of n values, step apart.
@@ -363,7 +384,7 @@ function baseOf(px: Uint8ClampedArray, w: number, h: number) {
 		blur(other, values, bh, bw, 1);
 		blur(values, other, bw, bh, bw);
 	}
-	return { bw, bh, bytes: Uint8Array.from(values, (v) => Math.min(Math.max(Math.trunc(v + 0.5), 0), 255)) };
+	return Uint8Array.from(values, (v) => Math.min(Math.max(Math.trunc(v + 0.5), 0), 255));
 }
 
 /** The photo developed with an edit into a canvas, by the GPU. */
@@ -374,7 +395,8 @@ export class Developer {
 	private base: WebGLTexture;
 	private where = new Map<string, WebGLUniformLocation | null>();
 	private img?: CanvasImageSource;
-	private hasBase = false;
+	/** What Clarity's base was made for: the photo's mix, null for none yet. */
+	private baseFor: string | null = null;
 	W = 0;
 	H = 0;
 
@@ -423,7 +445,7 @@ export class Developer {
 		this.W = W;
 		this.H = H;
 		this.img = img;
-		this.hasBase = false;
+		this.baseFor = null;
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, this.photo);
 		// Its own bytes: no colour management, nothing premultiplied.
@@ -437,9 +459,10 @@ export class Developer {
 		for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
 	}
 
-	// Clarity's base, made the first time Clarity is used on this photo.
-	private ensureBase() {
-		if (this.hasBase || !this.img) return;
+	// Clarity's base, made the first time Clarity is used on this photo, and again for another mix.
+	private ensureBase(mix: number[] | undefined) {
+		const key = mix ? `${mix}` : '';
+		if (this.baseFor === key || !this.img) return;
 		const gl = this.gl;
 		// Only the px the base reads: the grid of 8 a base px, each the px under its
 		// middle, as a drawing without smoothing takes them.
@@ -447,16 +470,16 @@ export class Developer {
 		const c = new OffscreenCanvas(gw, gh).getContext('2d')!;
 		c.imageSmoothingEnabled = false;
 		c.drawImage(this.img, 0, 0, gw, gh);
-		const { bw, bh, bytes } = baseOf(c.getImageData(0, 0, gw, gh).data, gw, gh);
+		const { bw, bh, bytes } = baseOf(c.getImageData(0, 0, gw, gh).data, gw, gh, mix);
 		gl.activeTexture(gl.TEXTURE1);
 		gl.bindTexture(gl.TEXTURE_2D, this.base);
 		gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, bw, bh, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, bw, bh, 0, gl.RG, gl.UNSIGNED_BYTE, bytes);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 		for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
 		gl.activeTexture(gl.TEXTURE0);
-		this.hasBase = true;
+		this.baseFor = key;
 	}
 
 	/** Where S is on a canvas cw × ch while cropping: S units a canvas px, and the S of its top left. */
@@ -503,12 +526,16 @@ export class Developer {
 		// a: Exposure, Warmth and Tint, worked once per edit.
 		const stops = Math.pow(2, 4 * v[0]);
 		gl.uniform3fv(this.at('gain'), gain(v, stops));
-		gl.uniform3fv(this.at('mix'), e.mix ?? light);
+		// As the engine reads it: a mix only with BlackWhite.
+		const mix = v[9] ? e.mix : undefined;
+		gl.uniform3fv(this.at('mix'), mix ?? light);
+		gl.uniform1i(this.at('greyFirst'), mix ? 1 : 0);
 		gl.uniform1f(this.at('sharpen'), sharpness(v));
 		gl.uniform1f(this.at('stops'), stops);
 		gl.uniform1f(this.at('steep'), Math.pow(2.5, v[1]));
 		gl.uniform1f(this.at('white'), enc(stops));
-		if (v[10]) this.ensureBase();
+		// Its mix's, kept while BlackWhite moves, through 0 too.
+		if (v[10]) this.ensureBase(e.mix);
 		gl.viewport(0, 0, cw, ch);
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT);

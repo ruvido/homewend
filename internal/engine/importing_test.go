@@ -482,11 +482,6 @@ func TestAnAppsRecordsArePartOfALookOnly(t *testing.T) {
 	if look.Catalogued != 10 || look.Stage != progress.Compare || look.N != 8 || look.Compared != 8 {
 		t.Errorf("a look's pictures compared: %+v", look)
 	}
-	// Those compared with the originals already in run on the count.
-	look.record(progress.Event{Stage: progress.Compare, N: 9, Of: 10})
-	if look.N != 9 || look.Of != 10 || look.Compared != 10 {
-		t.Errorf("the originals' pictures compared: %+v", look)
-	}
 	copying := ImportState{Kind: "import"}
 	copying.record(progress.Event{Stage: progress.Catalog, N: 3, Of: 10})
 	copying.record(progress.Event{Stage: progress.Compare, N: 3, Of: 10})

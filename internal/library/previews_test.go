@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ruvido/homewend/internal/edit"
+	"github.com/ruvido/homewend/internal/progress"
 )
 
 // A year of an Aperture library whose referenced original DSCF7001.JPG is
@@ -306,7 +307,91 @@ func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
 	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
 		t.Fatalf("no table of the marks given: %v", err)
 	}
-	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != givenSince {
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != looksSince {
 		t.Errorf("version %d %v", version, err)
+	}
+}
+
+// A catalog whose previews were made by their draft, with a crop and no
+// look, gets the look: the phone's backup reads it.
+func TestPreviewsOfTheDraftGetTheirLook(t *testing.T) {
+	for _, version := range []int{editsSince, givenSince} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) { previewsOfTheDraftGetTheirLook(t, version) })
+	}
+}
+
+func previewsOfTheDraftGetTheirLook(t *testing.T, version int) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	c, err := OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	olderAt(t, path, version, `DROP INDEX previews_by_name; ALTER TABLE previews DROP COLUMN look; ALTER TABLE previews ADD COLUMN crop TEXT NOT NULL DEFAULT ''; CREATE INDEX previews_by_name ON previews(name)`)
+	c, err = OpenCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var look bool
+	if err := c.db.QueryRow(`SELECT ` + previewsLook).Scan(&look); err != nil || !look {
+		t.Fatalf("previews without look: %v", err)
+	}
+	if _, err := c.db.Exec(`SELECT v.look FROM previews v`); err != nil {
+		t.Error(err)
+	}
+	// One whose links are still to be found keeps its version until they are.
+	want := looksSince
+	if version == editsSince {
+		want = editsSince
+	}
+	var now int
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&now); err != nil || now != want {
+		t.Errorf("version %d %v, want %d", now, err, want)
+	}
+}
+
+// The pictures a look compares are one count: those of a library's
+// previews with their originals in the folder, then, counted on, those of
+// its previews with their originals in the library.
+func TestALooksPicturesComparedAreOneCount(t *testing.T) {
+	library, camera, _ := yearsApart(t)
+	var told []progress.Event
+	emit := func(e progress.Event) {
+		if e.Stage == progress.Compare {
+			told = append(told, e)
+		}
+	}
+	// Its original in the folder: its pictures seen, a count of their own.
+	both := t.TempDir()
+	if err := os.Rename(library, filepath.Join(both, "library")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(camera, filepath.Join(both, "camera")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := ReadFolder(context.Background(), both, nil, emit)
+	n := f.compared
+	if err != nil || n == 0 || len(told) != n || told[n-1] != (progress.Event{Stage: progress.Compare, N: n, Of: n}) {
+		t.Fatalf("in the folder: %d compared, told %+v (%v); want %[1]d of %[1]d", n, told, err)
+	}
+	// Its original in the library: counted on from those.
+	root := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	importInto(t, filepath.Join(both, "camera"), root, "2014", catalog)
+	f, err = ReadFolder(context.Background(), filepath.Join(both, "library"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.compared, told = n, nil
+	if _, err := LookAt(context.Background(), f.Root, f, catalog, PlanOptions{Profile: "ron", Root: root}, emit); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 2 || told[0] != (progress.Event{Stage: progress.Compare, N: n + 1, Of: n + 2}) || told[1] != (progress.Event{Stage: progress.Compare, N: n + 2, Of: n + 2}) {
+		t.Errorf("in the library: told %+v, want %d and %d of %[3]d", told, n+1, n+2)
 	}
 }

@@ -367,7 +367,7 @@ func TestAProgramFromBeforeEdits(t *testing.T) {
 	defer again.Close()
 	editIs(t, again, "ron", bright)
 	var version int
-	if err := again.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != givenSince {
+	if err := again.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != looksSince {
 		t.Errorf("version %d %v", version, err)
 	}
 	var numbers bool
@@ -381,7 +381,7 @@ func TestAProgramFromBeforeEdits(t *testing.T) {
 // An older catalog is given its edits' table once, its hearts and shelf as
 // they were, and still looks for the links it had to.
 func TestACatalogFromBeforeEdits(t *testing.T) {
-	for version, want := range map[int]int{marksSince: editsSince, linksBeforeEdits: givenSince} {
+	for version, want := range map[int]int{marksSince: editsSince, linksBeforeEdits: looksSince} {
 		c, path := marking(t, 1)
 		say(t, c, "A", act(1, true, 0))
 		was, _ := c.Shelf("ron")
@@ -480,8 +480,8 @@ func TestLinksFoundWithNoTable(t *testing.T) {
 		tell(t, c, "A", 0, act(1, true, 0), edited(2, bright, 0))
 		editIs(t, c, "ron", bright)
 		var now int
-		if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&now); err != nil || now != givenSince {
-			t.Errorf("from %d: version %d %v, want %d", version, now, err, givenSince)
+		if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&now); err != nil || now != looksSince {
+			t.Errorf("from %d: version %d %v, want %d", version, now, err, looksSince)
 		}
 		c.Close()
 	}

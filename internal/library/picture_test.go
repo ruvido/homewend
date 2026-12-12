@@ -147,7 +147,7 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 		{"preview.jpg", png, nil, false, false},
 	} {
 		preview, original := sight{path: filepath.Join(dir, c.preview)}, sightOf(c.original, c.look)
-		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}, nil).same(preview, original, c.sized); got != c.same {
+		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}, new(int), nil).same(preview, original, c.sized); got != c.same {
 			t.Errorf("%s of %s, look %v, sized %v: same %v, want %v", c.preview, c.original, c.look, c.sized, got, c.same)
 		}
 	}
@@ -163,9 +163,11 @@ func TestAPictureIsSeenOnce(t *testing.T) {
 	s := sightOf(path, nil)
 	cropped := sightOf(path, &edit.Look{X: -0.1, W: 0.5, H: 0.5, Aspect: 1.5, Angle: 8})
 	var told []progress.Event
-	h.glance(context.Background(), []sight{s, cropped}, func(e progress.Event) { told = append(told, e) })
-	if len(told) != 2 || told[1] != (progress.Event{Stage: progress.Compare, N: 2, Of: 2}) {
-		t.Errorf("its progress %+v, want 2 of 2 compared", told)
+	// The look's count runs on from the pictures it compared before.
+	seen := 3
+	h.glance(context.Background(), []sight{s, cropped}, &seen, func(e progress.Event) { told = append(told, e) })
+	if len(told) != 2 || told[1] != (progress.Event{Stage: progress.Compare, N: 5, Of: 5}) || seen != 5 {
+		t.Errorf("its progress %+v, %d seen; want 5 of 5 compared", told, seen)
 	}
 	for _, s := range []sight{s, cropped} {
 		kept, ok := h[path].glances[s.look]
@@ -175,13 +177,13 @@ func TestAPictureIsSeenOnce(t *testing.T) {
 		// Seen from what was kept: a changed glance there is what is used.
 		kept.g[0] = 9
 		h[path].glances[s.look] = kept
-		if g := h.glance(context.Background(), []sight{s}, func(e progress.Event) { t.Errorf("seen again: %+v", e) })[s]; g[0] != 9 {
+		if g := h.glance(context.Background(), []sight{s}, new(int), func(e progress.Event) { t.Errorf("seen again: %+v", e) })[s]; g[0] != 9 {
 			t.Errorf("seen again with %v", s.look)
 		}
 	}
 	// A file changed is seen again.
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 2))
-	if g := h.glance(context.Background(), []sight{s}, nil)[s]; g[0] == 9 {
+	if g := h.glance(context.Background(), []sight{s}, new(int), nil)[s]; g[0] == 9 {
 		t.Error("a changed file's old glance used")
 	}
 }

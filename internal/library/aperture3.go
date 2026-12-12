@@ -217,7 +217,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			}
 		}
 	}
-	seen := hashes.glance(ctx, want, f.emit)
+	seen := hashes.glance(ctx, want, &f.compared, f.emit)
 	for n, p := range f.aperture3 {
 		is := func(path string) bool {
 			sized, matched := candidates[n][path]

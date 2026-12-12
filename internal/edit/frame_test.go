@@ -74,7 +74,8 @@ func TestFramedLeavesThePersons(t *testing.T) {
 
 // A person's edit of a preview, drawn from its original as another app
 // framed and turned it, is the same picture as that edit given to the
-// original by Onto: turned either way, mirrored or not, cropped or not.
+// original by Onto: turned either way, mirrored or not, cropped or not,
+// warmed and tinted on a black and white.
 func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 	// An original no two corners of which look alike.
 	src := image.NewRGBA(image.Rect(0, 0, 240, 160))
@@ -94,6 +95,8 @@ func TestOntoDrawsThePreviewsEdit(t *testing.T) {
 	}
 	edits := []string{
 		`{"adjust":{"Exposure":10},"tools":2}`,
+		`{"adjust":{"Warmth":60,"Tint":-40,"Contrast":30},"tools":2}`,
+		`{"adjust":{"Clarity":80,"Sharpen":60},"tools":2}`,
 		`{"adjust":{},"crop":{"turns":1,"flip":false,"angle":0,"x":0.1,"y":-0.05,"w":0.5,"h":0.6,"shape":"Free"},"tools":2}`,
 		`{"adjust":{},"crop":{"turns":2,"flip":true,"angle":0,"x":-0.1,"y":0.1,"w":0.7,"h":0.5,"shape":"Free"},"tools":2}`,
 		`{"adjust":{},"crop":{"turns":3,"flip":true,"angle":0,"x":0,"y":0,"w":1,"h":1,"shape":"Free"},"tools":2}`,

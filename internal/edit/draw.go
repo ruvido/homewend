@@ -51,6 +51,11 @@ func Draw(img image.Image, e Edit) *image.NRGBA {
 			if e.crop == (crop{}) {
 				copy(row, src.Pix[y*src.Stride:])
 			}
+			if dev != nil && dev.greyFirst {
+				for i := 0; i+4 <= len(row); i += 4 {
+					dev.first(row[i : i+3 : i+3])
+				}
+			}
 			if sharp {
 				dev.keep(row, y)
 			} else if dev != nil {
