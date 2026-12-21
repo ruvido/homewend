@@ -673,6 +673,8 @@ export const text = {
 	emptyAlbum: 'Nothing in this album yet.',
 	addPhotos: 'Add photos',
 	removedFromAlbum: 'Removed from album',
+	useAsCover: 'Use as cover',
+	coverSet: 'Cover changed',
 	movedTo: (name: string) => `Moved to ${name}`,
 	deleteAlbumAsk: (name: string) => `Delete ${name}?`,
 	deleteAlbumLead: 'Its photos stay in your library.',

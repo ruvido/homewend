@@ -526,3 +526,45 @@ func TestTheWindowChangesAnImportsAlbum(t *testing.T) {
 		t.Error("made in a library not shown")
 	}
 }
+
+// covers is photo i made album id's cover.
+func covers(n int64, i int, id string, ago int64) MarkAction {
+	a := act(n, true, ago)
+	a.Hash, a.State = hashed(i), State(coverState+id)
+	return a
+}
+
+// A photo made the cover is the cover, by the phone or the window, the later
+// of two; once it leaves the album, the newest is again. An album not there
+// takes no cover.
+func TestAnAlbumsCover(t *testing.T) {
+	c, _ := marking(t, 3)
+	dated(t, c, 3)
+	s := changed(t, c, AlbumChange{Name: called("Sea"), In: []Key{ron(0), ron(1), ron(2)}})[0]
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 3 0002" {
+		t.Fatalf("newest %v", got)
+	}
+	_, before := listedAlbums(t, c)
+	if a := albumsSay(t, c, "A", nil, covers(1, 0, s, 0)); !slices.EqualFunc(a.Said, []Mark{{hashed(0), "", State(coverState + s), json.RawMessage("true")}}, sameMark) {
+		t.Errorf("said %+v", a.Said)
+	}
+	if got, after := listedAlbums(t, c); got[s] != "Sea 3 0000" || after == before {
+		t.Errorf("the phone's cover %v, tag moved %v", got, after != before)
+	}
+	changed(t, c, AlbumChange{ID: s, Cover: &Key{hashed(1), "ron"}})
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 3 0001" {
+		t.Errorf("the window's cover %v", got)
+	}
+	// Said again of photo 0, it is the later.
+	albumsSay(t, c, "A", nil, covers(2, 0, s, 0))
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 3 0000" {
+		t.Errorf("again %v", got)
+	}
+	changed(t, c, AlbumChange{ID: s, Out: []Key{ron(0)}})
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 2 0002" {
+		t.Errorf("out of it %v", got)
+	}
+	if a := albumsSay(t, c, "A", nil, covers(3, 1, lake, 0)); !slices.Equal(a.GoneAlbums, []string{lake}) {
+		t.Errorf("no such album %+v", a)
+	}
+}

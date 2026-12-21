@@ -68,6 +68,22 @@ type AlbumRecord struct {
 // library's list shows.
 func IsMember(state State) bool { return strings.HasPrefix(string(state), memberState) }
 
+// coverState is how a photo is made its album's cover: "cover:<id>", true.
+// The last said true of a photo still in the album is its cover; with none,
+// the newest photo is.
+const coverState = "cover:"
+
+// IsCover is whether state makes a photo its album's cover.
+func IsCover(state State) bool { return strings.HasPrefix(string(state), coverState) }
+
+// albumOfMark is the album a member's or a cover's state is of.
+func albumOfMark(state State) (id string, of bool) {
+	if id, of = strings.CutPrefix(string(state), memberState); of {
+		return id, true
+	}
+	return strings.CutPrefix(string(state), coverState)
+}
+
 // isAlbumID is whether id may name an album: 1 to 64 lowercase hex digits.
 func isAlbumID(id string) bool {
 	return len(id) >= 1 && len(id) <= 64 && strings.Trim(id, "0123456789abcdef") == ""
@@ -700,13 +716,14 @@ func (a *MarkAnswer) goneAlbum(id string) {
 
 // AlbumChange is what the window does to one album: ID "" makes one named
 // Name; on one there is, Name renames it and Gone deletes it. In and Out are
-// photos put in it and taken out of it.
+// photos put in it and taken out of it; Cover, a photo of it made its cover.
 type AlbumChange struct {
-	ID   string  `json:"id"`
-	Name *string `json:"name"`
-	Gone bool    `json:"gone"`
-	In   []Key   `json:"in"`
-	Out  []Key   `json:"out"`
+	ID    string  `json:"id"`
+	Name  *string `json:"name"`
+	Gone  bool    `json:"gone"`
+	In    []Key   `json:"in"`
+	Out   []Key   `json:"out"`
+	Cover *Key    `json:"cover"`
 }
 
 // ErrBadAlbum is an album's name that is none, or longer than an album's.
@@ -781,6 +798,9 @@ func (c *Catalog) ChangeAlbums(changes []AlbumChange, hidden []string) ([]string
 					}
 					marks[k.Profile] = append(marks[k.Profile], MarkAction{Hash: k.Hash, State: State(memberState + id), Value: json.RawMessage(strconv.FormatBool(in)), Ago: &ago})
 				}
+			}
+			if k := ch.Cover; k != nil {
+				marks[k.Profile] = append(marks[k.Profile], MarkAction{Hash: k.Hash, State: State(coverState + id), Value: json.RawMessage("true"), Ago: &ago})
 			}
 		}
 		for _, p := range shown {

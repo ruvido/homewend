@@ -28,7 +28,7 @@
 	import { copyPhotos, deleteKey, isDelete, photoItems } from '#lib/photos.js';
 	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
 	import AlbumMenu from '#lib/components/AlbumMenu.svelte';
-	import { addTo, albumActions, albums, removeFrom, rename } from '#lib/albums.svelte.js';
+	import { addTo, albumActions, albums, makeCover, removeFrom, rename } from '#lib/albums.svelte.js';
 	import { folderActions, phoneFolder } from '#lib/folders.js';
 	import type { IconName } from '#lib/icons.js';
 	import { ms, swap } from '#lib/motion.js';
@@ -296,6 +296,7 @@
 			favorite: editable ? (on) => favorite(all, on) : undefined,
 			album: editable && fill ? () => pickAlbum(all, fill!, point) : undefined,
 			remove: inAlbum ? () => removePicked(all) : undefined,
+			cover: inAlbum ? () => coverOf(all[0]) : undefined,
 			edit: editable ? view(() => (editing = true)) : undefined,
 			rotate: editable ? () => turnAll(all, false) : undefined,
 			makeCopy: editable ? () => copy(tiles, false) : undefined,
@@ -340,6 +341,14 @@
 			fading = without(fading, tiles);
 			list = was;
 		};
+	}
+	async function coverOf(p: PhotoKey) {
+		markFailed = '';
+		try {
+			await makeCover(albumId, p);
+		} catch {
+			markFailed = text.markFailed;
+		}
 	}
 	async function removePicked(copies: PhotoKey[]) {
 		markFailed = '';
@@ -699,7 +708,7 @@
 	<AlbumMenu />
 	{#if more}<Menu items={moreItems} anchor={more} pulldown grow onclose={() => (more = null)} />{/if}
 	{#if head}<Menu items={place.kind === 'folder' ? folderActions(place.phone, place.id) : albumActions(albumId)} anchor={head} pulldown grow onclose={() => (head = null)} />{/if}
-	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} {leaving} />
+	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} oncover={inAlbum ? coverOf : undefined} {leaving} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,
 		     counted as the grid shows them: each shown person's copy goes. -->

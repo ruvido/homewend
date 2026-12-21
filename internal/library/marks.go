@@ -150,14 +150,14 @@ const (
 
 // extra is whether the mark of state on copy is kept in extra_marks.
 func extra(state State, copy string) bool {
-	return copy != "" || state == Date || state == Copy || IsMember(state) || IsFolderMember(state)
+	return copy != "" || state == Date || state == Copy || IsMember(state) || IsCover(state) || IsFolderMember(state)
 }
 
 // noMark is the value of a state with no mark: a copy is there until its
 // tombstone.
 func noMark(state State) string {
 	switch {
-	case state == Favorite, IsFolderMember(state):
+	case state == Favorite, IsFolderMember(state), IsCover(state):
 		return "false"
 	case state == Copy:
 		return "true"
@@ -487,7 +487,7 @@ func (q MarkQuestion) check() error {
 	for _, m := range q.Marks {
 		sum, err := hex.DecodeString(m.Hash)
 		if err != nil || len(sum) != sha256.Size || m.Hash != strings.ToLower(m.Hash) || m.N < 0 || m.State == "" || len(m.Copy) > maxInstall ||
-			(m.State == Favorite || m.State == Copy || IsMember(m.State) || IsFolderMember(m.State)) && string(m.Value) != "true" && string(m.Value) != "false" {
+			(m.State == Favorite || m.State == Copy || IsMember(m.State) || IsCover(m.State) || IsFolderMember(m.State)) && string(m.Value) != "true" && string(m.Value) != "false" {
 			return ErrNotMarks
 		}
 	}
@@ -513,7 +513,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	}
 	var known []MarkAction
 	for _, m := range q.Marks {
-		if !asks(q.States, m.State) && !IsMember(m.State) && !IsFolderMember(m.State) {
+		if !asks(q.States, m.State) && !IsMember(m.State) && !IsCover(m.State) && !IsFolderMember(m.State) {
 			continue
 		}
 		switch m.State {
@@ -552,8 +552,8 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 				m.State = folderMember(q.Phone, id)
 				break
 			}
-			// A copy is in no album.
-			if !IsMember(m.State) || m.Copy != "" {
+			// A copy is in no album, nor its cover.
+			if !IsMember(m.State) && !IsCover(m.State) || m.Copy != "" {
 				continue
 			}
 		}
@@ -627,7 +627,7 @@ func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, reco
 	var shelf shelfAlbums
 	var members []string
 	for _, m := range marks {
-		if id, member := strings.CutPrefix(string(m.State), memberState); member {
+		if id, of := albumOfMark(m.State); of {
 			members = append(members, id)
 		}
 	}
@@ -638,8 +638,8 @@ func (a *MarkAnswer) apply(c *Catalog, tx *sql.Tx, profile, install string, reco
 			return err
 		}
 		marks = slices.DeleteFunc(slices.Clone(marks), func(m MarkAction) bool {
-			id, member := strings.CutPrefix(string(m.State), memberState)
-			if _, there := albums[id]; member && !there {
+			id, of := albumOfMark(m.State)
+			if _, there := albums[id]; of && !there {
 				a.goneAlbum(id)
 				return true
 			}

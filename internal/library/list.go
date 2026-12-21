@@ -18,6 +18,7 @@ import (
 	"maps"
 	"math/bits"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,8 +39,8 @@ type ListedMonth struct {
 	Tag   string `json:"tag"`
 }
 
-// ListedAlbum is an album of the library. Cover is its newest photo: an
-// album emptied has none.
+// ListedAlbum is an album of the library. Cover is the photo of it last
+// made its cover, else its newest: an album emptied has none.
 type ListedAlbum struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -98,6 +99,10 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 	if err != nil {
 		return l, nil, fmt.Errorf("reading the catalog: %w", err)
 	}
+	chosen, err := c.covers(profile)
+	if err != nil {
+		return l, nil, fmt.Errorf("reading the catalog: %w", err)
+	}
 	months, albums, hashes := map[int]*monthSum{}, map[string]*albumSum{}, map[Hash]string{}
 	// Its month, 0 with no date, and its sum: the photo before is often of it.
 	month, sum := -1, (*monthSum)(nil)
@@ -136,7 +141,9 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 				albums[its] = a
 			}
 			a.n++
-			if p.newer(a.cover) < 0 {
+			if p.Hash == chosen[its] {
+				a.cover, a.chosen = p, true
+			} else if !a.chosen && p.newer(a.cover) < 0 {
 				a.cover = p
 			}
 		}
@@ -167,8 +174,33 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 type Hash [sha256.Size]byte
 
 type albumSum struct {
-	n     int
-	cover listed
+	n      int
+	cover  listed
+	chosen bool
+}
+
+// covers are the photos last made their albums' covers in profile's
+// library, by album, whether or not they are still in them.
+func (c *Catalog) covers(profile string) (map[string]string, error) {
+	out := map[string]string{}
+	if kept, err := hasTable(c.db, "extra_marks"); err != nil || !kept {
+		return out, err
+	}
+	rows, err := c.db.Query(`SELECT substr(state, `+strconv.Itoa(len(coverState)+1)+`), hash FROM extra_marks
+		WHERE profile = ? AND copy = '' AND state >= '`+coverState+`' AND state < '`+strings.TrimSuffix(coverState, ":")+`;' AND value = 'true'
+		ORDER BY at, seq`, profile)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, hash string
+		if err := rows.Scan(&id, &hash); err != nil {
+			return nil, err
+		}
+		out[id] = hash
+	}
+	return out, rows.Err()
 }
 
 // monthSum adds up a month's photos: md5, a third of SHA-256's time where no

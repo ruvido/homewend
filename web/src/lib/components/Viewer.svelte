@@ -37,6 +37,7 @@
 		oncopy,
 		onalbum,
 		onremove,
+		oncover,
 		leaving
 	}: {
 		photos: GridPhoto[];
@@ -66,6 +67,8 @@
 		onalbum?: (p: GridPhoto, anchor: HTMLElement, at?: { x: number; y: number }) => void;
 		/** Remove from album, in an album (AL3b): the Delete key's there. */
 		onremove?: (p: GridPhoto) => void;
+		/** Use as cover, in an album. */
+		oncover?: (p: GridPhoto) => void;
 		/** Copies fading out before they leave the list: the one shown gives way to the next. */
 		leaving?: Set<string>;
 	} = $props();
@@ -398,6 +401,7 @@
 			favorite: editable ? (on) => ((beat = photo.id), onfavorite?.(photo, on)) : undefined,
 			album: editable && onalbum ? () => onalbum(photo, on, { x: e.clientX, y: e.clientY }) : undefined,
 			remove: onremove && (() => onremove(photo)),
+			cover: oncover && (() => oncover(photo)),
 			edit: editable ? () => (editing = true) : undefined,
 			rotate: editable ? () => turnIt(false) : undefined,
 			makeCopy: editable && oncopy ? () => oncopy(photo) : undefined,

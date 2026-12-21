@@ -37,7 +37,7 @@ func Marks(phone Phone, q library.MarkQuestion) (MarksAnswer, error) {
 	}
 	// A copy's mark may be a copy new to the list, and an album's changes it.
 	if len(q.Marks) > 0 && len(q.Albums)+len(q.Folders) == 0 && !slices.ContainsFunc(q.Marks, func(m library.MarkAction) bool {
-		return m.Copy != "" || library.IsMember(m.State) || library.IsFolderMember(m.State)
+		return m.Copy != "" || library.IsMember(m.State) || library.IsCover(m.State) || library.IsFolderMember(m.State)
 	}) {
 		err = heartsSet(c, answer)
 	} else {

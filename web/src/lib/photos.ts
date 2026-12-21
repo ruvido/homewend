@@ -16,6 +16,8 @@ export interface PhotoActions {
 	/** Add to album, its menu; Remove from album, in one (AL3b, AL4b): the Delete key's there. */
 	album?: () => void;
 	remove?: () => void;
+	/** Use as cover, of one photo in an album. */
+	cover?: () => void;
 	edit?: () => void;
 	rotate?: () => void;
 	makeCopy?: () => void;
@@ -48,7 +50,8 @@ export function photoItems(ps: GridPhoto[], on: PhotoActions): MenuItem[] {
 			one && on.info && { label: text.info, run: on.info },
 			on.favorite && { label: hearts ? text.unfavorite : text.favorite, trailing: text.keys.favorite, run: () => on.favorite!(!hearts) },
 			on.album && { label: text.addToAlbum, trailing: text.keys.addToAlbum, run: on.album },
-			on.remove && { label: text.removeFromAlbum, trailing: text.keys.del, run: on.remove }
+			on.remove && { label: text.removeFromAlbum, trailing: text.keys.del, run: on.remove },
+			one && on.cover && { label: text.useAsCover, run: on.cover }
 		],
 		[
 			on.edit && { label: text.edit, disabled: !still, run: on.edit },
