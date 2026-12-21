@@ -138,10 +138,11 @@ export async function removeFrom(id: string, photos: PhotoKey[], done?: Leaving)
 	say(text.removedFromAlbum, undo(done?.(photos), () => move(photos, '', id)));
 }
 
-/** The photo made the album id's cover: on the phones' Albums too. */
-export async function makeCover(id: string, photo: PhotoKey) {
-	await changeAlbums([{ id, cover: photo }]);
-	say(text.coverSet);
+/** A photo made the album id's cover, as each library has it (copies): on
+ *  the phones' Albums too. Undo: the one before is again. */
+export async function makeCover(id: string, copies: PhotoKey[]) {
+	await changeAlbums([{ id, cover: copies }]);
+	say(text.coverSet, undo(undefined, () => changeAlbums([{ id, cover: copies, uncover: true }]).then(() => {})));
 }
 
 /** Photos moved out of the album from into to, with Undo (AL4g). */

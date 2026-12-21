@@ -551,18 +551,34 @@ func TestAnAlbumsCover(t *testing.T) {
 	if got, after := listedAlbums(t, c); got[s] != "Sea 3 0000" || after == before {
 		t.Errorf("the phone's cover %v, tag moved %v", got, after != before)
 	}
-	changed(t, c, AlbumChange{ID: s, Cover: &Key{hashed(1), "ron"}})
+	changed(t, c, AlbumChange{ID: s, Cover: []Key{ron(1)}})
 	if got, _ := listedAlbums(t, c); got[s] != "Sea 3 0001" {
 		t.Errorf("the window's cover %v", got)
 	}
+	// Undone: the one before is again.
+	changed(t, c, AlbumChange{ID: s, Cover: []Key{ron(1)}, Uncover: true})
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 3 0000" {
+		t.Errorf("undone %v", got)
+	}
+	changed(t, c, AlbumChange{ID: s, Cover: []Key{ron(1)}})
 	// Said again of photo 0, it is the later.
 	albumsSay(t, c, "A", nil, covers(2, 0, s, 0))
 	if got, _ := listedAlbums(t, c); got[s] != "Sea 3 0000" {
 		t.Errorf("again %v", got)
 	}
+	chosen := func() bool {
+		l, _, err := c.Listing("ron")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.Albums[0].Chosen
+	}
+	if !chosen() {
+		t.Error("a cover made is not said chosen")
+	}
 	changed(t, c, AlbumChange{ID: s, Out: []Key{ron(0)}})
-	if got, _ := listedAlbums(t, c); got[s] != "Sea 2 0002" {
-		t.Errorf("out of it %v", got)
+	if got, _ := listedAlbums(t, c); got[s] != "Sea 2 0002" || chosen() {
+		t.Errorf("out of it %v, chosen %v", got, chosen())
 	}
 	if a := albumsSay(t, c, "A", nil, covers(3, 1, lake, 0)); !slices.Equal(a.GoneAlbums, []string{lake}) {
 		t.Errorf("no such album %+v", a)

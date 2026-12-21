@@ -513,7 +513,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 	}
 	var known []MarkAction
 	for _, m := range q.Marks {
-		if !asks(q.States, m.State) && !IsMember(m.State) && !IsCover(m.State) && !IsFolderMember(m.State) {
+		if _, of := albumOfMark(m.State); !asks(q.States, m.State) && !of && !IsFolderMember(m.State) {
 			continue
 		}
 		switch m.State {
@@ -553,7 +553,7 @@ func (c *Catalog) Marks(profile string, q MarkQuestion, then time.Time) (MarkAns
 				break
 			}
 			// A copy is in no album, nor its cover.
-			if !IsMember(m.State) && !IsCover(m.State) || m.Copy != "" {
+			if _, of := albumOfMark(m.State); !of || m.Copy != "" {
 				continue
 			}
 		}

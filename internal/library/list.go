@@ -40,12 +40,13 @@ type ListedMonth struct {
 }
 
 // ListedAlbum is an album of the library. Cover is the photo of it last
-// made its cover, else its newest: an album emptied has none.
+// made its cover, Chosen, else its newest: an album emptied has none.
 type ListedAlbum struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-	Cover string `json:"cover,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Count  int    `json:"count"`
+	Cover  string `json:"cover,omitempty"`
+	Chosen bool   `json:"chosen,omitempty"`
 }
 
 // listed is a photo of a month; taken is as the window shows it, with no zone.
@@ -162,7 +163,7 @@ func (c *Catalog) Listing(profile string) (Listing, map[Hash]string, error) {
 	for id, name := range shelf.names() {
 		its := ListedAlbum{ID: id, Name: name}
 		if a := albums[id]; a != nil {
-			its.Count, its.Cover = a.n, a.cover.Hash
+			its.Count, its.Cover, its.Chosen = a.n, a.cover.Hash, a.chosen
 		}
 		l.Albums = append(l.Albums, its)
 	}

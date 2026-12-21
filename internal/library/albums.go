@@ -716,14 +716,16 @@ func (a *MarkAnswer) goneAlbum(id string) {
 
 // AlbumChange is what the window does to one album: ID "" makes one named
 // Name; on one there is, Name renames it and Gone deletes it. In and Out are
-// photos put in it and taken out of it; Cover, a photo of it made its cover.
+// photos put in it and taken out of it; Cover, a photo of it made its cover
+// in each library that has it, or with Uncover no more.
 type AlbumChange struct {
-	ID    string  `json:"id"`
-	Name  *string `json:"name"`
-	Gone  bool    `json:"gone"`
-	In    []Key   `json:"in"`
-	Out   []Key   `json:"out"`
-	Cover *Key    `json:"cover"`
+	ID      string  `json:"id"`
+	Name    *string `json:"name"`
+	Gone    bool    `json:"gone"`
+	In      []Key   `json:"in"`
+	Out     []Key   `json:"out"`
+	Cover   []Key   `json:"cover"`
+	Uncover bool    `json:"uncover"`
 }
 
 // ErrBadAlbum is an album's name that is none, or longer than an album's.
@@ -799,8 +801,8 @@ func (c *Catalog) ChangeAlbums(changes []AlbumChange, hidden []string) ([]string
 					marks[k.Profile] = append(marks[k.Profile], MarkAction{Hash: k.Hash, State: State(memberState + id), Value: json.RawMessage(strconv.FormatBool(in)), Ago: &ago})
 				}
 			}
-			if k := ch.Cover; k != nil {
-				marks[k.Profile] = append(marks[k.Profile], MarkAction{Hash: k.Hash, State: State(coverState + id), Value: json.RawMessage("true"), Ago: &ago})
+			for _, k := range ch.Cover {
+				marks[k.Profile] = append(marks[k.Profile], MarkAction{Hash: k.Hash, State: State(coverState + id), Value: json.RawMessage(strconv.FormatBool(!ch.Uncover)), Ago: &ago})
 			}
 		}
 		for _, p := range shown {

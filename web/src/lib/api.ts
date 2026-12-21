@@ -233,8 +233,9 @@ export interface AlbumChange {
 	gone?: boolean;
 	in?: PhotoKey[];
 	out?: PhotoKey[];
-	/** A photo of it made its cover. */
-	cover?: PhotoKey;
+	/** A photo of it made its cover, in each library that has it; uncover: no more. */
+	cover?: PhotoKey[];
+	uncover?: boolean;
 }
 const fileOf = ({ hash, profile }: PhotoKey) => ({ hash, profile });
 /** Album changes, in one write: each album's id, those made too. */
@@ -242,7 +243,7 @@ const fileOf = ({ hash, profile }: PhotoKey) => ({ hash, profile });
 export const showFolder = (phone: string, id: string, shown: boolean) => call<object>('POST', '/api/folders', { phone, id, shown });
 
 export const changeAlbums = (changes: AlbumChange[]) =>
-	call<{ ids: string[] }>('POST', '/api/albums', { changes: changes.map((c) => ({ ...c, in: c.in?.map(fileOf), out: c.out?.map(fileOf), cover: c.cover && fileOf(c.cover) })) });
+	call<{ ids: string[] }>('POST', '/api/albums', { changes: changes.map((c) => ({ ...c, in: c.in?.map(fileOf), out: c.out?.map(fileOf), cover: c.cover?.map(fileOf) })) });
 /** Whether deleting the album takes it off a phone too. */
 export const albumOnPhone = (id: string) => call<{ phone: boolean }>('GET', `/api/albums/${encodeURIComponent(id)}/phone`);
 
