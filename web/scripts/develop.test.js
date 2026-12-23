@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { runnerImport } from 'vite';
 
 const { module } = await runnerImport('/src/lib/develop.ts', { configFile: false });
-const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain, sharpness, lin, enc, baseOf } = module;
+const { readEdit, writeEdit, frameOf, fits, fitted, shaped, dragged, turnedLeft, flipped, tools, gain, sharpness, lin, enc, baseOf, curveTable, curvesBetween, same, straight } = module;
 
 // docs/edit.md, "Crop": X' = m0 X + m1 Y + m2, Y' = m3 X + m4 Y + m5, and the output's size.
 test('the frame lands where edit.md says', () => {
@@ -125,4 +125,41 @@ test("Clarity's base with a mix is the reference blend", () => {
 		assert.deepEqual([bytes[0], bytes[1]], [a, b], `${rgb}`);
 		assert.equal(baseOf(px, 8, 8, undefined).bytes[1], a, 'no mix: B is A');
 	}
+});
+
+// docs/edit.md, "Test vectors", "Curves": the engine's test has the same.
+test('a curve is the reference table', () => {
+	const at = [0, 20, 40, 60, 80, 100, 128, 150, 180, 230, 255];
+	for (const [points, want] of [
+		[[[0, 0], [69, 51], [184, 209], [255, 255]], [0, 12.602, 26.404, 42.606, 62.971, 89.769, 133.127, 167.05, 205.124, 241.838, 255]],
+		[[[0, 20], [128, 128], [255, 235]], [20, 36.881, 53.761, 70.639, 87.515, 104.387, 128, 146.546, 171.826, 213.944, 235]],
+		[[[40, 0], [220, 255]], [0, 0, 0, 28.333, 56.667, 85, 124.667, 155.833, 198.333, 255, 255]],
+		[[[0, 255], [255, 0]], [255, 235, 215, 195, 175, 155, 127, 105, 75, 25, 0]],
+		[[[30, 40], [90, 200], [120, 60], [240, 60]], [40, 40, 79.63, 150, 193.704, 163.704, 60, 60, 60, 60, 60]],
+		[straight, at]
+	]) {
+		const table = curveTable(points);
+		at.forEach((x, i) => assert.ok(Math.abs(table[x] - want[i]) < 1e-3, `${JSON.stringify(points)} at ${x}: ${table[x]}, want ${want[i]}`));
+	}
+});
+
+test('curves are read and written; a straight one is none', () => {
+	const bent = [[0, 0], [69, 51], [255, 255]];
+	const value = { adjust: { Exposure: 5 }, tools: 2, curves: { all: bent, blue: [[10, 0], [255, 255]] } };
+	assert.deepEqual(JSON.parse(writeEdit(readEdit(value))), value);
+	assert.equal(writeEdit(readEdit({ adjust: {}, tools: 2, curves: { all: straight, red: [[0, 0], [90, 90], [255, 255]] } })), null);
+	assert.deepEqual(JSON.parse(writeEdit(readEdit({ adjust: {}, tools: 2, curves: { red: bent, green: straight } }))), { adjust: {}, tools: 2, curves: { red: bent } });
+	// The computer's turn is kept with curves alone, as with a tool.
+	assert.equal(JSON.parse(writeEdit({ ...readEdit(null, 1), curves: { all: bent } }, 1)).crop.turns, 3);
+	assert.ok(!same(readEdit(null), { ...readEdit(null), curves: { red: bent } }));
+});
+
+test('a preset goes from the curves before to its own by its strength', () => {
+	const to = { all: [[0, 0], [100, 60], [255, 255]] };
+	assert.equal(curvesBetween(undefined, to, 0), undefined);
+	assert.equal(curvesBetween(undefined, to, 1), to);
+	assert.deepEqual(curvesBetween(undefined, to, 0.5), { all: [[0, 0], [100, 80], [255, 255]] });
+	assert.deepEqual(curvesBetween({ red: [[0, 100], [255, 255]] }, undefined, 0.5), { red: [[0, 50], [255, 255]] });
+	const many = (from) => ({ all: Array.from({ length: 16 }, (_, i) => [from + 16 * i, 10 * i]) });
+	assert.ok(curvesBetween(many(0), many(3), 0.5).all.length === 16);
 });

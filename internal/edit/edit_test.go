@@ -214,7 +214,7 @@ func TestMix(t *testing.T) {
 			near(t, fmt.Sprint(v.in, " BlackWhite ", w.bw), got.NRGBAAt(0, 0), colours(t, w.want)[0], 1)
 		}
 		base := func(adjust [toolCount]int, mix [3]float32) float32 {
-			return newDeveloper(one, adjust, mix, newFrame(crop{}, 8, 8)).base[0]
+			return newDeveloper(one, Edit{adjust: adjust, mix: mix}, newFrame(crop{}, 8, 8)).base[0]
 		}
 		if a, b, half := base([toolCount]int{clarity: 50}, [3]float32{}), base([toolCount]int{clarity: 50, blackWhite: 100}, mix), base([toolCount]int{clarity: 50, blackWhite: 50}, mix); a != v.a || b != v.b || half != v.half {
 			t.Errorf("%s: base %v, %v, at 50 %v; want %v, %v, %v", v.in, a, b, half, v.a, v.b, v.half)
@@ -316,7 +316,7 @@ func TestClarityOnAHeldBase(t *testing.T) {
 		in, want := colours(t, v.in)[0], colours(t, v.want)
 		src := filled(1, 1, func(_, _ int) color.NRGBA { return in })
 		for i, base := range []float32{40, 120, 200} {
-			d := newDeveloper(src, made(t, v.settings, "").adjust, [3]float32{}, newFrame(crop{}, 1, 1))
+			d := newDeveloper(src, made(t, v.settings, ""), newFrame(crop{}, 1, 1))
 			for k := range d.base {
 				d.base[k] = base
 			}
@@ -328,7 +328,7 @@ func TestClarityOnAHeldBase(t *testing.T) {
 }
 
 func baseOf(src *image.NRGBA) *developer {
-	return newDeveloper(src, [toolCount]int{clarity: 1}, [3]float32{}, newFrame(crop{}, src.Rect.Dx(), src.Rect.Dy()))
+	return newDeveloper(src, Edit{adjust: [toolCount]int{clarity: 1}}, newFrame(crop{}, src.Rect.Dx(), src.Rect.Dy()))
 }
 
 func step(w, h int) *image.NRGBA {
@@ -881,15 +881,15 @@ func TestAdjusted(t *testing.T) {
 		"null":  `{"adjust":{"Warmth":30},"tools":2}`,
 		cropped: `{"adjust":{"Warmth":30},"crop":{"turns":1,"flip":false,"angle":4,"x":0,"y":0,"w":0.5,"h":0.5,"shape":"Free"},"tools":2}`,
 	} {
-		got, err := Adjusted([]byte(data), map[string]int{"Warmth": 30, "Exposure": 0})
+		got, err := Adjusted([]byte(data), Preset{Adjust: map[string]int{"Warmth": 30, "Exposure": 0}})
 		if err != nil || string(got) != want {
 			t.Errorf("%s: %s %v, want %s", data, got, err, want)
 		}
 	}
-	if _, err := Adjusted([]byte(`{"adjust":{},"tools":3}`), map[string]int{"Warmth": 30}); !errors.Is(err, ErrNewer) {
+	if _, err := Adjusted([]byte(`{"adjust":{},"tools":3}`), Preset{Adjust: map[string]int{"Warmth": 30}}); !errors.Is(err, ErrNewer) {
 		t.Errorf("newer: %v", err)
 	}
-	if got, err := Adjusted(nil, map[string]int{"Warmth": 300, "BlackWhite": -5}); err != nil || string(got) != `{"adjust":{"Warmth":100},"tools":2}` {
+	if got, err := Adjusted(nil, Preset{Adjust: map[string]int{"Warmth": 300, "BlackWhite": -5}}); err != nil || string(got) != `{"adjust":{"Warmth":100},"tools":2}` {
 		t.Errorf("past the end is the end: %s %v", got, err)
 	}
 }

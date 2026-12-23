@@ -11,11 +11,14 @@
 		options,
 		selected = $bindable(),
 		iconOnly = false,
+		fill = false,
 		label
 	}: {
 		options: { value: T; label: string; icon?: IconName; title?: string }[];
 		selected: T;
 		iconOnly?: boolean;
+		/** As wide as its place, the choices alike. */
+		fill?: boolean;
 		/** The group's name, for a reader of the screen. */
 		label?: string;
 	} = $props();
@@ -31,7 +34,7 @@
 	}
 </script>
 
-<div role="tablist" tabindex="0" aria-label={label} onkeydown={key}>
+<div class:fill role="tablist" tabindex="0" aria-label={label} onkeydown={key}>
 	{#each options as o (o.value)}
 		<button
 			role="tab"
@@ -73,6 +76,9 @@
 		font-size: var(--text-body);
 		line-height: var(--lh-body);
 		font-weight: var(--weight-medium);
+	}
+	.fill button {
+		flex: 1 1 0;
 	}
 	.only {
 		width: var(--size-control);

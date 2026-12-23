@@ -656,9 +656,9 @@ func SetEdits(photos []library.CopyKey, values []string) ([]library.Shown, error
 
 // Adjust gives photos a preset's tools, each keeping its crop, and says how
 // each is shown now, and those it changed with their edits before, to put back.
-func Adjust(photos []library.CopyKey, adjust map[string]int) (shown []library.Shown, changed []library.CopyKey, before []string, err error) {
+func Adjust(photos []library.CopyKey, preset edit.Preset) (shown []library.Shown, changed []library.CopyKey, before []string, err error) {
 	err = withCatalog(func(c *library.Catalog) (err error) {
-		shown, changed, before, err = c.Adjust(photos, adjust)
+		shown, changed, before, err = c.Adjust(photos, preset)
 		return err
 	})
 	lookNow()

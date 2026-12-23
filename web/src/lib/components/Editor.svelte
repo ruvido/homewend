@@ -17,10 +17,11 @@
 	import Panel from './Panel.svelte';
 	import PanelSection from './PanelSection.svelte';
 	import Slider from './Slider.svelte';
+	import Curves from './Curves.svelte';
 	import ImageChoices from './ImageChoices.svelte';
 	import { blend, px, rise, swap } from '#lib/motion.js';
 	import { autoOf, getEdit, getFile, getSettings, pictureOf, putSettings, saveEdits, type GridPhoto, type Preset, type Shown } from '#lib/api.js';
-	import { Developer, dragged, fitted, flipped, frameOf, lowest, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Edit, type Tool } from '#lib/develop.js';
+	import { Developer, bent, curvesBetween, dragged, fitted, flipped, frameOf, lowest, readEdit, same, shaped, shapes, tools, turnedLeft, writeEdit, type Channel, type Edit, type Tool } from '#lib/develop.js';
 	import { text } from '#lib/strings.js';
 	import { kept as keptAt } from '#lib/format.js';
 
@@ -34,11 +35,12 @@
 	// The panel's sections, as Photomator groups its adjustments.
 	const sections = [
 		{ id: 'light', tools: ['Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks'] },
+		{ id: 'curves', tools: [] },
 		{ id: 'color', tools: ['Warmth', 'Tint', 'Vibrance', 'BlackWhite'] },
 		{ id: 'effects', tools: ['Clarity', 'Sharpen', 'Vignette'] }
 	] as const satisfies { id: keyof typeof text.sections; tools: Tool[] }[];
 	// Every section open: the panel scrolls when the window is short.
-	let opened = $state({ light: true, color: true, effects: true });
+	let opened = $state({ light: true, curves: true, color: true, effects: true });
 	const tracks: Partial<Record<Tool, 'warmth' | 'vivid'>> = { Warmth: 'warmth', Vibrance: 'vivid' };
 
 	// The edit as it stands, as it was opened, the steps Undo walks back and
@@ -103,10 +105,12 @@
 		edit = { ...edit, adjust: { ...edit.adjust, [t]: v } };
 	}
 	// Tools back to zero, one step of Undo.
+	const zeroed = (ts: readonly Tool[]) => ({ ...edit.adjust, ...Object.fromEntries(ts.map((t) => [t, 0])) });
 	const setCount = (ts: readonly Tool[]) => ts.filter((t) => edit.adjust[t]).length;
-	function zero(ts: readonly Tool[]) {
-		if (setCount(ts)) step({ ...edit, adjust: { ...edit.adjust, ...Object.fromEntries(ts.map((t) => [t, 0])) } });
-	}
+	const zero = (ts: readonly Tool[]) => setCount(ts) && step({ ...edit, adjust: zeroed(ts) });
+	const curveCount = $derived(Object.keys(bent(edit.curves) ?? {}).length);
+	const straighten = () => step({ ...edit, curves: undefined });
+	const zeroAll = () => step({ ...edit, adjust: zeroed(tools), curves: undefined });
 
 	let canvas = $state<HTMLCanvasElement>();
 	let stageW = $state(0);
@@ -155,7 +159,7 @@
 	// Drawn once a frame at most, with the newest values: a fast slider skips values, never frames.
 	// The original: as it came, whole; zoomed in, in this edit's frame, so the
 	// part looked at stays where it is and only its look changes.
-	const shown = $derived.by(() => (!held ? edit : zoomed ? { ...edit, adjust: readEdit(null, turn).adjust } : readEdit(null, turn)));
+	const shown = $derived.by(() => (!held ? edit : zoomed ? { ...edit, ...lookOf(readEdit(null, turn)) } : readEdit(null, turn)));
 	const cropping = $derived(tab === 'crop' && !held);
 	const density = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
 	// While something moves, at most moved px a frame: the drag keeps its frames; let go, it is drawn sharp.
@@ -269,25 +273,28 @@
 	const uncrop = () => crop(readEdit(null, turn).crop);
 	const uncropped = $derived(same({ ...edit, crop: readEdit(null, turn).crop }, edit));
 
-	// Presets: the one on, its strength, and the tools before it.
+	// Presets: the one on, its strength, and the tools and curves before it.
 	let presets = $state<Preset[]>([]);
-	type On = { id: string; name: string; strength: number; before: Edit['adjust'] } | null;
+	type On = { id: string; name: string; strength: number; before: Look } | null;
+	/** What a preset sets of an edit. */
+	type Look = Pick<Edit, 'adjust' | 'curves'>;
+	const lookOf = ({ adjust, curves }: Look): Look => ({ adjust, curves });
 	let on = $state.raw<On>(null);
-	function withPreset(p: Preset, strength: number, before: Edit['adjust']): Edit {
-		const adjust = { ...before };
+	function withPreset(p: Preset, strength: number, before: Look): Edit {
+		const adjust = { ...before.adjust };
 		for (const t of tools) {
-			const from = before[t] ?? 0;
+			const from = before.adjust[t] ?? 0;
 			adjust[t] = from + Math.round(((p.adjust[t] ?? 0) - from) * strength / 100);
 		}
-		return { ...edit, adjust };
+		return { ...edit, adjust, curves: curvesBetween(before.curves, bent(p.curves), strength / 100) };
 	}
 	// None takes the one on off: the tools as they were before it.
 	const none = '';
 	function pick(id: string) {
-		const before = on ? on.before : edit.adjust;
+		const before = on ? on.before : lookOf(edit);
 		const p = presets.find((x) => x.id === id);
 		if (!p) {
-			if (on) step({ ...edit, adjust: before });
+			if (on) step({ ...edit, ...before });
 			return;
 		}
 		step(withPreset(p, 100, before));
@@ -318,19 +325,19 @@
 		const name = naming?.trim();
 		if (!name) return;
 		naming = null;
-		keepPresets([...presets, { id: crypto.randomUUID(), name, adjust: Object.fromEntries(tools.map((t) => [t, edit.adjust[t] ?? 0])) }]);
+		keepPresets([...presets, { id: crypto.randomUUID(), name, adjust: Object.fromEntries(tools.map((t) => [t, edit.adjust[t] ?? 0])), curves: bent(edit.curves) }]);
 	}
 
 	// The strip's pictures: the photo under its crop with each preset on,
-	// drawn by a second developer on a small copy of the photo while the
-	// strip shows. A preset sets every tool, so its picture changes only with
+	// drawn by a second developer on a small copy of the photo (small) while
+	// the strip shows. A preset sets every tool, so its picture changes only with
 	// the crop; None's, the tools as they are, also after each move.
 	let thumbs = $state.raw<Record<string, string>>({});
 	let thumbDev: Promise<Developer> | undefined;
 	const thumbCanvas = typeof document === 'undefined' ? undefined : document.createElement('canvas');
-	function drawThumbs(crop: Edit['crop'], list: { id: string; e: Edit }[]) {
+	/** The second developer with the photo under crop on its canvas, as big as a picture of the strip, its short side, on this screen. */
+	function small(crop: Edit['crop'], draw: (d: Developer) => void) {
 		if (!bmp || !thumbCanvas) return;
-		// As big as a picture of the strip, its short side, on this screen.
 		const side = px('size-action') * density;
 		const f = frameOf(crop, W, H);
 		const s = side / Math.min(f.fw, f.fh);
@@ -344,22 +351,35 @@
 			if (left) return;
 			thumbCanvas.width = Math.round(f.fw * s);
 			thumbCanvas.height = Math.round(f.fh * s);
-			const drawn = list.map(({ id, e }) => (d.draw(e, false), [id, thumbCanvas.toDataURL('image/jpeg')]));
-			thumbs = { ...thumbs, ...Object.fromEntries(drawn) };
+			draw(d);
 		}, () => (thumbDev = undefined)); // Not made: made again the next time.
 	}
+	const drawThumbs = (crop: Edit['crop'], list: { id: string; e: Edit }[]) =>
+		small(crop, (d) => {
+			const drawn = list.map(({ id, e }) => (d.draw(e, false), [id, thumbCanvas!.toDataURL('image/jpeg')]));
+			thumbs = { ...thumbs, ...Object.fromEntries(drawn) };
+		});
 	// Told apart by value: a change of the tools is no change of it.
 	const cropNow = $derived(JSON.stringify(edit.crop));
 	$effect(() => {
 		if (!stripShown || !ready) return;
 		void cropNow;
 		const list = presets;
-		untrack(() => drawThumbs(edit.crop, list.map((p) => ({ id: p.id, e: withPreset(p, 100, {}) }))));
+		untrack(() => drawThumbs(edit.crop, list.map((p) => ({ id: p.id, e: withPreset(p, 100, { adjust: {} }) }))));
 	});
 	$effect(() => {
 		if (!stripShown || !ready || moving) return;
-		const e = { ...edit, adjust: on ? on.before : edit.adjust };
+		const e = { ...edit, ...on?.before };
 		untrack(() => drawThumbs(e.crop, [{ id: none, e }]));
+	});
+	// The histograms under the curves: of what the curves work on, so they
+	// change with the crop and the tools before them, once a move is let go.
+	let histograms = $state.raw<Record<Channel, number[]>>();
+	const beforeCurves = $derived(JSON.stringify({ ...edit, curves: undefined }));
+	$effect(() => {
+		if (tab !== 'adjust' || !opened.curves || !ready || moving) return;
+		void beforeCurves;
+		untrack(() => small(edit.crop, (d) => (histograms = d.histograms(edit))));
 	});
 	let presetMenu = $state<{ anchor: Element; preset: Preset } | null>(null);
 
@@ -573,12 +593,15 @@
 			<div in:blend>
 				{#if tab === 'adjust'}
 					{#each sections as s (s.id)}
-						{@const n = setCount(s.tools)}
+						{@const n = s.id === 'curves' ? curveCount : setCount(s.tools)}
 						<PanelSection title={text.sections[s.id]} bind:open={opened[s.id]} summary={n ? text.setCount(n) : undefined}>
 							{#snippet actions()}
-								{#if n}<ToolbarButton small icon="arrow-counterclockwise" title={text.resetIt(text.sections[s.id])} onclick={() => zero(s.tools)} />{/if}
+								{#if n}<ToolbarButton small icon="arrow-counterclockwise" title={text.resetIt(text.sections[s.id])} onclick={() => (s.id === 'curves' ? straighten() : zero(s.tools))} />{/if}
 								{#if s.id === 'light'}<ToolbarButton small icon="magic" label={text.auto} pressed={autoOn} disabled={!ready} title={text.withKey(text.auto, text.keys.auto)} onclick={toggleAuto} />{/if}
 							{/snippet}
+							{#if s.id === 'curves'}
+								<Curves curves={edit.curves} {histograms} disabled={!ready} oninput={(curves) => (begin(), (edit = { ...edit, curves }))} onchange={end} />
+							{/if}
 							{#each s.tools as t (t)}
 								<Slider
 									label={text.tools[t]}
@@ -621,7 +644,7 @@
 		{#snippet foot()}
 			{#if tab === 'adjust'}
 				{#if on}<Slider label={text.strengthOf(on.name)} value={on.strength} min={0} shown="{on.strength}%" oninput={strengthTo} onchange={end} />{/if}
-				<ToolbarButton variant="secondary" label={text.reset} title={text.resetAll} disabled={!setCount(tools)} onclick={() => zero(tools)} />
+				<ToolbarButton variant="secondary" label={text.reset} title={text.resetAll} disabled={!setCount(tools) && !curveCount} onclick={zeroAll} />
 			{:else}
 				<ToolbarButton variant="secondary" label={text.reset} title={text.resetIt(text.crop)} disabled={uncropped} onclick={uncrop} />
 			{/if}

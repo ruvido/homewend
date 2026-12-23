@@ -48,7 +48,8 @@ type Edit struct {
 	crop   crop
 	// mix: the shares of R, G and B in BlackWhite's light, when not W's;
 	// only with BlackWhite, which alone it changes.
-	mix [3]float32
+	mix    [3]float32
+	curves [4]points // by curveNames
 }
 
 // crop is the frame kept; the zero one keeps the whole photo.
@@ -118,6 +119,11 @@ func Parse(data []byte) (Edit, error) {
 			}
 		}
 	}
+	if raw, ok := fields["curves"]; ok {
+		if e.curves, err = parseCurves(raw); err != nil {
+			return Edit{}, err
+		}
+	}
 	return e, nil
 }
 
@@ -133,9 +139,11 @@ func Removes(data []byte) bool {
 	if json.Unmarshal(data, &fields) != nil || fields == nil {
 		return true
 	}
-	// The two it must have, and a mix, which without BlackWhite does
-	// nothing: a crop, or a field not known here, is something.
+	// The two it must have, a mix, which without BlackWhite does nothing,
+	// and curves, all straight: a crop, or a field not known here, is
+	// something.
 	delete(fields, "mix")
+	delete(fields, "curves")
 	if len(fields) != 2 || json.Unmarshal(fields["adjust"], &adjust) != nil {
 		return false
 	}
@@ -150,8 +158,7 @@ func Removes(data []byte) bool {
 // TurnLeft is the edit data a quarter turn more anticlockwise, all else in it
 // as it was. The error is Parse's.
 func TurnLeft(data []byte) ([]byte, error) {
-	e, err := Parse(data)
-	if err != nil {
+	if _, err := Parse(data); err != nil {
 		return nil, err
 	}
 	var fields, frame map[string]json.RawMessage
@@ -186,7 +193,7 @@ func TurnLeft(data []byte) ([]byte, error) {
 	}
 	// Back where it began, the crop is left out; alone it stays, and is the
 	// photo as its file has it.
-	if back, err := Parse(out); err == nil && back.crop == (crop{}) && e.adjust != [toolCount]int{} {
+	if back, err := Parse(out); err == nil && back.crop == (crop{}) && !back.None() {
 		delete(fields, "crop")
 		return json.Marshal(fields)
 	}
@@ -251,10 +258,17 @@ func integer(raw json.RawMessage) (int, error) {
 	return n, err
 }
 
-// Adjusted is the edit data, its JSON ("" or null for none), with its tools
-// those of adjust (a preset), its crop and all else as they were. The error
-// is Parse's, of data or of the result.
-func Adjusted(data []byte, adjust map[string]int) ([]byte, error) {
+// Preset is a way to edit a photo, never its crop: every tool by its name
+// in an edit, and the edit's curves as its JSON has them, nil none.
+type Preset struct {
+	Adjust map[string]int  `json:"adjust"`
+	Curves json.RawMessage `json:"curves,omitempty"`
+}
+
+// Adjusted is the edit data, its JSON ("" or null for none), with the tools
+// and curves of p, its crop and all else as they were. The error is
+// Parse's, of data or of the result.
+func Adjusted(data []byte, p Preset) ([]byte, error) {
 	fields := map[string]json.RawMessage{}
 	if len(data) > 0 && string(data) != "null" {
 		if _, err := Parse(data); err != nil {
@@ -266,7 +280,7 @@ func Adjusted(data []byte, adjust map[string]int) ([]byte, error) {
 	}
 	// Written as writers keep them: in range, and none at 0.
 	set := map[string]int{}
-	for name, v := range adjust {
+	for name, v := range p.Adjust {
 		if tool := slices.Index(toolNames[:], name); tool >= 0 {
 			v = min(max(v, lowest(tool)), 100)
 		}
@@ -279,6 +293,10 @@ func Adjusted(data []byte, adjust map[string]int) ([]byte, error) {
 		return nil, err
 	}
 	fields["tools"] = json.RawMessage("2")
+	delete(fields, "curves")
+	if p.Curves != nil {
+		fields["curves"] = p.Curves
+	}
 	out, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err

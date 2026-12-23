@@ -509,7 +509,14 @@ export const text = {
 	resetIt: (name: string) => `Reset ${name}`,
 	resetAll: 'Reset all adjustments',
 	/** The editor's sections of tools. */
-	sections: { light: 'Light', color: 'Color', effects: 'Effects' },
+	sections: { light: 'Light', curves: 'Curves', color: 'Color', effects: 'Effects' },
+	channels: { all: 'All', red: 'Red', green: 'Green', blue: 'Blue' },
+	/** The curves' names for a reader of the screen. */
+	curveOf: 'Curve of',
+	curveIn: (channel: string) => `${channel} curve. Arrows move a point, Enter adds one after it, Delete removes it.`,
+	pointOf: (i: number, n: number) => `Point ${i} of ${n}`,
+	lightIn: (v: number) => `In ${v}`,
+	lightOut: (v: number) => `Out ${v}`,
 	/** A folded section: how many of its tools are set. */
 	setCount: (n: number) => `${n} set`,
 	unsaved: 'not saved',

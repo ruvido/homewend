@@ -412,13 +412,13 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 	mux.HandleFunc("POST /api/adjust", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Photos []library.CopyKey `json:"photos"`
-			Adjust map[string]int    `json:"adjust"`
+			edit.Preset
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Photos) == 0 {
 			http.Error(w, "photos and a preset are needed", http.StatusBadRequest)
 			return
 		}
-		shown, changed, before, err := engine.Adjust(body.Photos, body.Adjust)
+		shown, changed, before, err := engine.Adjust(body.Photos, body.Preset)
 		edits := make([]json.RawMessage, len(before))
 		for i, b := range before {
 			edits[i] = json.RawMessage(b)

@@ -3,6 +3,7 @@
 
 // The engine, as the page reaches it: one function per call of internal/web.
 
+import type { Curves } from './develop.js';
 import type { IconName } from './icons.js';
 import type { PhoneFolders, View } from './library.js';
 
@@ -17,11 +18,12 @@ export interface Settings {
 	/** The ways to edit a photo saved in the editor, the last saved last. */
 	presets?: Preset[];
 }
-/** A saved way to edit a photo: every tool, by its name in an edit, and never the crop. */
+/** A saved way to edit a photo: every tool, by its name in an edit, its curves, and never the crop. */
 export interface Preset {
 	id: string;
 	name: string;
 	adjust: Record<string, number>;
+	curves?: Curves;
 }
 
 export interface AccountInfo {
@@ -435,9 +437,9 @@ export const saveEdits = (photos: PhotoKey[], edits: (string | null)[]) =>
 	call<{ shown: Shown[] }>('POST', '/api/edits', { photos: photos.map(keyOf), edits: edits.map((e) => (e === null ? null : JSON.parse(e))) }).then((r) => r.shown);
 /** What puts edits back as they were: those changed, and their edits. */
 export type Undo = { photos: PhotoKey[] | null; edits: (object | null)[] | null };
-/** A preset's tools on photos picked, each keeping its crop: how each is shown now, and what Undo sends back. */
-export const adjustPhotos = (photos: PhotoKey[], adjust: Record<string, number>) =>
-	call<{ shown: Shown[]; undo: Undo }>('POST', '/api/adjust', { photos: photos.map(keyOf), adjust });
+/** A preset's tools and curves on photos picked, each keeping its crop: how each is shown now, and what Undo sends back. */
+export const adjustPhotos = (photos: PhotoKey[], { adjust, curves }: Preset) =>
+	call<{ shown: Shown[]; undo: Undo }>('POST', '/api/adjust', { photos: photos.map(keyOf), adjust, curves });
 /** Edits put back as they were. */
 export const undoEdits = (u: Undo) => call<{ shown: Shown[] }>('POST', '/api/edits', u).then((r) => r.shown);
 /** A square picture turned as the person turned the photo. */
