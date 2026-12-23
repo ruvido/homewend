@@ -72,6 +72,9 @@ type Folder struct {
 	// Kept are the files those apps kept beside their photos, copied into
 	// the library's metadata folder with them.
 	Kept []KeptFile
+	// Missing are the videos those apps kept only a reference movie of, by
+	// name: the film itself is nowhere in the folder.
+	Missing []string
 	// emit is told how far an app's library is read (progress.Catalog).
 	emit progress.Func
 	// aperture3 are the previews of Aperture 3 libraries whose original is

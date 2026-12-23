@@ -344,6 +344,7 @@ export const text = {
 			.filter((part): part is string => !!part)
 			.map((part) => part.replaceAll(' ', '\u00a0'))
 			.join(' · '),
+	importMissingVideos: (n: number) => (n === 1 ? 'video whose file is not here' : 'videos whose file is not here'),
 	importUnreadable: 'could not be read',
 	importFree: 'free on the library\'s disk',
 	importNoRoom: 'There is not enough room on the library\'s disk.',

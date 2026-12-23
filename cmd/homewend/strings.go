@@ -410,6 +410,8 @@ Examples:
 	"row carried":          "with them: %s",
 	"row replaced":         "%d replaced their previews: one photo each, as before",
 	"row replaced dry":     "%d replace their previews: one photo each, as before",
+	"row missing":          "%d videos whose file is not here: only their previews are, kept with the app's files",
+	"row missing one":      "1 video whose file is not here: only its preview is, kept with the app's files",
 	"hearts":               "%d hearts",
 	"hearts one":           "1 heart",
 	"marked archived":      "%d archived",

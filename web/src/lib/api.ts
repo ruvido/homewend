@@ -566,6 +566,8 @@ export interface Counts {
 	deleted_names?: string[];
 	deleted_more?: number;
 	unreadable: number;
+	/** Videos an app knew whose file is nowhere in the folder, by name. */
+	missing_videos?: string[];
 	/** The groups that stay out, by their kind or as chosen. */
 	left_out?: (Omit<ImportGroup, 'in' | 'photos' | 'videos' | 'in_library'> & { files: number })[];
 	outcome: Outcome;

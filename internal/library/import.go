@@ -78,7 +78,7 @@ func arrivals(root string) string { return filepath.Join(root, WorkDir, "import"
 // the rest. fits is asked before each copy whether the library's disk has
 // room for it.
 func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Options, how ImportOptions, emit progress.Func) (Imported, error) {
-	done := Imported{Counts: Counts{Unreadable: f.Unreadable}}
+	done := Imported{Counts: Counts{Unreadable: f.Unreadable, MissingVideos: f.Missing}}
 	// A name the folder does not have, or has twice, is said before
 	// anything is copied.
 	dates, err := given(how.Redates, f)

@@ -1234,6 +1234,9 @@ func sayImport(out *printer, w importWords, s summary) {
 	if s.Replaced > 0 {
 		note(fmt.Sprintf(w.words("row replaced"), s.Replaced))
 	}
+	if n := len(s.MissingVideos); n > 0 {
+		note(counted(n, "row missing"))
+	}
 	row("date", s.Redated, w.words("row redated"), nil)
 	row("keep", s.Kept, fmt.Sprintf(text["row kept"], size(s.KeptBytes)), nil)
 	row("skip", s.InLibrary, text["row already"], faintColour)

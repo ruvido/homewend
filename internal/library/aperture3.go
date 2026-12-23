@@ -92,6 +92,9 @@ type aperture3Preview struct {
 	master apertureMaster
 	kept   KeptFile
 	marks  apertureMarks
+	// film: it is a reference movie, which holds no pictures of its own: it
+	// never comes in, with its original or without (Folder.Missing).
+	film *movieFacts
 }
 
 // readAperture3 adds to f the photos of the Aperture 3 library at dir: the
@@ -166,10 +169,14 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 				f.Kept = append(f.Kept, kept)
 				return nil
 			}
+			var film *movieFacts
+			if m, ok := movieOf(path); ok && m.elsewhere {
+				film = &m
+			}
 			f.aperture3 = append(f.aperture3, aperture3Preview{
 				item: Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks(),
 					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.look, o.marks.version}, described: o.marks.drawn()},
-				master: o.apertureMaster, kept: kept, marks: o.marks,
+				master: o.apertureMaster, kept: kept, marks: o.marks, film: film,
 			})
 		default:
 			f.Kept = append(f.Kept, kept)
@@ -186,7 +193,10 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 // library's Masters or anywhere outside the libraries, by its name and its
 // size or date (apertureMaster.is), and its picture (glances.same). The
 // others are kept with the library's files; an original found, given no
-// marks, takes those of its version.
+// marks, takes those of its version, and its albums. A reference movie is
+// kept whatever is found: its original is told by its frame and length
+// (movieFacts.filmOf), having no picture to compare, and one nowhere in the
+// folder is missing.
 func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	if len(f.aperture3) == 0 {
 		return
@@ -211,6 +221,12 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			paths = append(paths, f.Items[i].Path)
 		}
 		for _, path := range paths {
+			if p.film != nil {
+				if p.film.filmOf(path, p.master) {
+					candidates[n][path] = true
+				}
+				continue
+			}
 			if is, sized := p.master.is(path); is {
 				candidates[n][path] = sized
 				want = append(want, sight{path: p.item.Path}, sightOf(path, p.marks.look))
@@ -221,7 +237,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	for n, p := range f.aperture3 {
 		is := func(path string) bool {
 			sized, matched := candidates[n][path]
-			return matched && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sized)
+			return matched && (p.film != nil || seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sized))
 		}
 		found := slices.ContainsFunc(others[p.master.name], is)
 		for _, i := range items[p.master.name] {
@@ -232,9 +248,17 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			if f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil {
 				p.marks.give(&f.Items[i])
 			}
+			for _, album := range p.item.Albums {
+				if !slices.Contains(f.Items[i].Albums, album) {
+					f.Items[i].Albums = append(f.Items[i].Albums, album)
+				}
+			}
 		}
-		if found {
+		if found || p.film != nil {
 			f.Kept = append(f.Kept, p.kept)
+			if name := filepath.Base(p.item.Path); !found && !slices.Contains(f.Missing, name) {
+				f.Missing = append(f.Missing, name)
+			}
 		} else {
 			f.Items = append(f.Items, p.item)
 		}

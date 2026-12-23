@@ -53,6 +53,9 @@ type Counts struct {
 	DeletedMore  int      `json:"deleted_more,omitempty"`
 	// Files and folders that could not be read, passed over.
 	Unreadable int `json:"unreadable"`
+	// Videos an app knew whose file is nowhere in the folder, by name
+	// (Folder.Missing).
+	MissingVideos []string `json:"missing_videos,omitempty"`
 	// Files an app kept beside its photos, copied with them, and their
 	// bytes: Folder.Kept.
 	Kept      int   `json:"kept,omitempty"`
