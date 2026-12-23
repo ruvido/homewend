@@ -136,8 +136,7 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 	asked := map[string][]string{}
 	var of int
 	for _, folder := range order {
-		underDCIM := folder == "DCIM" || strings.HasPrefix(folder, "DCIM/") || strings.Contains(folder, "/DCIM/") || strings.HasSuffix(folder, "/DCIM")
-		if byFolder[folder].Kind != Photos || underDCIM || ofApp[folder] {
+		if byFolder[folder].Kind != Photos || underDCIM(folder) || ofApp[folder] {
 			continue
 		}
 		for _, p := range byFolder[folder].Paths {
@@ -176,6 +175,9 @@ func classify(f Folder, dated func(path string) bool, choice *Choice, emit progr
 	})
 	return groups, choice.check(groups)
 }
+
+// underDCIM is whether folder is where a camera writes, by the DCF standard.
+func underDCIM(folder string) bool { return strings.Contains("/"+folder+"/", "/DCIM/") }
 
 // check says a folder the choice names that is no group of groups.
 func (c *Choice) check(groups []Group) error {

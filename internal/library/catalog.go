@@ -740,7 +740,7 @@ func shownOnly(column string, hidden []string) (string, []any) {
 // Filter is what the interface asks for: a page of the grid, narrowed.
 type Filter struct {
 	Year   string
-	NoDate bool // only the photos whose date nobody knows
+	NoDate bool // only the photos whose date nobody knows, or its year alone
 	// Archived keeps only the archived photos; Grid leaves them out, as the
 	// main grid and its years do; Trashed keeps only those in the Trash,
 	// which are otherwise in no list; Favorite only those with a heart,
@@ -935,7 +935,7 @@ func (f Filter) where(query string) (string, []any) {
 		args = append(args, f.Year)
 	}
 	if f.NoDate {
-		where = append(where, "taken IS NULL")
+		where = append(where, "(taken IS NULL OR "+yearOnly+")")
 	}
 	if f.Archived {
 		where = append(where, "archived = 1")
@@ -1048,6 +1048,24 @@ func (c *Catalog) CountsByYear(hidden []string) (map[string]int, error) {
 		counts[year] = n
 	}
 	return counts, rows.Err()
+}
+
+// yearOnly is the SQL that says a photo's date is a year alone
+// (DateSource.yearOnly): it is in its year, last, and among those with no
+// date.
+const yearOnly = `source IN ('` + string(FromFolder) + `', '` + string(FromFolderYear) + `')`
+
+// CountYearOnly is how many photos CountsByYear puts in a year of which
+// nothing more is known.
+func (c *Catalog) CountYearOnly(hidden []string) (int, error) {
+	query := `SELECT COUNT(DISTINCT hash) FROM library_photos WHERE NOT ` + away + ` AND archived = 0 AND ` + yearOnly
+	clause, args, err := c.gridStills(hidden)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = c.db.QueryRow(query+clause, args...).Scan(&n)
+	return n, err
 }
 
 // CountedAgain is how many more photos the years count than there are: a

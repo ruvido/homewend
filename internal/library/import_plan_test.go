@@ -376,7 +376,7 @@ func TestAGlancedPhotoKeepsItsCameraDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !facts.dated || !h.dated(path) {
-		t.Fatalf("dated %v, %v after a glance; want its camera's date", facts.dated, h.dated(path))
+	if _, source, _ := h.dateOf(path); !facts.dated || source != FromEXIF {
+		t.Fatalf("dated %v, from %q after a glance; want its camera's date", facts.dated, source)
 	}
 }

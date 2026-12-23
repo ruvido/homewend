@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,13 @@ const (
 	FromName    DateSource = "name"    // the day and time in the file's name: a guess, the file says nothing
 	FromNameDay DateSource = "nameday" // only the day in the file's name, as WhatsApp writes it
 	FromApp     DateSource = "app"     // the date another photo app kept, for a file whose camera wrote none: a guess
-	NoDate      DateSource = "none"    // and we do not invent one
+	// What a photo with no date of its own took at its import, as chosen
+	// for its folder (GroupDating).
+	FromSaved      DateSource = "saved"      // when its file was last written
+	FromFolderDay  DateSource = "folderday"  // the day in its folder's name
+	FromFolderYear DateSource = "folderyear" // the year its folder is named for
+	LeftUndated    DateSource = "undated"    // none, and none is to be looked for in its name
+	NoDate         DateSource = "none"       // and we do not invent one
 )
 
 // Guessed is how much of a date this source guesses: "year" (Google's
@@ -45,17 +52,20 @@ const (
 // it is not a guess.
 func (s DateSource) Guessed() string {
 	switch s {
-	case FromFolder:
+	case FromFolder, FromFolderYear:
 		return "year"
-	case FromNameDay:
+	case FromNameDay, FromFolderDay:
 		return "day"
-	case FromName, FromApp:
+	case FromName, FromApp, FromSaved:
 		return "time"
 	}
 	return ""
 }
 
-// yearOnly is whether a date from s says the year only: Google's year
+// Undated is whether s says no date at all.
+func (s DateSource) Undated() bool { return s == NoDate || s == LeftUndated || s == "" }
+
+// yearOnly is whether a date from s says the year only: a year's
 // folder, neither a day nor a month (folderOf).
 func (s DateSource) yearOnly() bool { return s.Guessed() == "year" }
 
@@ -435,12 +445,86 @@ func exifDate(path string) (time.Time, bool) {
 	if n < 128<<10 {
 		return time.Time{}, false
 	}
+	if head := tiffHead(file, head[:n]); head != nil {
+		raw, _ := dateIn(head)
+		return cameraClock(raw)
+	}
 	more, _ := io.ReadFull(file, head[n:])
 	raw, ok := dateIn(head[:n+more])
 	if !ok {
 		return time.Time{}, false
 	}
 	return cameraClock(raw)
+}
+
+// tiffHead is a TIFF of the directories of the TIFF r alone, without its
+// pixels, when they are not all in head, its start: an editor writes them
+// after the pixels, tens of megabytes on. Nil when r is no such file, or its
+// directories cannot be read.
+func tiffHead(r io.ReaderAt, head []byte) []byte {
+	if len(head) < 8 {
+		return nil
+	}
+	tiff, order, ok := exifHeader(head)
+	if !ok || tiff != 0 || order.Uint16(head[2:4]) != 42 {
+		return nil
+	}
+	if ifd0 := int(order.Uint32(head[4:8])); ifd0 <= len(head)-2 && subIFD(head, 0, ifd0, order) <= len(head)-2 {
+		return nil
+	}
+	out := slices.Clone(head[:8])
+	// Each directory copied to the end of out, what its entries point at
+	// after it, and their offsets written anew.
+	var copyIFD func(at int64, depth int) (int, bool)
+	copyIFD = func(at int64, depth int) (int, bool) {
+		var b [2]byte
+		// A damaged file may point at directories without end.
+		if len(out) > 1<<20 {
+			return 0, false
+		}
+		if _, err := r.ReadAt(b[:], at); err != nil {
+			return 0, false
+		}
+		entries := make([]byte, 12*int(order.Uint16(b[:])))
+		if _, err := r.ReadAt(entries, at+2); err != nil {
+			return 0, false
+		}
+		start := len(out)
+		out = append(append(append(out, b[:]...), entries...), 0, 0, 0, 0) // no next directory
+		for i := 0; i < len(entries); i += 12 {
+			e := entries[i : i+12]
+			tag, kind, count, value := order.Uint16(e), order.Uint16(e[2:]), order.Uint32(e[4:]), order.Uint32(e[8:])
+			set := func(v int) { order.PutUint32(out[start+2+i+8:], uint32(v)) }
+			if tag == tagExifIFD || tag == tagInteropIFD {
+				sub, ok := 0, false
+				if depth < 2 {
+					sub, ok = copyIFD(int64(value), depth+1)
+				}
+				if !ok {
+					sub = 0
+				}
+				set(sub)
+				continue
+			}
+			// The texts: the dates, the camera. The rest is the pixels' own.
+			if kind != 2 || count <= 4 || count > 1<<10 {
+				continue
+			}
+			text := make([]byte, count)
+			if _, err := r.ReadAt(text, int64(value)); err != nil {
+				continue
+			}
+			set(len(out))
+			out = append(out, text...)
+		}
+		return start, true
+	}
+	first, ok := copyIFD(int64(order.Uint32(head[4:8])), 0)
+	if !ok {
+		return nil
+	}
+	order.PutUint32(out[4:8], uint32(first))
+	return out
 }
 
 // dateIn is the DateTimeOriginal of the EXIF in head, a file's start.
@@ -491,6 +575,7 @@ func exifHeader(data []byte) (int, binary.ByteOrder, bool) {
 const (
 	tagDateTimeOriginal = 0x9003
 	tagExifIFD          = 0x8769
+	tagInteropIFD       = 0xa005
 )
 
 func findDateTimeOriginal(data []byte, tiff int, order binary.ByteOrder) (string, bool) {
@@ -599,6 +684,11 @@ func exifHead(path string) (head []byte, tiff int, order binary.ByteOrder, ok bo
 	head = make([]byte, 1<<17)
 	n, _ := io.ReadFull(file, head)
 	head = head[:n]
+	if n == cap(head) {
+		if whole := tiffHead(file, head); whole != nil {
+			head = whole
+		}
+	}
 	tiff, order, ok = exifHeader(head)
 	return head, tiff, order, ok && tiff+8 <= len(head)
 }
@@ -755,7 +845,7 @@ func IsAdobeRGB(path string) bool {
 		return false
 	}
 	exif := subIFD(head, tiff, int(order.Uint32(head[tiff+4:tiff+8])), order)
-	interop, ok := readTagOffset(head, tiff, exif, 0xa005, order)
+	interop, ok := readTagOffset(head, tiff, exif, tagInteropIFD, order)
 	if exif == 0 || !ok {
 		return false
 	}
@@ -836,5 +926,8 @@ func nameDate(name string) (time.Time, DateSource, bool) {
 // plausible is a day a digital photo can have been named on: not before
 // digital cameras wrote dates in names, not after tomorrow.
 func plausible(t time.Time) bool {
-	return t.Year() >= 1990 && t.Before(time.Now().AddDate(0, 0, 2))
+	return t.Year() >= 1990 && notAhead(t)
 }
+
+// notAhead is whether t is not after tomorrow: a photo is not of a day to come.
+func notAhead(t time.Time) bool { return t.Before(time.Now().AddDate(0, 0, 2)) }

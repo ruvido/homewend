@@ -162,6 +162,10 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 	if err != nil {
 		return o, err
 	}
+	yearOnly, err := c.CountYearOnly(hidden)
+	if err != nil {
+		return o, err
+	}
 	albums, err := c.AlbumsByOwner(hidden)
 	if err != nil {
 		return o, err
@@ -195,11 +199,17 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 			o.Missing[g.Year]++
 		}
 	}
-	for y, n := range years {
-		o.Years = append(o.Years, YearCount{Year: y, Count: n})
+	for _, n := range years {
 		o.Total += n
 	}
 	o.Total -= again
+	// A photo of a year alone is in its year and among those with no date.
+	if yearOnly > 0 {
+		years[""] += yearOnly
+	}
+	for y, n := range years {
+		o.Years = append(o.Years, YearCount{Year: y, Count: n})
+	}
 	for _, al := range albums {
 		id := idOf[al.Account]
 		if al.Account != "" && id == "" {

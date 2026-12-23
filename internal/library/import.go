@@ -98,7 +98,27 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 	// look said, unless chosen. A date is read only where it decides a
 	// group, a card's DCIM never; once stopped, none: the copy below
 	// stops before its first file.
-	groups, err := classify(f, func(path string) bool { return ctx.Err() == nil && how.Hashes.dated(path) }, how.Choice, emit)
+	type said struct {
+		when   time.Time
+		source DateSource
+		ok     bool
+	}
+	read := map[string]said{}
+	dateOf := func(path string) (time.Time, DateSource, bool) {
+		s, there := read[path]
+		if !there {
+			s.when, s.source, s.ok = how.Hashes.dateOf(path)
+			read[path] = s
+		}
+		return s.when, s.source, s.ok
+	}
+	groups, err := classify(f, func(path string) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		_, source, ok := dateOf(path)
+		return ok && source.Guessed() == ""
+	}, how.Choice, emit)
 	if err != nil {
 		return done, err
 	}
@@ -107,6 +127,16 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		return done, err
 	}
 	in := chosen(f, groups, how.Choice)
+	// The dates of the photos whose camera wrote none, as the look said them.
+	// Under DCIM only the name's is proposed: a card is not read twice for it.
+	asking := slices.DeleteFunc(slices.Clone(groups), func(g Group) bool {
+		_, asked := how.Dating[g.Folder]
+		return underDCIM(g.Folder) && !asked
+	})
+	captures, err := undatedAs(datingsOf(f, asking, dateOf), how.Dating, dates)
+	if err != nil {
+		return done, err
+	}
 	// The originals of previews the library has, and the previews of
 	// originals it has: read once.
 	pairs, err := catalog.pairsOf(ctx, f, root, opt.Profile, how.Hashes, emit)
@@ -140,6 +170,9 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			return done, err
 		}
 		item = item.dated()
+		if c, ok := captures[item.Path]; ok {
+			item.Capture = c
+		}
 		// A file of a few GB is minutes on a card, read once to know it and
 		// once to copy it: its bytes are told, at most a few times a second.
 		// A photo done within the first quarter of a second tells none: a

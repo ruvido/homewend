@@ -91,6 +91,9 @@ var names = []struct {
 	// As GooglePhotosTakeoutHelper reads them: Screenshot_2019-04-16-11-19-37-232,
 	// 2016_01_30_11_49_15, 00004XTR_00004_BURST20190216172030.
 	{regexp.MustCompile(`^(?:[A-Za-z]+[_-])?(?P<y>\d{4})[-_](?P<m>\d{2})[-_](?P<d>\d{2})[-_](?P<H>\d{2})[-_](?P<M>\d{2})[-_](?P<S>\d{2})`), ""},
+	// A day, then the person's words: "20141228-wedding-1562", "2014-12-28 wedding".
+	{regexp.MustCompile(`^(?P<y>\d{4})(?P<m>\d{2})(?P<d>\d{2})(?:[-_ ]|$)`), ""},
+	{regexp.MustCompile(`^(?P<y>\d{4})[-_.](?P<m>\d{2})[-_.](?P<d>\d{2})(?:\D|$)`), ""},
 	{regexp.MustCompile(`_BURST(?P<y>\d{4})(?P<m>\d{2})(?P<d>\d{2})(?P<H>\d{2})(?P<M>\d{2})(?P<S>\d{2})`), ""},
 }
 

@@ -62,6 +62,9 @@ type ImportPlan struct {
 	// here draws, which come in as their files are, its adjustments kept
 	// (Described.Unapplied).
 	Unapplied int `json:"unapplied,omitempty"`
+	// Dated: of those to copy, the photos with no camera's date, by where
+	// they take theirs from (DateFromName…).
+	Dated map[string]int `json:"dated,omitempty"`
 }
 
 // ImportYear is what a year would receive, and each of its months.
@@ -111,6 +114,8 @@ type ImportGroup struct {
 	Last      time.Time `json:"last,omitzero"`
 	// OnlyHere are its files that are Only.
 	OnlyHere int `json:"only_here,omitempty"`
+	// Dating is of its photos with no camera's date, when it has some.
+	Dating *GroupDating `json:"dating,omitempty"`
 }
 
 // PlanOptions are what a look is for.
@@ -136,6 +141,10 @@ type Asked struct {
 	Redates []Redate `json:"redates,omitempty"`
 	// Which groups come in; nil, each as its kind says.
 	Choice *Choice `json:"choice,omitempty"`
+	// Where the photos with no camera's date take theirs from, by group
+	// folder: DateFromName…, or a date for them all. One not named, as
+	// proposed.
+	Dating map[string]string `json:"dating,omitempty"`
 	// The photos the library had and someone deleted from it to bring in
 	// again, by name as --date names them, or "all". The others stay out,
 	// counted: a card still holds what was deleted, and would bring it back
@@ -269,14 +278,13 @@ func (h Hashes) imageSize(path string) (int, int) {
 	return w, ht
 }
 
-// dated is whether the camera wrote a date in path, as a look read it; one
-// not read is read now.
-func (h Hashes) dated(path string) bool {
+// dateOf is what path says of its own date (fileDate), as a look read it;
+// one not read is read now.
+func (h Hashes) dateOf(path string) (time.Time, DateSource, bool) {
 	if facts, ok := h.known(path); ok {
-		return facts.dated
+		return facts.taken, facts.source, facts.source != ""
 	}
-	_, _, ok := cameraDate(path)
-	return ok
+	return fileDate(path, filepath.Base(path))
 }
 
 // known are path's facts as a look read them, while the file is unchanged.
@@ -437,6 +445,8 @@ type Look struct {
 	// one the look could not read missing.
 	groups []Group
 	files  map[string]lookedAt
+	// datings are of the groups with photos of no camera's date.
+	datings map[string]dating
 	// What stays out at the folder's top, every file of it counted.
 	others     []ImportOther
 	otherFiles int
@@ -516,6 +526,10 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	if l.groups, err = classify(f, func(path string) bool { return l.files[path].dated }, nil, nil); err != nil {
 		return nil, err
 	}
+	l.datings = datingsOf(f, l.groups, func(p string) (time.Time, DateSource, bool) {
+		facts, ok := l.files[p]
+		return facts.taken, facts.source, ok && facts.source != ""
+	})
 	// A file of another person's library comes in as a second name of it,
 	// where the library's disk has them; else as a copy, which takes room.
 	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
@@ -629,6 +643,10 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	if err != nil {
 		return ImportPlan{}, err
 	}
+	captures, err := undatedAs(l.datings, a.Dating, dates)
+	if err != nil {
+		return ImportPlan{}, err
+	}
 	back, err := a.bringsBack(l.f)
 	if err != nil {
 		return ImportPlan{}, err
@@ -642,6 +660,9 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	plan.Groups = make([]ImportGroup, len(l.groups))
 	for i, g := range l.groups {
 		plan.Groups[i] = ImportGroup{Group: g, In: a.Choice.GroupIn(g)}
+		if d, ok := l.datings[g.Folder]; ok {
+			plan.Groups[i].Dating = d.said(g.Folder, a.Dating)
+		}
 		for _, p := range g.Paths {
 			byPath[p] = &plan.Groups[i]
 		}
@@ -660,7 +681,11 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 			continue
 		}
 		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
-		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), filed.Source != NoDate
+		chosen, undated := captures[item.Path]
+		if undated {
+			filed = chosen
+		}
+		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), !filed.Source.Undated()
 		// A date of the year only is no day to show a photo or a group by.
 		hasDay := hasDate && !filed.Source.yearOnly()
 		group := byPath[item.Path]
@@ -679,7 +704,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		} else {
 			group.Photos++
 		}
-		if hasDay {
+		if hasDay && !undated {
 			if group.First.IsZero() || taken.Before(group.First) {
 				group.First = taken
 			}
@@ -740,6 +765,12 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		source := filed.Source
 		if dated {
 			source = FromGiven
+		}
+		if undated && !dated && hasDate {
+			if plan.Dated == nil {
+				plan.Dated = map[string]int{}
+			}
+			plan.Dated[group.Dating.From]++
 		}
 		if dated || hasDate {
 			year, month = strconv.Itoa(when.Year()), monthOf(source, when)

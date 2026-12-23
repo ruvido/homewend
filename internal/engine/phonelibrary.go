@@ -497,7 +497,7 @@ func PhoneInfoOf(ctx context.Context, phone Phone, hash string) (PhoneInfo, erro
 	path := filepath.Join(root, filepath.FromSlash(p.Path))
 	is := fileAt(path)
 	out := PhoneInfo{W: is.Width, H: is.Height, Camera: is.Camera}
-	if p.Source != library.NoDate {
+	if !p.Source.Undated() {
 		out.Dated = string(p.Source)
 	}
 	if library.IsVideo(path) {

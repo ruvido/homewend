@@ -302,7 +302,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			capture := item.Capture
 			result.BySource[capture.Source]++
 			result.ByOrigin[capture.Origin]++
-			if capture.Source == NoDate {
+			if capture.Source.Undated() {
 				result.Undated++
 			}
 
@@ -325,7 +325,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 				Origin: capture.Origin,
 				Import: opt.Import,
 			}
-			if capture.Source == NoDate {
+			if capture.Source.Undated() {
 				record.Taken = time.Time{}
 			}
 			moved, err := placeAndRecord(item, record, home, root, catalog, opt.Account)
@@ -444,7 +444,7 @@ func folderOf(root string, capture Capture, opt Options) string {
 		// path is more honest than picking January and looking precise. No
 		// timezone conversion here: a folder name has no clock to convert.
 		return filepath.Join(base, capture.When.Format("2006"), "unknown-month")
-	case capture.Source != NoDate && capture.Source != "":
+	case !capture.Source.Undated():
 		return filepath.Join(base, local.Format("2006"), local.Format("01"))
 	default:
 		return filepath.Join(base, "undated")
