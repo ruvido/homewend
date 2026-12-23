@@ -3,16 +3,12 @@
 
 # The desktop app
 
-> **Not released yet.** This guide is for when it is: until then there is no
-> app to download. [Join the waitlist](https://homewend.app/?src=github#join)
-> to hear when it is out; the [command line](../README.md) works today.
-
 The same Homewend as the command line, in a window: sign in, choose what to
 bring home, and watch your library fill.
 
 ## Install it (Linux)
 
-1. Download `Homewend-<version>.AppImage` from the
+1. Download `Homewend-linux-x86_64.AppImage` from the
    [latest release](https://github.com/ruvido/homewend/releases/latest).
 2. Make it executable and open it:
 
@@ -25,36 +21,13 @@ The first time it opens, Homewend adds itself to your desktop's application
 menu. If you move the file, open it once from its new place and the menu
 follows.
 
-## Install it (Mac)
+## Mac and Windows
 
-1. Download, from the
-   [latest release](https://github.com/ruvido/homewend/releases/latest),
-   `Homewend-<version>-arm64.dmg` for a Mac with Apple silicon (M1 or later),
-   `Homewend-<version>-x64.dmg` for a Mac with Intel (Apple menu > About This
-   Mac says which). macOS 12 or later.
-2. Open it and drag **Homewend** into **Applications**.
-3. Open Homewend. The app is not notarized by Apple, so the first time macOS
-   refuses to open it. Choose **Apple menu > System Settings > Privacy &
-   Security**, scroll down to **Security**, click **Open Anyway**, and
-   confirm with your password. The button is there for about an hour after
-   you tried to open the app; from then on Homewend opens like any other app.
+Coming soon; the [command line](../README.md#command-line) works there today.
 
-If macOS says instead that Homewend "is damaged and can't be opened", take
-away the mark it put on the downloaded app, then open it again:
+## The browser
 
-```sh
-xattr -dr com.apple.quarantine /Applications/Homewend.app
-```
-
-## Install it (Windows)
-
-1. Download `Homewend-Setup-<version>.exe` from the
-   [latest release](https://github.com/ruvido/homewend/releases/latest)
-   and open it.
-2. The installer is not signed yet, so Windows may stop it with "Windows
-   protected your PC". Click **More info**, then **Run anyway**.
-
-On every system, sign-in needs Chrome, Chromium, Brave or Edge installed:
+Sign-in needs Chrome, Chromium, Brave or Edge installed:
 Google's sign-in opens in a window of its own, never inside the app.
 
 ## The first time
@@ -113,7 +86,3 @@ on your disk:
 When a new version is out, Homewend says so in a strip under its title bar and
 with a notification. Nothing is downloaded until you press **Update** or click
 the notification; then it installs the new version and opens again.
-
-On the Mac it does not say so or update itself yet: download the new `.dmg`
-from the [latest release](https://github.com/ruvido/homewend/releases/latest)
-and replace the app in **Applications**.

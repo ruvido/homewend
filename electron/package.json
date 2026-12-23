@@ -19,6 +19,9 @@
 	},
 	"build": {
 		"appId": "app.homewend.desktop",
+		"toolsets": {
+			"appimage": "1.0.3"
+		},
 		"productName": "Homewend",
 		"files": [
 			"main.js",
@@ -44,7 +47,8 @@
 			"target": [
 				"AppImage"
 			],
-			"category": "Graphics"
+			"category": "Graphics",
+			"artifactName": "${productName}-linux-x86_64.${ext}"
 		},
 		"mac": {
 			"target": [

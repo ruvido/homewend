@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>Your photos, at home.</strong>
+  <strong>All your photos, at home.</strong>
 </p>
 
 <p align="center">
@@ -23,14 +23,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ruvido/homewend/releases/latest"><img src="https://img.shields.io/badge/Download_for_Linux-AppImage-2f6feb?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux" height="40" /></a>
+  <a href="https://github.com/ruvido/homewend/releases/latest/download/Homewend-linux-x86_64.AppImage"><img src="https://img.shields.io/badge/Download_for_Linux-AppImage-2f6feb?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux" height="40" /></a>
 </p>
 
 <p align="center">
   Mac and Windows coming soon · <a href="https://homewend.app/?src=github">homewend.app</a>
 </p>
 
-Free and open source. No account, no server of ours: your photos go from Google to your disk, and stay there.
+Free and open source. Your photos go from Google to your disk, and never pass through our servers.
 
 ## ✨ What it does
 
@@ -48,7 +48,7 @@ Free and open source. No account, no server of ours: your photos go from Google 
 
 ## ⬇️ Install
 
-**Linux.** Download `Homewend-<version>.AppImage` from the [latest release](https://github.com/ruvido/homewend/releases/latest), then:
+**Linux.** Download `Homewend-linux-x86_64.AppImage` from the [latest release](https://github.com/ruvido/homewend/releases/latest), then:
 
 ```sh
 chmod +x Homewend-*.AppImage

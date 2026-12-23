@@ -63,10 +63,10 @@ jobs:
           TAG: ${{ github.ref_name }}
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
 
-  # The desktop app goes in the same release as the CLI, built on each
+  # The desktop app goes in the same release as the CLI, built on its
   # system, with the file its updater reads: the CLI's update and the app's
-  # both look at releases/latest. Off until the repository variable
-  # RELEASE_DESKTOP is "true": the app is not released yet.
+  # both look at releases/latest. Only with the repository variable
+  # RELEASE_DESKTOP "true".
   #
   # The Mac app is built on Apple silicon and signed ad hoc
   # (build.mac.identity), not with a Developer ID, so no latest-mac.yml: on
@@ -83,12 +83,9 @@ jobs:
           - os: ubuntu-latest
             files: dist/*.AppImage dist/latest-linux.yml engine/LibRaw-*.tar.gz
             installer: electron/dist/*.AppImage
-          - os: macos-15
-            files: dist/*.dmg
-            installer: electron/dist/*.dmg
-          - os: windows-latest
-            files: dist/*.exe dist/*.exe.blockmap dist/latest.yml
-            installer: electron/dist/*.exe
+          # The Mac and Windows apps are not released yet: when they are, their
+          # legs are {macos-15, dist/*.dmg} and {windows-latest, dist/*.exe
+          # dist/*.exe.blockmap dist/latest.yml}.
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -99,6 +96,17 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/desktop
+      # The AppImage as people will run it, on a home with nothing in it: no
+      # window within a minute, and the release stays a draft.
+      - if: runner.os == 'Linux'
+        run: |
+          HOME="$(mktemp -d)" xvfb-run -a electron/dist/*.AppImage --remote-debugging-port=9377 >app.log 2>&1 &
+          for _ in $(seq 60); do
+            curl -fs http://127.0.0.1:9377/json 2>/dev/null | grep -q '"title": "Homewend"' && exit 0
+            sleep 1
+          done
+          cat app.log
+          exit 1
       - shell: bash
         working-directory: electron
         # --clobber: a re-run of one failed leg uploads its files again.
