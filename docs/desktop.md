@@ -28,18 +28,9 @@ follows.
 If it says "No suitable fusermount binary found", install `fuse3` with your
 system's package manager. Ubuntu and Fedora Workstation come with it.
 
-## Thumbnails of videos
-
-They need ffmpeg. Install it, then open Homewend again:
-
-```sh
-sudo apt install ffmpeg        # Ubuntu, Debian
-sudo dnf install ffmpeg-free   # Fedora
-```
-
-Without it videos come into your library all the same, with no picture in the
-grid. Fedora's `ffmpeg-free` does not read HEVC, which iPhones record in: the
-`ffmpeg` of [RPM Fusion](https://rpmfusion.org) does.
+The app draws the thumbnails of videos with an ffmpeg of its own. The
+[command line](../README.md#command-line) alone has none: there they need the
+system's.
 
 ## Mac and Windows
 

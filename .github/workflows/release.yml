@@ -36,7 +36,7 @@ jobs:
           path: |
             electron/dist/*.AppImage
             electron/dist/latest-linux.yml
-            electron/engine/LibRaw-*.tar.gz
+            electron/engine/*.tar.*
           if-no-files-found: error
 
   goreleaser:

@@ -27,6 +27,7 @@ import (
 	"golang.org/x/image/tiff"
 
 	"github.com/ruvido/homewend/internal/edit"
+	"github.com/ruvido/homewend/internal/raw"
 )
 
 func writePNG(t *testing.T, path string, w, h int) {
@@ -408,6 +409,31 @@ func TestANoWidePhoto(t *testing.T) {
 	}
 	if err := Make(context.Background(), path, filepath.Join(t.TempDir(), "out.jpg"), Size, edit.Edit{}); err == nil {
 		t.Error("made one")
+	}
+}
+
+// What phones and cameras record has a picture: ffmpeg's testsrc2, a frame of
+// each kind of video.
+func TestEveryKindOfVideoHasAPicture(t *testing.T) {
+	if _, err := raw.Program("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	videos, err := filepath.Glob("testdata/videos/*")
+	if err != nil || len(videos) == 0 {
+		t.Fatal("no videos", err)
+	}
+	for _, src := range videos {
+		img, _, err := decode(t.Context(), src, 128)
+		if err != nil {
+			t.Errorf("%s: %v", filepath.Base(src), err)
+			continue
+		}
+		if b := img.Bounds(); b.Dx() != 128 || b.Dy() != 96 {
+			t.Errorf("%s: %v, want 128×96", filepath.Base(src), b)
+		}
+		if got := color.RGBAModel.Convert(img.At(40, 90)).(color.RGBA); far(got.R, 0, 12) || far(got.G, 255, 12) || far(got.B, 0, 12) {
+			t.Errorf("%s: %v, want green", filepath.Base(src), got)
+		}
 	}
 }
 

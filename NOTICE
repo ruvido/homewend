@@ -28,6 +28,17 @@ attached to each GitHub release that carries the app
 (LibRaw-0.21.5.tar.gz); with it and tools/libraw (the helper's source and
 build script), the helper can be relinked with another LibRaw.
 
+The Linux app also carries the ffmpeg program of FFmpeg 8.1.4
+(https://ffmpeg.org), Copyright (c) 2000-2026 the FFmpeg developers, licensed
+under the GNU Lesser General Public License 2.1 or later and built with none
+of its parts under the GPL. Homewend runs it as a program of its own.
+tools/ffmpeg/build.sh is how it is built, its configure line included. In it
+is dav1d 1.5.5 (https://code.videolan.org/videolan/dav1d), Copyright (c)
+2018-2025, VideoLAN and dav1d authors, under the BSD 2-Clause License. Their
+licences are in the app beside it, as ffmpeg.COPYING.LGPLv2.1 and
+dav1d.COPYING; their sources, as built, are attached to each GitHub release
+that carries the app (ffmpeg-8.1.4.tar.xz, dav1d-1.5.5.tar.xz).
+
 The recovery words are the BIP39 English wordlist
 (internal/license/english.txt), unchanged from
 https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt (added in

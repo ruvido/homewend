@@ -702,7 +702,7 @@ const black = 40
 // frame is a video's first frame, or a picture's, from ffmpeg, scaled by
 // scale, an ffmpeg scale filter's first part.
 func frame(ctx context.Context, src, scale string) (image.Image, error) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := raw.Program("ffmpeg")
 	if err != nil {
 		return nil, fmt.Errorf("%w: it needs ffmpeg", ErrNoDecoder)
 	}

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/gen2brain/heic"
+
+	"github.com/ruvido/homewend/internal/raw"
 )
 
 // grid is a photo in tiles, as iPhones write them: each a picture of its own,
@@ -410,7 +412,7 @@ func (g *grid) decodeTile(data []byte, i int) (img image.Image, err error) {
 // byFFmpeg is the photo, not yet cut to its size, its tiles decoded as the
 // frames of the video stream.
 func (g *grid) byFFmpeg(ctx context.Context, stream []byte) (*image.YCbCr, error) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := raw.Program("ffmpeg")
 	if err != nil {
 		return nil, err
 	}

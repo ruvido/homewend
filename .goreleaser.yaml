@@ -30,11 +30,11 @@ release:
   draft: true
   replace_existing_draft: true
   # The desktop app, built before by the workflow, with the file its updater
-  # reads and LibRaw's source (NOTICE).
+  # reads and the sources of what it carries (NOTICE).
   extra_files: &desktop
     - glob: electron/dist/Homewend-linux-x86_64.AppImage
     - glob: electron/dist/latest-linux.yml
-    - glob: electron/engine/LibRaw-*.tar.gz
+    - glob: electron/engine/*.tar.*
 
 checksum:
   name_template: "{{ .ProjectName }}_checksums.txt"

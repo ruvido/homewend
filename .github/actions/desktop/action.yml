@@ -20,19 +20,28 @@ runs:
     # system with its own compiler (tools/libraw/build.sh).
     - shell: bash
       run: tools/libraw/build.sh
+    # ffmpeg, for the pictures of videos: on Linux alone, the app released.
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update && sudo apt-get install -y nasm meson ninja-build pkg-config
+        tools/ffmpeg/build.sh
     - shell: bash
       run: |
         (cd web && npm ci)
         cd electron && npm ci && npm run dist
     # What the app carries asks no version of the system's C library, whichever
-    # this system has, and the raw helper develops a file.
+    # this system has; the raw helper develops a file, and ffmpeg, the
+    # packaged one and no other, gives a video's frame and a HEIC's tiles.
     - if: runner.os == 'Linux'
       shell: bash
       run: |
-        electron/dist/*.AppImage --appimage-extract 'resources/homewend*' >/dev/null
+        electron/dist/*.AppImage --appimage-extract 'resources/*' >/dev/null
         cd squashfs-root/resources
-        if objdump -T homewend homewend-raw | grep GLIBC_; then exit 1; fi
+        if objdump -T homewend homewend-raw ffmpeg | grep GLIBC_; then exit 1; fi
         python3 "$GITHUB_WORKSPACE/tools/libraw/check.py" ./homewend-raw
+        ./ffmpeg -version # there and starting: without it the tests skip
+        PATH="$PWD:$PATH" go -C "$GITHUB_WORKSPACE" test -count=1 -run 'EveryKind|Grid|Photoshop' ./internal/thumb
     # The AppImage as people will run it, on a home with nothing in it: its
     # page is up within a minute.
     - if: runner.os == 'Linux'

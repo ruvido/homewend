@@ -7,28 +7,12 @@
 # own licence goes with it (LGPL-2.1, NOTICE).
 #
 # Usage: tools/libraw/build.sh
-# The tarball is downloaded into $TMPDIR/homewend-libraw unless it is already
-# there, and checked against its sha256 either way.
 set -eu
 
-version=0.21.5
-url="https://www.libraw.org/data/LibRaw-$version.tar.gz"
-sha256=a74a2e68303d3b9219f82318f935b28c5c4abd7f2c9f7dbf8faa4997c9038305
-
 here="$(cd "$(dirname "$0")" && pwd)"
-out="$here/../../electron/engine"
-work="${TMPDIR:-/tmp}/homewend-libraw"
-tarball="$work/LibRaw-$version.tar.gz"
-
-mkdir -p "$work" "$out"
-[ -f "$tarball" ] || curl -fsSL -o "$tarball" "$url"
-# sha256sum where there is one, shasum on macOS.
-if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
-echo "$sha256  $tarball" | $sum -c -
-rm -rf "$work/LibRaw-$version"
-tar -xzf "$tarball" -C "$work"
-src="$work/LibRaw-$version"
-jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+. "$here/../fetch.sh"
+fetch https://www.libraw.org/data/LibRaw-0.21.5.tar.gz \
+	a74a2e68303d3b9219f82318f935b28c5c4abd7f2c9f7dbf8faa4997c9038305
 make=make
 command -v make >/dev/null || make=mingw32-make
 
@@ -83,5 +67,3 @@ g++ -DLIBRAW_NOTHREADS -O3 -w $arch -I"$src" $static -o "$out/$exe" \
 strip "$out/$exe" 2>/dev/null || true
 cp "$src/LICENSE.LGPL" "$out/LibRaw.LICENSE.LGPL"
 cp "$src/COPYRIGHT" "$out/LibRaw.COPYRIGHT"
-# LibRaw's source, as built, goes with the release (NOTICE).
-cp "$tarball" "$out/"

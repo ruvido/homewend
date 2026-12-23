@@ -39,7 +39,10 @@
 					"homewend.exe",
 					"homewend-raw",
 					"homewend-raw.exe",
-					"LibRaw.*"
+					"LibRaw.*",
+					"ffmpeg",
+					"ffmpeg.*",
+					"dav1d.*"
 				]
 			}
 		],

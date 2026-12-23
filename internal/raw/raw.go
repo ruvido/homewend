@@ -262,18 +262,23 @@ func read(r *bufio.Reader) (*Image, *Meta, error) {
 	return &Image{Width: h.Width, Height: h.Height, Pix: pix}, &h.Meta, nil
 }
 
-// find finds the helper as the desktop app ships it, beside the engine, else
-// on the PATH, the way thumb finds ffmpeg.
+// find finds the helper.
 func find() (string, error) {
-	name := "homewend-raw"
+	p, err := Program("homewend-raw")
+	if err != nil {
+		return "", ErrNoHelper
+	}
+	return p, nil
+}
+
+// Program finds a program the desktop app ships, beside the engine, else on
+// the PATH, where the command line alone has it: the helper, and thumb's
+// ffmpeg.
+func Program(name string) (string, error) {
 	if exe, err := os.Executable(); err == nil {
-		beside := filepath.Join(filepath.Dir(exe), name)
-		if p, err := exec.LookPath(beside); err == nil {
+		if p, err := exec.LookPath(filepath.Join(filepath.Dir(exe), name)); err == nil {
 			return p, nil
 		}
 	}
-	if p, err := exec.LookPath(name); err == nil {
-		return p, nil
-	}
-	return "", ErrNoHelper
+	return exec.LookPath(name)
 }
