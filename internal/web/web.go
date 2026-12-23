@@ -128,8 +128,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		err = errors.Join(err, s.phones.shutdown(ctx))
 	}
 	s.jobs.StopAll()
-	// An import stops between two files: what is in stays in, the file
-	// being copied is copied again next time.
+	// An import stops between two files: the one being copied is finished
+	// first, and the rest come in next time.
 	<-s.importing.Stop()
 	// The dates from names and the links found end at their next photo.
 	return errors.Join(err, engine.StopBackground(ctx))
