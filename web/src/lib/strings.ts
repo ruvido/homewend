@@ -25,6 +25,7 @@ const mod = mac ? '⌘' : 'Ctrl+';
 
 export const text = {
 	brand: 'Homewend',
+	betaMark: 'Beta',
 	menu: 'Show or hide the sidebar',
 	importTitle: 'Import photos',
 	importWhere: 'Where are they?',
