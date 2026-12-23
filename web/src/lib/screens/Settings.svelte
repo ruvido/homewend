@@ -19,7 +19,7 @@
 	import PlanDialog from '#lib/components/PlanDialog.svelte';
 	import RestoreDialog from '#lib/components/RestoreDialog.svelte';
 	import { dayOf as on, daysLeft, planAction } from '#lib/license.js';
-	import { plan, lookLicense } from '#lib/license.svelte.js';
+	import { plan, lookLicense, onSale } from '#lib/license.svelte.js';
 	import { swap } from '#lib/motion.js';
 
 	const choices: { value: Theme; label: string; icon: IconName }[] = [
@@ -45,7 +45,7 @@
 		if (l.expires) return `${text.renews(on(l.expires))} · ${people}`;
 		return people;
 	});
-	const action = $derived(planAction(l, plan.prices.length > 0));
+	const action = $derived(planAction(l, onSale()));
 
 	// The page has no line for a failure: an engine that does not answer
 	// leaves what was shown.

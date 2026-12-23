@@ -9,6 +9,9 @@ import { ON_SALE } from './license.js';
  *  to buy. */
 export const plan = $state<{ license: License | null; unreached: boolean; prices: Price[] }>({ license: null, unreached: false, prices: [] });
 
+/** Whether there is a plan to buy now. */
+export const onSale = () => plan.prices.length > 0;
+
 export async function lookLicense() {
 	if (ON_SALE) getPlans().then((p) => (plan.prices = p.plans ?? []), () => {});
 	try {
