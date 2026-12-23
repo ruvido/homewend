@@ -209,6 +209,13 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			}
 		}
 		emit.Emit(progress.Event{Stage: progress.Copy, N: i + 1, Of: len(items), Name: filepath.Base(item.Path)})
+		// A preview of an original in already, not one picture with it.
+		if b, is := pairs.beside[item.Path]; is {
+			if err := catalog.givePreview(b.Key, root, &b.of, item.Marks, pairs.given); err != nil {
+				return done, err
+			}
+			item = item.besideIts(f.appNamed(item.Path), b.taken)
+		}
 		hash := item.Hash
 		if hash == "" {
 			var err error
@@ -258,8 +265,8 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			}
 			// A preview of an original in already: the original takes its
 			// marks and its look, as it does coming in after it.
-			if _, paired := pairs.original[item.Path]; paired && item.preview != nil {
-				if err := catalog.givePreview(key, root, item.preview, item.Marks, pairs.given); err != nil {
+			if o, paired := pairs.original[item.Path]; paired {
+				if err := catalog.givePreview(key, root, &o.of, item.Marks, pairs.given); err != nil {
 					return done, err
 				}
 			}
@@ -279,13 +286,18 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
+		shown, shows := pairs.shows[item.Path]
+		if shows {
+			item = shown.of.showOn(item)
+		}
 		if len(previews) > 0 {
 			item = previews[0].of.showOn(item)
 		}
 		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described}
 		// The app the photo came through, as its source said, else its name.
+		name := item.name()
 		if arrival.Capture.Origin == "" {
-			arrival.Capture.Origin = OriginOf("", filepath.Base(item.Path))
+			arrival.Capture.Origin = OriginOf("", name)
 		}
 		if dated {
 			arrival.Capture.When, arrival.Capture.Source = when, FromGiven
@@ -303,9 +315,9 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if shared != "" {
 			src, link = shared, true
 		}
-		placed, err := bringIn(src, filepath.Base(item.Path), hash, i, root, catalog, opt, link, how.Fits, arrival, tell)
+		placed, err := bringIn(src, name, hash, i, root, catalog, opt, link, how.Fits, arrival, tell)
 		if shared != "" && errors.Is(err, ErrNoLink) {
-			placed, err = bringIn(src, filepath.Base(item.Path), hash, i, root, catalog, opt, false, how.Fits, arrival, tell)
+			placed, err = bringIn(src, name, hash, i, root, catalog, opt, false, how.Fits, arrival, tell)
 		}
 		// Copied after all, or not placed: no second name of another's file.
 		if held.Elsewhere != "" && (err != nil || placed.Bytes > 0) {
@@ -318,6 +330,11 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		}
 		if err := replacePreviews(root, catalog, key, item.Path, previews, opt); err != nil {
 			return done, err
+		}
+		if shows {
+			if err := catalog.takeGiven(key, shown.Key); err != nil {
+				return done, err
+			}
 		}
 		if len(previews) > 0 {
 			done.Replaced++

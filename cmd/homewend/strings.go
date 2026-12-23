@@ -420,6 +420,8 @@ Examples:
 	"marked turned one":    "1 rotated",
 	"marked edited":        "%d edited",
 	"marked edited one":    "1 edited",
+	"beside":               "%d with their app's own picture beside them",
+	"beside one":           "1 with its app's own picture beside it",
 	"unapplied":            "%d with edits kept for later",
 	"unapplied one":        "1 with edits kept for later",
 	"verb keep":            "kept",

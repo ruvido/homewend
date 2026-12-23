@@ -27,7 +27,7 @@ export interface Crop {
 	h: number;
 	shape: Shape;
 }
-/** The curves, in the order they are drawn: that of the three channels, then each channel's (edit.md, "Curves"). */
+/** The curves: that of the three channels, and each channel's, drawn before it (edit.md, "Curves"). */
 export const channels = ['all', 'red', 'green', 'blue'] as const;
 export type Channel = (typeof channels)[number];
 /** A curve's points: light in and out, 0 to 255, ever farther to the right. */
@@ -353,7 +353,7 @@ void main() {
 	for (int i = 0; i < 3; i++) e[i] = enc(lin(c[i]) * gain[i]);
 	if (v[2] != 0.0 || v[3] != 0.0) e *= lift(max(max(e.r, e.g), e.b));
 	e = vec3(curve(e.r), curve(e.g), curve(e.b));
-	if (curved) for (int i = 0; i < 3; i++) e[i] = bend(i + 1, bend(0, e[i]));
+	if (curved) for (int i = 0; i < 3; i++) e[i] = bend(0, bend(i + 1, e[i]));
 	if (v[10] != 0.0) {
 		vec2 b = texture(base, uv).rg;
 		float d = dot(W, c) - (greyFirst ? b.r + (b.g - b.r) * v[9] : b.r), m = dot(W, e);

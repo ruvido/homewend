@@ -140,6 +140,33 @@ type Item struct {
 	preview *previewOf
 	// described: what its app knew of it beyond its marks (describedSchema).
 	described *Described
+	// beside: it is the preview the app here named drew of a photo in
+	// itself, a picture of its own next to it, as no edit draws the same.
+	beside string
+}
+
+// besideIts is item, a preview, as app's own picture beside its original: a
+// photo like any other, of no preview's record, so neither ever takes the
+// other's place. The heart is the original's; a photo the app rejected is
+// put away whole. It is of the moment its original was taken, zero not known,
+// whatever the app kept: the two are side by side.
+func (item Item) besideIts(app string, taken time.Time) Item {
+	item.beside, item.preview, item.Marks = app, nil, AppMarks{Archived: item.Marks.Archived}
+	if !taken.IsZero() {
+		item.Capture.When, item.Capture.Source, item.Capture.clock = taken, FromApp, true
+	}
+	return item
+}
+
+// name is the name item's file takes in the library: its own, or, of an
+// app's preview beside its original, one that says so.
+func (item Item) name() string {
+	base := filepath.Base(item.Path)
+	if item.beside == "" {
+		return base
+	}
+	ext := filepath.Ext(base)
+	return strings.TrimSuffix(base, ext) + " (" + item.beside + ")" + ext
 }
 
 // AppMarks is what a person set on a photo in another app, as this library

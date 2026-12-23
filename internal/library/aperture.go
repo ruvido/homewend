@@ -180,6 +180,18 @@ func (m apertureMarks) give(item *Item) {
 	}
 }
 
+// shownAs is m as v says it shows on its original: with the look an edit
+// draws there, and nothing left undrawn, the app's own picture beside it.
+func (m apertureMarks) shownAs(v showing) apertureMarks {
+	m.look = v.look
+	if m.described != nil {
+		d := *m.described
+		d.Applied = true
+		m.described = &d
+	}
+	return m
+}
+
 // notDrawn says of item that its adjustments are not drawn, when it has
 // some to draw.
 func (m apertureMarks) notDrawn(item *Item) {

@@ -178,6 +178,12 @@ func (f *Folder) appReader(path, root string) func(context.Context, string) erro
 	return nil
 }
 
+// appNamed is the app in whose library path is, "" for none.
+func (f Folder) appNamed(path string) string {
+	lib, _ := f.appOf(path)
+	return lib.App
+}
+
 // appOf is the app library of the folder that path is in, none when it is
 // in none.
 func (f Folder) appOf(path string) (AppLibrary, bool) {

@@ -6,14 +6,18 @@ package library
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/gen2brain/jpegn"
 
@@ -67,9 +71,7 @@ func sightOf(path string, look *edit.Look) sight {
 type glances map[sight]glance
 
 // glance sees the sights of want, on every core at once, and keeps them in
-// h: a look again does not see them twice. emit hears each seen, N of Of,
-// counted on from seenBefore, the pictures the look saw before, which grows
-// by those seen here: one count for the whole look.
+// h: a look again does not see them twice. seenBefore and emit are compare's.
 func (h Hashes) glance(ctx context.Context, want []sight, seenBefore *int, emit progress.Func) glances {
 	seen := glances{}
 	todo := map[sight]bool{}
@@ -82,33 +84,46 @@ func (h Hashes) glance(ctx context.Context, want []sight, seenBefore *int, emit 
 			todo[s] = true
 		}
 	}
+	compare(ctx, slices.Collect(maps.Keys(todo)), func(s sight) keptGlance {
+		if s.original {
+			g, ok := originalGlance(s.path, s.look)
+			return keptGlance{g, ok}
+		}
+		g, ok := previewGlance(s.path)
+		return keptGlance{g, ok}
+	}, func(s sight, g keptGlance) {
+		if g.ok {
+			seen[s] = g.g
+		}
+		h.keepGlance(s, g.g, g.ok)
+	}, seenBefore, emit)
+	return seen
+}
+
+// compare does do for each of todo, on every core at once, and gives each
+// answer to done, one at a time. emit hears each, N of Of, counted on from
+// seenBefore, which grows by them: one count for the whole look.
+func compare[T, R any](ctx context.Context, todo []T, do func(T) R, done func(T, R), seenBefore *int, emit progress.Func) {
 	type result struct {
-		s  sight
-		g  glance
-		ok bool
+		of T
+		r  R
 	}
-	next, results := make(chan sight), make(chan result)
+	next, results := make(chan T), make(chan result)
 	var wg sync.WaitGroup
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
-			for s := range next {
-				r := result{s: s}
-				if s.original {
-					r.g, r.ok = originalGlance(s.path, s.look)
-				} else {
-					r.g, r.ok = previewGlance(s.path)
-				}
-				results <- r
+			for t := range next {
+				results <- result{t, do(t)}
 			}
 		})
 	}
 	go func() {
 		defer close(next)
-		for s := range todo {
+		for _, t := range todo {
 			if ctx.Err() != nil {
 				return
 			}
-			next <- s
+			next <- t
 		}
 	}()
 	go func() {
@@ -118,14 +133,23 @@ func (h Hashes) glance(ctx context.Context, want []sight, seenBefore *int, emit 
 	from, n := *seenBefore, 0
 	*seenBefore += len(todo)
 	for r := range results {
-		if r.ok {
-			seen[r.s] = r.g
-		}
-		h.keepGlance(r.s, r.g, r.ok)
+		done(r.of, r.r)
 		n++
 		emit.Emit(progress.Event{Stage: progress.Compare, N: from + n, Of: from + len(todo)})
 	}
-	return seen
+}
+
+// fresh is what h knows of the file at path as it is now: only its size and
+// time when it knows nothing, or the file changed; nothing when it is gone.
+func (h Hashes) fresh(path string) readHash {
+	info, err := os.Stat(path)
+	if err != nil {
+		return readHash{}
+	}
+	if k, there := h[path]; there && info.Size() == k.size && info.ModTime().Equal(k.mod) {
+		return k
+	}
+	return readHash{size: info.Size(), mod: info.ModTime()}
 }
 
 // keptGlance is a glance kept in Hashes, and whether its picture was read.
@@ -137,33 +161,16 @@ type keptGlance struct {
 // glanced is the glance h kept of s, and whether its picture was read;
 // kept: h has one, of the file as it is and of s's look.
 func (h Hashes) glanced(s sight) (g glance, ok, kept bool) {
-	k, there := h[s.path]
-	if !there {
-		return glance{}, false, false
-	}
-	seen, there := k.glances[s.look]
-	if !there {
-		return glance{}, false, false
-	}
-	if info, err := os.Stat(s.path); err != nil || info.Size() != k.size || !info.ModTime().Equal(k.mod) {
-		return glance{}, false, false
-	}
-	return seen.g, seen.ok, true
+	seen, kept := h.fresh(s.path).glances[s.look]
+	return seen.g, seen.ok, kept
 }
 
 // keepGlance keeps in h the glance of s: a look again sees no picture
 // twice, a cropped original's either.
 func (h Hashes) keepGlance(s sight, g glance, ok bool) {
-	if h == nil {
+	k := h.fresh(s.path)
+	if h == nil || k.mod.IsZero() {
 		return
-	}
-	info, err := os.Stat(s.path)
-	if err != nil {
-		return
-	}
-	k, there := h[s.path]
-	if !there || info.Size() != k.size || !info.ModTime().Equal(k.mod) {
-		k = readHash{size: info.Size(), mod: info.ModTime()}
 	}
 	if k.glances == nil {
 		k.glances = map[edit.Look]keptGlance{}
@@ -191,6 +198,17 @@ func (seen glances) same(preview, original sight, sized bool) bool {
 		o = o.turned()
 	}
 	return false
+}
+
+// match is whether the preview is of the original (same), and whether as one
+// picture with it. A preview its app drew over may look like no other photo's
+// and not like its original either: one of the very size the app kept, with
+// a look, is its original's all the same, and stays beside it.
+func (seen glances) match(preview, original sight, sized bool, look *edit.Look) (is, alike bool) {
+	if seen.same(preview, original, sized) {
+		return true, true
+	}
+	return sized && look != nil, false
 }
 
 // previewGlance is the glance of an app's preview: of the thumbnail
@@ -381,3 +399,182 @@ func picturedIn(img image.Image) image.Rectangle {
 // barBlack is the brightest a black bar is, JPEG's noise included (as
 // package thumb measured its own: 33 the brightest of 38).
 const barBlack = 40
+
+// Picture gives the photo at path as it is shown, upright and in sRGB, its
+// long edge size px or a little more: package thumb's, which reads this one
+// and sets it. Nil, an app's look is held against no preview.
+var Picture func(ctx context.Context, path string, size int) (image.Image, error)
+
+// drawing is a version's look on its original, to be held against the
+// app's own preview of it.
+type drawing struct {
+	preview, original string
+	marks             apertureMarks
+	alike             bool // the two were seen to be one picture (glances.match)
+}
+
+// showing is how an original is shown: the look an edit draws on it, nil for
+// none, and whether the app's preview comes in beside it.
+type showing struct {
+	look   *edit.Look
+	beside bool
+}
+
+// drawnNear is the most a look drawn here is from the app's preview, the mean
+// of the channels' differences, of 255, for the two to be one picture.
+// Measured 23/12 on two Aperture libraries: versions Aperture only framed,
+// where nothing but two decoders differ, are up to 8.7 off, nine in ten under
+// 5; those with tools fall in two heaps, 182 under 7 and 77 past 10, with 14
+// between.
+const drawnNear = 8
+
+// drawnSide is the long side, in cells, of the grid two pictures are held
+// against each other on: past a preview's compression, short of its detail.
+const drawnSide = 128
+
+// drawnKey is what a showing is of, in Hashes, beside the preview's own file.
+type drawnKey struct {
+	original string
+	size     int64
+	mod      time.Time
+	look     edit.Look
+	alike    bool
+}
+
+// asDrawn holds each look with tools against its preview, on every core at
+// once, and keeps what it found in h: a look again draws none twice. A look
+// that is not drawn whole (edit.Look.Partly), or is far from the preview, or
+// whose pictures do not read, has the preview beside it; one no nearer than
+// the file as it came is only framed. A look that only frames is as it is:
+// its picture was compared (glances.same). emit hears each, counted on from
+// seenBefore, as glance's.
+func (h Hashes) asDrawn(ctx context.Context, want []drawing, seenBefore *int, emit progress.Func) map[string]showing {
+	out := map[string]showing{}
+	keys := map[string]drawnKey{}
+	var todo []drawing
+	for _, d := range want {
+		look := d.marks.look
+		if look == nil || !look.Tuned() && !look.Partly {
+			out[d.preview] = showing{look, !d.alike}
+			continue
+		}
+		key := drawnKey{original: d.original, look: *look, alike: d.alike}
+		now := h.fresh(d.original)
+		key.size, key.mod = now.size, now.mod
+		keys[d.preview] = key
+		if v, kept := h.fresh(d.preview).drawn[key]; kept {
+			out[d.preview] = v
+			continue
+		}
+		todo = append(todo, d)
+	}
+	compare(ctx, todo, func(d drawing) showing { return d.judge(ctx) }, func(d drawing, v showing) {
+		// Nothing to draw: the file as it is, turned as the app turned it.
+		if v.look != nil && v.look.Framed() == (edit.Look{W: 1, H: 1, Aspect: v.look.Aspect}) && !v.look.Tuned() {
+			v.look = nil
+		}
+		out[d.preview] = v
+		if k := h.fresh(d.preview); h != nil && !k.mod.IsZero() {
+			if k.drawn == nil {
+				k.drawn = map[drawnKey]showing{}
+			}
+			k.drawn[keys[d.preview]] = v
+			h[d.preview] = k
+		}
+	}, seenBefore, emit)
+	return out
+}
+
+// judge is d's showing.
+func (d drawing) judge(ctx context.Context) showing {
+	look := *d.marks.look
+	if Picture == nil {
+		return showing{&look, look.Partly || !d.alike}
+	}
+	whole, framed, err := d.apart(ctx)
+	switch {
+	case errors.Is(err, errNotDrawn):
+		return showing{nil, true}
+	case err != nil: // a picture that does not read
+		return showing{&look, true}
+	case whole < framed:
+		return showing{&look, look.Partly || !d.alike || whole > drawnNear}
+	}
+	framing := look.Framed()
+	return showing{&framing, true}
+}
+
+// errNotDrawn is a look no edit draws on a file: one mirrored.
+var errNotDrawn = errors.New("the look is not drawn on the file")
+
+// apart is how far from the preview the original is with d's whole look, and
+// with its frame alone.
+func (d drawing) apart(ctx context.Context) (whole, framed float64, err error) {
+	original, err := Picture(ctx, d.original, 4*drawnSide)
+	if err != nil {
+		return 0, 0, err
+	}
+	preview, err := Picture(ctx, d.preview, 4*drawnSide)
+	if err != nil {
+		return 0, 0, err
+	}
+	far := func(l edit.Look) (float64, error) {
+		m := d.marks
+		m.look = &l
+		upright, turn, ok := m.drawnOn(d.original)
+		if !ok {
+			return 0, errNotDrawn
+		}
+		data, err := edit.Onto("{}", *upright, turn)
+		if err != nil {
+			return 0, errNotDrawn
+		}
+		e, err := edit.Parse([]byte(data))
+		if err != nil {
+			return 0, errNotDrawn
+		}
+		return apart(edit.Draw(original, e), preview), nil
+	}
+	if whole, err = far(*d.marks.look); err != nil {
+		return 0, 0, err
+	}
+	framed, err = far(d.marks.look.Framed())
+	return whole, framed, err
+}
+
+// apart is how far two pictures of one frame are: the mean difference of
+// their channels, of 255, on a grid drawnSide on its long side.
+func apart(a, b image.Image) float64 {
+	w, h := a.Bounds().Dx(), a.Bounds().Dy()
+	if w > h {
+		w, h = drawnSide, max(drawnSide*h/w, 1)
+	} else {
+		w, h = max(drawnSide*w/h, 1), drawnSide
+	}
+	of, to := cells(a, w, h), cells(b, w, h)
+	sum := 0.0
+	for i := range of {
+		sum += math.Abs(of[i] - to[i])
+	}
+	return sum / float64(len(of))
+}
+
+// cells are the means of img's R, G and B in each cell of a grid of w by h.
+func cells(img image.Image, w, h int) []float64 {
+	b := img.Bounds()
+	sum, n := make([]float64, 3*w*h), make([]float64, w*h)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			i := (y-b.Min.Y)*h/b.Dy()*w + (x-b.Min.X)*w/b.Dx()
+			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			sum[3*i] += float64(c.R)
+			sum[3*i+1] += float64(c.G)
+			sum[3*i+2] += float64(c.B)
+			n[i]++
+		}
+	}
+	for i := range sum {
+		sum[i] /= max(n[i/3], 1)
+	}
+	return sum
+}

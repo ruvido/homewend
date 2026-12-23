@@ -10,13 +10,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -92,6 +90,13 @@ type aperture3Preview struct {
 	master apertureMaster
 	kept   KeptFile
 	marks  apertureMarks
+	// original: the path of its original in the library's own Masters; ""
+	// when that is elsewhere, to be found.
+	original string
+	// shown: it is of the version its original is shown as, whose marks and
+	// look marks are.
+	shown bool
+	app   string
 	// film: it is a reference movie, which holds no pictures of its own: it
 	// never comes in, with its original or without (Folder.Missing).
 	film *movieFacts
@@ -163,9 +168,15 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 			f.Items = append(f.Items, item)
 		case part == "Previews" && !strings.HasPrefix(entry.Name(), "thumb_"):
 			o := versions.originals[filepath.Base(filepath.Dir(path))]
-			if o == nil || o.trashed || o.managed != "" && exists(filepath.Join(dir, "Masters", filepath.FromSlash(o.managed))) {
-				// A version unknown, or its original here: its preview is
-				// Aperture's own, kept.
+			original := ""
+			if o != nil && o.managed != "" {
+				if original = filepath.Join(dir, "Masters", filepath.FromSlash(o.managed)); !exists(original) {
+					original = ""
+				}
+			}
+			if o == nil || o.trashed || original != "" && (o.marks.look == nil || o.marks.version != filepath.Base(filepath.Dir(path))) {
+				// A version unknown, or its original here and shown as it
+				// is: its preview is Aperture's own, kept.
 				f.Kept = append(f.Kept, kept)
 				return nil
 			}
@@ -176,7 +187,8 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 			f.aperture3 = append(f.aperture3, aperture3Preview{
 				item: Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks(),
 					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.look, o.marks.version}, described: o.marks.drawn()},
-				master: o.apertureMaster, kept: kept, marks: o.marks, film: film,
+				master: o.apertureMaster, kept: kept, marks: o.marks, film: film, original: original, app: app,
+				shown: o.marks.version == filepath.Base(filepath.Dir(path)),
 			})
 		default:
 			f.Kept = append(f.Kept, kept)
@@ -191,10 +203,11 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 // resolveAperture3 takes in, of the previews of the folder's Aperture 3
 // libraries, those whose original is nowhere in the folder: in their
 // library's Masters or anywhere outside the libraries, by its name and its
-// size or date (apertureMaster.is), and its picture (glances.same). The
-// others are kept with the library's files; an original found, given no
-// marks, takes those of its version, and its albums. A reference movie is
-// kept whatever is found: its original is told by its frame and length
+// size or date (apertureMaster.is), and its picture (glances.same). An
+// original found, given no marks, takes those of its version, and its
+// albums; its preview is kept with the library's files, or comes in beside
+// it when no edit draws what the app did (Hashes.asDrawn). A reference movie
+// is kept whatever is found: its original is told by its frame and length
 // (movieFacts.filmOf), having no picture to compare, and one nowhere in the
 // folder is missing.
 func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
@@ -216,6 +229,9 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	var want []sight
 	for n, p := range f.aperture3 {
 		candidates[n] = map[string]bool{}
+		if p.original != "" {
+			continue
+		}
 		paths := slices.Clone(others[p.master.name])
 		for _, i := range items[p.master.name] {
 			paths = append(paths, f.Items[i].Path)
@@ -234,18 +250,51 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 		}
 	}
 	seen := hashes.glance(ctx, want, &f.compared, f.emit)
+	// The items each preview's original is, and those to hold it against.
+	originals := make([][]int, len(f.aperture3))
+	found := make([]bool, len(f.aperture3))
+	var drawings []drawing
 	for n, p := range f.aperture3 {
-		is := func(path string) bool {
-			sized, matched := candidates[n][path]
-			return matched && (p.film != nil || seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sized))
-		}
-		found := slices.ContainsFunc(others[p.master.name], is)
-		for _, i := range items[p.master.name] {
-			if !is(f.Items[i].Path) {
-				continue
+		// Whether path is its original, and one picture with it.
+		of := func(path string) (is, alike bool) {
+			if p.original != "" {
+				return path == p.original, true
 			}
-			found = true
-			if f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil {
+			if sized, matched := candidates[n][path]; matched && p.film == nil {
+				return seen.match(sight{path: p.item.Path}, sightOf(path, p.marks.look), sized, p.marks.look)
+			} else {
+				return matched, true
+			}
+		}
+		is := func(path string) bool { is, _ := of(path); return is }
+		found[n] = p.original != "" || slices.ContainsFunc(others[p.master.name], is)
+		for _, i := range items[p.master.name] {
+			if is(f.Items[i].Path) {
+				found[n] = true
+				originals[n] = append(originals[n], i)
+			}
+		}
+		if len(originals[n]) > 0 && p.shown && p.film == nil {
+			original := f.Items[originals[n][0]].Path
+			_, alike := of(original)
+			drawings = append(drawings, drawing{p.item.Path, original, p.marks, alike})
+		}
+	}
+	drawn := hashes.asDrawn(ctx, drawings, &f.compared, f.emit)
+	// The originals with a preview beside them: one each, of two libraries
+	// that both had it.
+	beside := map[int]bool{}
+	for n, p := range f.aperture3 {
+		if !found[n] && p.film == nil {
+			f.Items = append(f.Items, p.item)
+			continue
+		}
+		v, judged := drawn[p.item.Path]
+		if judged {
+			p.marks = p.marks.shownAs(v)
+		}
+		for _, i := range originals[n] {
+			if p.original != "" || f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil {
 				p.marks.give(&f.Items[i])
 			}
 			for _, album := range p.item.Albums {
@@ -254,24 +303,28 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 				}
 			}
 		}
-		if found || p.film != nil {
-			f.Kept = append(f.Kept, p.kept)
-			if name := filepath.Base(p.item.Path); !found && !slices.Contains(f.Missing, name) {
-				f.Missing = append(f.Missing, name)
+		if v.beside && !beside[originals[n][0]] {
+			for _, i := range originals[n] {
+				beside[i] = true
 			}
-		} else {
-			f.Items = append(f.Items, p.item)
+			taken, _, _ := cameraDate(f.Items[originals[n][0]].Path)
+			f.Items = append(f.Items, p.item.besideIts(p.app, taken))
+			continue
+		}
+		f.Kept = append(f.Kept, p.kept)
+		if name := filepath.Base(p.item.Path); !found[n] && !slices.Contains(f.Missing, name) {
+			f.Missing = append(f.Missing, name)
 		}
 	}
 	f.aperture3 = nil
 }
 
-// onlyPreview is whether path, an item of f, is the preview of an
-// Apple app's library: the only copy of a photo.
-func (f Folder) onlyPreview(path string) bool {
-	lib, ok := f.appOf(path)
-	part, _, _ := strings.Cut(relativeTo(lib.Root, path), "/")
-	return ok && lib.App != GoogleTakeout && part == "Previews"
+// onlyPreview is whether item, one of f's, is the preview of an Apple app's
+// library with no original beside it: the only copy of a photo.
+func (f Folder) onlyPreview(item Item) bool {
+	lib, ok := f.appOf(item.Path)
+	part, _, _ := strings.Cut(relativeTo(lib.Root, item.Path), "/")
+	return ok && item.beside == "" && lib.App != GoogleTakeout && part == "Previews"
 }
 
 // aperture3Versions are an Aperture 3 library's originals by its versions'
@@ -398,7 +451,8 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 				d.Latitude, d.Longitude = &lat.Float64, &lon.Float64
 			}
 			d.Adjustments = adjustments[version.String]
-			o.marks.look, d.Applied = apertureLook(d.Adjustments, float64(width.Int64), float64(height.Int64))
+			o.marks.look = apertureLook(d.Adjustments, float64(width.Int64), float64(height.Int64))
+			d.Applied = o.marks.look == nil || !o.marks.look.Partly
 			o.marks.described = &d
 		}
 		if when := cocoaTime(date.Float64); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
@@ -470,87 +524,6 @@ func aperture3Adjustments(db *sql.DB) (map[string][]Adjustment, error) {
 		out[version.String] = append(out[version.String], a)
 	}
 	return out, rows.Err()
-}
-
-// apertureLook is how an edit draws a version's adjustments on its file's
-// picture of w by h px as its camera wrote it, before its own EXIF
-// orientation (apertureMarks.drawnOn turns it upright); nil when there are
-// none to; ok is false when one is on that no edit draws as Aperture did.
-// Each was measured against Aperture's own previews of a library of 2013:
-//
-//   - Straighten (inputRotation, degrees anticlockwise) tilts the picture
-//     and keeps of it the largest frame of its shape; the edit's tilt goes
-//     by half degrees, the nearest is taken.
-//   - Crop (inputXOrigin, inputYOrigin, inputWidth, inputHeight) keeps a
-//     frame, in px from the bottom left corner of what the tilt drew: the
-//     whole tilted picture, past its corners.
-//   - Exposure (inputEV) is in stops, the edit's Exposure in quarters of a
-//     hundredth of 4 stops; one that also recovers, brightens or sets the
-//     black point is another curve.
-//   - Black & White (RKChannelMixerOperation of inputType 6) is BlackWhite
-//     with its light mixed of inputRValue, inputGValue and inputBValue
-//     per cent of the linear R, G and B (29.9, 58.7 and 11.4 in most), not
-//     of W's shares.
-//
-// Its raw decoding is no adjustment: this library develops a raw file its
-// own way; nor is one that changes nothing (idle).
-func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
-	look, drawn := edit.Whole, false
-	look.Aspect = w / h
-	// The tilt's sine and cosine, none until a straighten.
-	sin, cos := 0.0, 1.0
-	cropped := false
-	for _, a := range adjustments {
-		if !a.On || rawDecoding[a.Name] || a.idle() {
-			continue
-		}
-		drawn = true
-		switch a.Name {
-		case "RKStraightenCropOperation":
-			tilt := a.input("inputRotation")
-			if look.Angle = int(math.Round(-2 * tilt)); cropped || look.Angle < -90 || look.Angle > 90 {
-				return nil, false
-			}
-			// The largest frame of the picture's shape the tilt keeps whole.
-			sin, cos = math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
-			k := min(w/(w*cos+h*sin), h/(w*sin+h*cos))
-			look.W, look.H = k, k
-		case "RKCropOperation":
-			x, y, cw, ch := a.input("inputXOrigin"), a.input("inputYOrigin"), a.input("inputWidth"), a.input("inputHeight")
-			bw, bh := w*cos+h*sin, w*sin+h*cos
-			if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= bw+0.5 && y+ch <= bh+0.5) {
-				return nil, false
-			}
-			// Its centre from the tilted picture's, along the tilt, onto
-			// the picture.
-			dx, dy := x+cw/2-bw/2, bh/2-y-ch/2
-			s, c := math.Sincos(math.Pi / 360 * float64(look.Angle))
-			look.X, look.Y = (c*dx+s*dy)/w, (-s*dx+c*dy)/h
-			look.W, look.H = cw/w, ch/h
-			cropped = true
-		case "RKExposureOperation":
-			ev := a.input("inputEV")
-			if a.exposesMore() || !(math.Abs(ev) <= 4) {
-				return nil, false
-			}
-			look.Exposure = int(math.Round(25 * ev))
-		case "RKChannelMixerOperation":
-			look.Mix = [3]float64{a.input("inputRValue") / 100, a.input("inputGValue") / 100, a.input("inputBValue") / 100}
-			if a.input("inputType") != 6 || look.Mix == ([3]float64{}) || !(max(math.Abs(look.Mix[0]), math.Abs(look.Mix[1]), math.Abs(look.Mix[2])) <= 2) {
-				return nil, false
-			}
-		default:
-			return nil, false
-		}
-	}
-	// A master of no size known: nothing is drawn on it.
-	if drawn && !(w > 0 && h > 0) {
-		return nil, false
-	}
-	if !drawn || look == (edit.Look{W: 1, H: 1, Aspect: look.Aspect}) {
-		return nil, true
-	}
-	return &look, true
 }
 
 // aperture3Words are the keywords, title, caption, other IPTC fields and

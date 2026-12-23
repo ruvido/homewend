@@ -593,6 +593,8 @@ export interface ImportPlan extends Counts {
 	archived?: number;
 	turned?: number;
 	edited?: number;
+	/** Of those to copy, the app's own pictures of photos it changed as no edit here draws, each beside its photo. */
+	beside?: number;
 	/** Of those, the photos whose app edits come in kept, not drawn. */
 	unapplied?: number;
 	/** Of those to copy with no camera's date, how many each source dates. */

@@ -102,14 +102,28 @@ func (c *Catalog) keepGiven(k Key, version string) error {
 
 // pairs are the files of a folder the library knows as previews and
 // originals of each other, by path: an original whose previews are in the
-// library (replaces), and a preview whose original is (original). given
-// are the versions that gave their marks to a photo already, by its hash
-// and the version (keepGiven), read once when there is a preview of an
-// original in.
+// library (replaces), and a preview whose original is (original). Two that
+// are not one picture when the original is drawn as the app had it
+// (Hashes.asDrawn) stay two photos: an original new to the library is shown
+// as its preview there says (shows), and a new preview comes in beside its
+// original there (beside), which takes its marks and what an edit draws of
+// its look. given are the versions that gave their marks to a photo
+// already, by its hash and the version (keepGiven), read once when there is
+// a preview of an original in.
 type pairs struct {
 	replaces map[string][]libraryPreview
-	original map[string]Key
+	original map[string]libraryOriginal
+	shows    map[string]libraryPreview
+	beside   map[string]libraryOriginal
 	given    map[[2]string]bool
+}
+
+// libraryOriginal is a photo of the library a new preview is of, and what
+// the preview says of it.
+type libraryOriginal struct {
+	Key
+	of    previewOf
+	taken time.Time
 }
 
 // libraryPreview is a photo of the library that came in as a preview.
@@ -123,7 +137,7 @@ type libraryPreview struct {
 // (glances.same, seen once in hashes): a name alone is no proof. The
 // library is read once for all of them.
 func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, hashes Hashes, emit progress.Func) (pairs, error) {
-	p := pairs{replaces: map[string][]libraryPreview{}, original: map[string]Key{}}
+	p := pairs{replaces: map[string][]libraryPreview{}, original: map[string]libraryOriginal{}, shows: map[string]libraryPreview{}, beside: map[string]libraryOriginal{}}
 	if c == nil {
 		return p, nil
 	}
@@ -136,7 +150,9 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	type match struct {
 		preview, original sight
 		sized             bool // of the size the app kept
-		pair              func()
+		of                previewOf
+		key               *Key // of the preview, when it is the library's
+		pair              func(of previewOf, beside bool)
 	}
 	var matches []match
 	originals, previews := map[string][]int{}, map[string][]int{}
@@ -185,8 +201,12 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 			for _, i := range originals[lp.of.name] {
 				path := f.Items[i].Path
 				if is, sized := lp.of.is(path); is {
-					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), sized, func() {
-						p.replaces[path] = append(p.replaces[path], lp)
+					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), sized, lp.of, &lp.Key, func(of previewOf, beside bool) {
+						if beside {
+							p.shows[path] = libraryPreview{lp.Key, of}
+						} else {
+							p.replaces[path] = append(p.replaces[path], lp)
+						}
 					}})
 				}
 			}
@@ -196,8 +216,15 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 		}
 	}
 	if len(masters) > 0 {
-		if err := c.originalsOf(f, masters, root, profile, previews, func(preview, original sight, sized bool, k Key) {
-			matches = append(matches, match{preview, original, sized, func() { p.original[preview.path] = k }})
+		if err := c.originalsOf(f, masters, root, profile, previews, func(preview, original sight, sized bool, o libraryOriginal) {
+			matches = append(matches, match{preview, original, sized, o.of, nil, func(of previewOf, beside bool) {
+				o.of = of
+				if beside {
+					p.beside[preview.path] = o
+				} else {
+					p.original[preview.path] = o
+				}
+			}})
 		}); err != nil {
 			return p, err
 		}
@@ -210,12 +237,36 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	if err := ctx.Err(); err != nil {
 		return p, err
 	}
+	var drawings []drawing
+	matched := matches[:0]
 	for _, m := range matches {
-		if seen.same(m.preview, m.original, m.sized) {
-			m.pair()
+		is, alike := seen.match(m.preview, m.original, m.sized, m.of.look)
+		if !is {
+			continue
 		}
+		if m.of.look == nil && m.key != nil {
+			// One in before this program drew what its app did says so.
+			d, err := c.DescribedOf(*m.key)
+			if err != nil {
+				return p, err
+			}
+			if d.Unapplied() {
+				m.of.look = &edit.Look{W: 1, H: 1, Partly: true}
+			}
+		}
+		drawings = append(drawings, drawing{m.preview.path, m.original.path, m.of.marks(), alike})
+		matched = append(matched, m)
 	}
-	if len(p.original) == 0 {
+	drawn := hashes.asDrawn(ctx, drawings, &f.compared, emit)
+	if err := ctx.Err(); err != nil {
+		return p, err
+	}
+	for _, m := range matched {
+		v := drawn[m.preview.path]
+		m.of.look = v.look
+		m.pair(m.of, v.beside)
+	}
+	if len(p.original)+len(p.beside) == 0 {
 		return p, nil
 	}
 	p.given = map[[2]string]bool{}
@@ -241,8 +292,8 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 // originalsOf finds the library's photos of the names of masters, no
 // previews themselves, of the size or date the previews of f (by name,
 // previews) say: each given to match, as two sights, whether of the size,
-// and its key.
-func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, previews map[string][]int, match func(preview, original sight, sized bool, k Key)) error {
+// its key, and that preview.
+func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, previews map[string][]int, match func(preview, original sight, sized bool, o libraryOriginal)) error {
 	list, err := json.Marshal(masters)
 	if err != nil {
 		return err
@@ -264,8 +315,12 @@ func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, 
 		for _, i := range previews[name] {
 			item := f.Items[i]
 			m := item.preview.apertureMaster
+			o := libraryOriginal{Key: k, of: *item.preview}
+			if taken.Valid {
+				o.taken = time.Unix(taken.Int64, 0).UTC()
+			}
 			if sized := m.sized(bytes); sized || taken.Valid && !m.taken.IsZero() && taken.Int64 == m.taken.Unix() {
-				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), sized, k)
+				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), sized, o)
 			}
 		}
 	}
@@ -465,6 +520,15 @@ func carryEdit(catalog *Catalog, into Key, path string, previews []libraryPrevie
 	return nil
 }
 
+// takeGiven has the photo into take what marks from, a preview of it, was
+// given: the versions that gave them give nothing again.
+func (c *Catalog) takeGiven(into, from Key) error {
+	_, err := c.exec(`INSERT OR IGNORE INTO marks_given SELECT o.id, g.version FROM marks_given g
+		JOIN library_photos p ON p.id = g.photo JOIN library_photos o ON o.hash = ? AND o.profile = ?
+		WHERE p.hash = ? AND p.profile = ?`, into.Hash, into.Profile, from.Hash, from.Profile)
+	return err
+}
+
 // showOn is item, the original of the preview p, shown as the app showed
 // it: given the turn and look drawn in the preview, when it has no turn or
 // edit of its own; its heart and archive kept.
@@ -514,22 +578,3 @@ func (c *Catalog) givePreview(k Key, root string, p *previewOf, m AppMarks, give
 
 // marks are what p says of its version's turn and look.
 func (p previewOf) marks() apertureMarks { return apertureMarks{rotation: p.rotation, look: p.look} }
-
-// unappliedOn is whether the original at path, put in the place of
-// previews, comes in without the app's adjustments drawn: those of the
-// first preview the app said anything of, as carryDescribed gives it.
-func (c *Catalog) unappliedOn(previews []libraryPreview, path string) (bool, error) {
-	for _, lp := range previews {
-		d, err := c.DescribedOf(lp.Key)
-		if err != nil {
-			return false, err
-		}
-		if d.Empty() {
-			continue
-		}
-		look, _, _ := lp.of.marks().drawnOn(path)
-		d.Applied = look != nil
-		return d.Unapplied(), nil
-	}
-	return false, nil
-}

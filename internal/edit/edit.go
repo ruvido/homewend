@@ -49,7 +49,7 @@ type Edit struct {
 	// mix: the shares of R, G and B in BlackWhite's light, when not W's;
 	// only with BlackWhite, which alone it changes.
 	mix    [3]float32
-	curves [4]points // by curveNames
+	curves Curves
 }
 
 // crop is the frame kept; the zero one keeps the whole photo.

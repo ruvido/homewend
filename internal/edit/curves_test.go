@@ -53,8 +53,8 @@ func TestCurveColours(t *testing.T) {
 	for _, v := range []struct{ adjust, curves, want string }{
 		{"", all, "0,0,0 43,26,13 116,116,116 113,152,133 225,178,141 63,120,236 242,43,205 255,255,255"},
 		{"", blue, "0,0,20 60,40,37 117,117,119 115,140,128 204,158,132 80,120,206 230,60,172 255,255,235"},
-		{"", three, "0,0,20 4,26,31 107,116,118 103,152,132 255,178,139 33,120,219 255,43,193 255,255,235"},
-		{`"Exposure":25`, three, "0,0,20 41,41,37 202,182,174 197,216,189 255,229,195 95,188,230 255,69,221 255,255,235"},
+		{"", three, "0,0,13 18,26,24 103,116,118 99,152,133 243,178,140 40,120,226 255,43,196 255,255,245"},
+		{`"Exposure":25`, three, "0,0,13 46,41,31 195,182,175 191,216,192 255,229,198 92,188,239 255,69,229 255,255,245"},
 	} {
 		got := Draw(src, parsed(t, `{"adjust":{`+v.adjust+`},"tools":2,"curves":{`+v.curves+`}}`))
 		for i, want := range colours(t, v.want) {
@@ -125,5 +125,51 @@ func TestCurvesRead(t *testing.T) {
 		if got, err := Adjusted([]byte(`{"adjust":{"Warmth":5},"tools":2,`+curves+`}`), p); err != nil || string(got) != want {
 			t.Errorf("preset %s: %s %v", preset, got, err)
 		}
+	}
+}
+
+// A look's curves are written with few points and read back the same, and the
+// person's own come after them.
+func TestCurvesOfALook(t *testing.T) {
+	shape := func(x float64) float64 { return min(max((x-0.1)*1.3-0.1*math.Sin(9*x), 0), 1) }
+	dark := func(x float64) float64 { return x * x }
+	c := CurvesOf([4]func(float64) float64{shape, nil, nil, dark})
+	if c[0].n > 12 || c[1].n != 0 {
+		t.Errorf("%d points for all, %d for red", c[0].n, c[1].n)
+	}
+	off := func(p points, f func(float64) float64) (most float64) {
+		for i, v := range p.table() {
+			most = max(most, 255*math.Abs(v-f(float64(i)/255)))
+		}
+		return most
+	}
+	if a, b := off(c[0], shape), off(c[3], dark); a > 1.6 || b > 1.6 {
+		t.Errorf("off by %.2f and %.2f of 255", a, b)
+	}
+	data, err := c.MarshalJSON()
+	var back Curves
+	if err != nil || back.UnmarshalJSON(data) != nil || back != c {
+		t.Errorf("%s read back %+v", data, back)
+	}
+	look := Look{W: 1, H: 1, Aspect: 1.5, Vibrance: 20, Curves: c}
+	src := scene(40, 30)
+	draw := func(img image.Image, data string) *image.NRGBA { return Draw(img, parsed(t, data)) }
+	for _, own := range []string{`{"all":[[0,20],[255,240]]}`, `{"green":[[0,0],[90,130],[255,255]]}`} {
+		edited := `{"adjust":{},"tools":2,"curves":` + own + `}`
+		curved := Look{W: 1, H: 1, Aspect: 1.5, Curves: c}
+		first, _ := Onto("{}", curved, 0)
+		both, err := Onto(edited, curved, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := draw(src, both), draw(draw(src, first), edited)
+		for y := range 30 {
+			for x := range 40 {
+				near(t, own, got.NRGBAAt(x, y), want.NRGBAAt(x, y), 5)
+			}
+		}
+	}
+	if out, err := Onto(`{"adjust":{"Vibrance":90},"tools":2}`, look, 0); err != nil || parsed(t, out).adjust[vibrance] != 100 || parsed(t, out).curves != c {
+		t.Errorf("%s %v", out, err)
 	}
 }

@@ -163,15 +163,10 @@ func Make(ctx context.Context, src, dst string, size int, e edit.Edit, small ...
 	if !e.None() {
 		from = drawnFrom(src, size, e)
 	}
-	img, colours, err := decode(ctx, src, from)
+	img, err := picture(ctx, src, from)
 	if err != nil {
 		return err
 	}
-	if img.Bounds().Empty() {
-		return fmt.Errorf("%w: %s is empty", ErrNoDecoder, src)
-	}
-	// Scaled first: there are fewer pixels to convert.
-	img = upright(colours.toSRGB(fit(img, from)), library.Orientation(src))
 	drawn := img
 	if !e.None() {
 		drawn = fit(rgba(edit.Draw(img, e)), size)
@@ -184,6 +179,32 @@ func Make(ctx context.Context, src, dst string, size int, e edit.Edit, small ...
 		save(s, fit(img, Size), quality, false)
 	}
 	return nil
+}
+
+// picture is src as it is shown with no edit, its long edge size at most:
+// upright, in sRGB.
+func picture(ctx context.Context, src string, size int) (image.Image, error) {
+	img, colours, err := decode(ctx, src, size)
+	if err != nil {
+		return nil, err
+	}
+	if img.Bounds().Empty() {
+		return nil, fmt.Errorf("%w: %s is empty", ErrNoDecoder, src)
+	}
+	// Scaled first: there are fewer pixels to convert.
+	return upright(colours.toSRGB(fit(img, size)), library.Orientation(src)), nil
+}
+
+// The import holds an app's edits against its previews (library.Picture).
+func init() {
+	library.Picture = func(ctx context.Context, src string, size int) (img image.Image, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("decoding %s: %v", src, r)
+			}
+		}()
+		return picture(ctx, src, size)
+	}
 }
 
 // save writes img at dst as a JPEG of quality q, or a WebP where Path keeps

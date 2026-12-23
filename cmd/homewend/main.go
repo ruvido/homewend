@@ -1170,7 +1170,7 @@ func carried(plan library.ImportPlan) string {
 	for _, c := range []struct {
 		n   int
 		key string
-	}{{plan.Hearts, "hearts"}, {plan.Archived, "marked archived"}, {plan.Turned, "marked turned"}, {plan.Edited, "marked edited"}, {plan.Unapplied, "unapplied"}} {
+	}{{plan.Hearts, "hearts"}, {plan.Archived, "marked archived"}, {plan.Turned, "marked turned"}, {plan.Edited, "marked edited"}, {plan.Beside, "beside"}, {plan.Unapplied, "unapplied"}} {
 		if c.n > 0 {
 			parts = append(parts, counted(c.n, c.key))
 		}

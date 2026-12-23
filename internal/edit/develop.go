@@ -20,7 +20,8 @@ func Linear(c float64) float64 {
 	return math.Pow((c+0.055)/1.055, 2.4)
 }
 
-func enc(l float64) float64 {
+// Encoded is the sRGB value of the linear light l, past 1 too.
+func Encoded(l float64) float64 {
 	if l <= 0.0031308 {
 		return 12.92 * l
 	}
@@ -44,7 +45,7 @@ func newTones(v [toolCount]float64) tones {
 		contrast: v[contrast], highlights: v[highlights], shadows: v[shadows],
 		whites: v[whites], blacks: v[blacks],
 	}
-	t.white = enc(t.stops)
+	t.white = Encoded(t.stops)
 	const m0 = 1000000.0 / 6504
 	from, to := daylight(m0), daylight(m0+75*v[warmth])
 	for i := range to {
@@ -77,7 +78,7 @@ func daylight(m float64) [3]float64 {
 
 // exposed is a byte of a channel after Exposure and Warmth.
 func (t *tones) exposed(channel, c int) float64 {
-	return enc(Linear(float64(c)/255) * t.gain[channel])
+	return Encoded(Linear(float64(c)/255) * t.gain[channel])
 }
 
 // lift is what Shadows and Highlights multiply a px by, its brightest channel
@@ -108,7 +109,7 @@ func (t *tones) lift(m float64) float64 {
 func (t *tones) curve(e float64) float64 {
 	if l := Linear(e); t.stops > 1 && l > 0.5 {
 		p, u := (t.stops-0.5)/0.5, (l-0.5)/0.5
-		e = enc(0.5 + 0.5*u*(1+u/(p*p))/(1+u))
+		e = Encoded(0.5 + 0.5*u*(1+u/(p*p))/(1+u))
 	}
 	e = min(max(e, 0), 1)
 	if t.contrast != 0 {
@@ -159,7 +160,7 @@ func (t *table) between(x float32) float32 {
 // enc is by the square root of light.
 var (
 	linTable = sync.OnceValue(func() *table { return newTable(Linear) })
-	encTable = sync.OnceValue(func() *table { return newTable(func(x float64) float64 { return enc(x * x) }) })
+	encTable = sync.OnceValue(func() *table { return newTable(func(x float64) float64 { return Encoded(x * x) }) })
 )
 
 // developer is the adjustments, ready for a picture. Rows are developed in
@@ -208,12 +209,12 @@ func newDeveloper(src *image.NRGBA, e Edit, f frame) *developer {
 	t := newTones(v)
 	// The shoulder to Blacks, and the curves after them.
 	tone := [3]func(float64) float64{t.curve, t.curve, t.curve}
-	curved := e.curves != [4]points{}
+	curved := e.curves != Curves{}
 	if curved {
 		all := e.curves[0].table()
 		for ch := range tone {
 			own := e.curves[1+ch].table()
-			tone[ch] = func(x float64) float64 { return own.at(all.at(t.curve(x))) }
+			tone[ch] = func(x float64) float64 { return all.at(own.at(t.curve(x))) }
 		}
 	}
 	lifts := adjust[shadows] != 0 || adjust[highlights] != 0

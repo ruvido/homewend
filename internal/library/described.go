@@ -52,8 +52,8 @@ type Described struct {
 	// Adjustments: the app's edits of its picture, in the app's order.
 	Adjustments []Adjustment `json:"-"`
 	// Applied, of a photo about to come in: its edit draws its
-	// adjustments; when false and it has some (Unapplied), it comes in as
-	// its file is. Not kept: the adjustments are, to be drawn later.
+	// adjustments, or its app's preview comes in beside it; when false and it
+	// has some (Unapplied), they are only kept. Not kept itself.
 	Applied bool `json:"-"`
 }
 
@@ -102,26 +102,6 @@ func (a Adjustment) input(key string) float64 {
 		return 0
 	}
 	return math.NaN()
-}
-
-// idle is whether a changes nothing: an exposure of 0 EV that neither
-// recovers, brightens nor sets the black point.
-func (a Adjustment) idle() bool {
-	if a.Name != "RKExposureOperation" {
-		return false
-	}
-	return a.input("inputEV") == 0 && !a.exposesMore()
-}
-
-// exposesMore is whether a, an exposure, does more than its EV: what no
-// edit draws as Aperture does.
-func (a Adjustment) exposesMore() bool {
-	for _, key := range []string{"inputRecoveryEV", "inputBrightness", "inputBias"} {
-		if a.input(key) != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // addIPTC adds to d the IPTC field key, as an Apple app kept it: its

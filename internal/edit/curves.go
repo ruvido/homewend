@@ -8,10 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 )
 
-// The curves of an edit, by their names in its JSON: the one of the three
-// channels, then each channel's own, drawn after it.
+// Curves are those of an edit: the one of the three channels, then each
+// channel's own, which is drawn before it. Two that draw the same are equal with ==,
+// and the zero ones are straight, which change nothing.
+type Curves [4]points
+
+// curveNames are their names in an edit's JSON.
 var curveNames = [4]string{"all", "red", "green", "blue"}
 
 // MaxCurvePoints is the most points a curve has.
@@ -25,7 +30,7 @@ type points struct {
 }
 
 // parseCurves reads the field curves. A straight one is none.
-func parseCurves(raw json.RawMessage) (curves [4]points, err error) {
+func parseCurves(raw json.RawMessage) (curves Curves, err error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return curves, errors.New("edit: curves is not an object")
@@ -120,4 +125,103 @@ func (t *curveTable) at(e float64) float64 {
 	e = min(max(e, 0), 1) * 255
 	i := min(int(e), 254)
 	return t[i] + (t[i+1]-t[i])*(e-float64(i))
+}
+
+// MarshalJSON writes the curves as an edit has them, the straight ones left
+// out.
+func (c Curves) MarshalJSON() ([]byte, error) {
+	fields := map[string][][2]int{}
+	for i, p := range c {
+		for _, at := range p.at[:p.n] {
+			fields[curveNames[i]] = append(fields[curveNames[i]], [2]int{int(at[0]), int(at[1])})
+		}
+	}
+	return json.Marshal(fields)
+}
+
+func (c *Curves) UnmarshalJSON(data []byte) (err error) {
+	*c, err = parseCurves(data)
+	return err
+}
+
+// CurvesOf are the curves that draw what fs do of light, 0 to 1: of all the
+// channels, then of red, green and blue; nil is straight.
+func CurvesOf(fs [4]func(x float64) float64) (c Curves) {
+	for i, f := range fs {
+		if f != nil {
+			c[i] = through(f)
+		}
+	}
+	return c
+}
+
+// then is c, and what next draws after it.
+func (c Curves) then(next Curves) Curves {
+	switch {
+	case c == (Curves{}):
+		return next
+	case next == (Curves{}):
+		return c
+	}
+	in := func(ps ...points) func(float64) float64 {
+		var tables []*curveTable
+		for _, p := range ps {
+			tables = append(tables, p.table())
+		}
+		return func(x float64) float64 {
+			for _, t := range tables {
+				x = t.at(x)
+			}
+			return x
+		}
+	}
+	var fs [4]func(float64) float64
+	if next[1] == (points{}) && next[2] == (points{}) && next[3] == (points{}) {
+		// Nothing between the two of all the channels.
+		c[0] = through(in(c[0], next[0]))
+		return c
+	}
+	for i := 1; i < 4; i++ {
+		fs[i] = in(c[i], c[0], next[i], next[0])
+	}
+	return CurvesOf(fs)
+}
+
+// through are the points of a curve that draws what f does, within 1 of 255
+// or as near as MaxCurvePoints go: its ends, where f stops being even, and
+// then a point where it is farthest, until it is near everywhere.
+func through(f func(x float64) float64) points {
+	var want [256]float64
+	for i := range want {
+		want[i] = 255 * min(max(f(float64(i)/255), 0), 1)
+	}
+	first, last := 0, 255
+	for first < 254 && math.Abs(want[first+1]-want[0]) < 0.25 {
+		first++
+	}
+	for last > first+1 && math.Abs(want[last-1]-want[255]) < 0.25 {
+		last--
+	}
+	in := []int{first, last}
+	for {
+		list := make([][]int, len(in))
+		for i, x := range in {
+			list[i] = []int{x, round(want[x])}
+		}
+		p, err := newPoints(list)
+		if err != nil {
+			panic(err) // in rises, and want is held to 0 to 255
+		}
+		table, far, off := p.table(), -1, 1.0
+		for i, w := range want {
+			if d := math.Abs(255*table[i] - w); d > off && !slices.Contains(in, i) {
+				far, off = i, d
+			}
+		}
+		if far < 0 || len(in) == MaxCurvePoints {
+			return p
+		}
+		in = append(in, far)
+		slices.Sort(in)
+	}
 }

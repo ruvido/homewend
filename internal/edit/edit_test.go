@@ -293,7 +293,7 @@ func TestTables(t *testing.T) {
 				y += w * Linear(min(max(c[ch], 0), 1))
 			}
 			for ch := range c {
-				l := enc(y)
+				l := Encoded(y)
 				want := byte(min(max(255*(l+(c[ch]-l)*(1-v[blackWhite]))+0.5, 0), 255))
 				if apart(got.Pix[i+ch], want) > 1 {
 					t.Fatalf("%v of %v: channel %d is %d, want %d", e.adjust, src.Pix[i:i+3], ch, got.Pix[i+ch], want)

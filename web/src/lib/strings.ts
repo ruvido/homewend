@@ -333,12 +333,13 @@ export const text = {
 	importLeftOut: 'other files, left out',
 	importCarried: 'with them',
 	/** What the photos bring from the app they were kept in: "1,204 hearts · 37 archived", each kept on one line. */
-	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited' | 'unapplied'>) =>
+	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited' | 'beside' | 'unapplied'>) =>
 		[
 			p.hearts && count(p.hearts, 'heart'),
 			p.archived && count(p.archived, 'archived', 'archived'),
 			p.turned && count(p.turned, 'rotated', 'rotated'),
 			p.edited && count(p.edited, 'edited', 'edited'),
+			p.beside && count(p.beside, 'with its app’s own picture beside it', 'with their app’s own picture beside them'),
 			p.unapplied && count(p.unapplied, 'with edits kept for later', 'with edits kept for later')
 		]
 			.filter((part): part is string => !!part)
