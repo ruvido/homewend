@@ -776,6 +776,16 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 		return nil, fmt.Errorf("reading the catalog: %w", err)
 	}
 	photos, err := scanPhotos(rows)
+	// A year alone is kept as its first instant: after what is of that day.
+	yearLast := func(a, b Photo) int {
+		switch {
+		case a.Source.yearOnly() == b.Source.yearOnly():
+			return 0
+		case a.Source.yearOnly():
+			return 1
+		}
+		return -1
+	}
 	if f.Limit == 0 {
 		slices.SortStableFunc(photos, func(a, b Photo) int {
 			if a.Taken.IsZero() != b.Taken.IsZero() {
@@ -784,7 +794,7 @@ func (c *Catalog) Page(f Filter) ([]Photo, error) {
 				}
 				return -1
 			}
-			return cmp.Or(b.Taken.Compare(a.Taken), cmp.Compare(a.Name, b.Name))
+			return cmp.Or(b.Taken.Compare(a.Taken), yearLast(a, b), cmp.Compare(a.Name, b.Name))
 		})
 	}
 	if err != nil {
@@ -1053,7 +1063,7 @@ func (c *Catalog) CountsByYear(hidden []string) (map[string]int, error) {
 // yearOnly is the SQL that says a photo's date is a year alone
 // (DateSource.yearOnly): it is in its year, last, and among those with no
 // date.
-const yearOnly = `source IN ('` + string(FromFolder) + `', '` + string(FromFolderYear) + `')`
+var yearOnly = `source IN ('` + string(yearSources[0]) + `', '` + string(yearSources[1]) + `')`
 
 // CountYearOnly is how many photos CountsByYear puts in a year of which
 // nothing more is known.
@@ -1256,10 +1266,11 @@ func relativeTo(root, path string) string {
 }
 
 // Gone is a photo of the catalog whose file is not in the library, and its
-// year ("" with no date).
+// year ("" with no date), YearOnly when nothing more is known of it.
 type Gone struct {
 	Key
-	Year string
+	Year     string
+	YearOnly bool
 }
 
 // Missing are the photos of the library at root whose file is not there:
@@ -1277,14 +1288,14 @@ func Missing(catalog, root string) ([]Gone, error) {
 	}
 	var all []known
 	err := with(catalog, func(c *Catalog) error {
-		rows, err := c.db.Query(`SELECT hash, profile, path, COALESCE(strftime('%Y', taken, 'unixepoch'), ''), out FROM library_photos WHERE trashed = 0`)
+		rows, err := c.db.Query(`SELECT hash, profile, path, COALESCE(strftime('%Y', taken, 'unixepoch'), ''), ` + yearOnly + `, out FROM library_photos WHERE trashed = 0`)
 		if err != nil {
 			return fmt.Errorf("reading the catalog: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var k known
-			if err := rows.Scan(&k.Hash, &k.Profile, &k.path, &k.Year, &k.out); err != nil {
+			if err := rows.Scan(&k.Hash, &k.Profile, &k.path, &k.Year, &k.YearOnly, &k.out); err != nil {
 				return err
 			}
 			all = append(all, k)

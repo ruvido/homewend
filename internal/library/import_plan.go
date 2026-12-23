@@ -255,7 +255,7 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 	if ok {
 		facts.taken, facts.source, facts.dated = cached.taken, cached.source, cached.dated
 	} else if when, source, ok := fileDate(path, filepath.Base(path)); ok {
-		facts.taken, facts.source, facts.dated = when, source, source.Guessed() == ""
+		facts.taken, facts.source, facts.dated = when, source, source.certain()
 	}
 	if h != nil {
 		k := readHash{size: info.Size(), mod: info.ModTime(), read: true, fileFacts: facts}
@@ -448,7 +448,7 @@ type Look struct {
 	// one the look could not read missing.
 	groups []Group
 	files  map[string]lookedAt
-	// datings are of the groups with photos of no camera's date.
+	// datings are of the groups that may have photos of no camera's date.
 	datings map[string]dating
 	// What stays out at the folder's top, every file of it counted.
 	others     []ImportOther
@@ -646,7 +646,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	if err != nil {
 		return ImportPlan{}, err
 	}
-	captures, err := undatedAs(l.datings, a.Dating, dates)
+	captures, err := undatedAs(l.datings, a.Dating)
 	if err != nil {
 		return ImportPlan{}, err
 	}
@@ -663,9 +663,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	plan.Groups = make([]ImportGroup, len(l.groups))
 	for i, g := range l.groups {
 		plan.Groups[i] = ImportGroup{Group: g, In: a.Choice.GroupIn(g)}
-		if d, ok := l.datings[g.Folder]; ok {
-			plan.Groups[i].Dating = d.said(g.Folder, a.Dating)
-		}
+		plan.Groups[i].Dating = l.datings[g.Folder].said(g.Folder, a.Dating)
 		for _, p := range g.Paths {
 			byPath[p] = &plan.Groups[i]
 		}
@@ -769,7 +767,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if dated {
 			source = FromGiven
 		}
-		if undated && !dated && hasDate {
+		if undated && !dated && filed.Source.Guessed() != "" {
 			if plan.Dated == nil {
 				plan.Dated = map[string]int{}
 			}

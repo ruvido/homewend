@@ -52,7 +52,7 @@ const (
 // it is not a guess.
 func (s DateSource) Guessed() string {
 	switch s {
-	case FromFolder, FromFolderYear:
+	case yearSources[0], yearSources[1]:
 		return "year"
 	case FromNameDay, FromFolderDay:
 		return "day"
@@ -61,6 +61,12 @@ func (s DateSource) Guessed() string {
 	}
 	return ""
 }
+
+// yearSources are the sources that know a photo's year alone.
+var yearSources = [...]DateSource{FromFolder, FromFolderYear}
+
+// certain is whether s is no guess: the camera's word, a sidecar's, the person's.
+func (s DateSource) certain() bool { return !s.Undated() && s.Guessed() == "" }
 
 // Undated is whether s says no date at all.
 func (s DateSource) Undated() bool { return s == NoDate || s == LeftUndated || s == "" }
@@ -889,11 +895,8 @@ func nameDate(name string) (time.Time, DateSource, bool) {
 		if m == nil {
 			continue
 		}
-		field := func(group string) int {
-			v, _ := strconv.Atoi(m[re.SubexpIndex(group)])
-			return v
-		}
-		y, mo, d := field("y"), field("m"), field("d")
+		field := func(group string) int { return numberIn(re, m, group) }
+		day, real := dayIn(re, m)
 		h, mi, s := 0, 0, 0
 		timed := re.SubexpIndex("H") >= 0 && m[re.SubexpIndex("H")] != ""
 		if timed {
@@ -906,10 +909,8 @@ func nameDate(name string) (time.Time, DateSource, bool) {
 				h += 12
 			}
 		}
-		when := time.Date(y, time.Month(mo), d, h, mi, s, 0, time.UTC)
-		real := when.Year() == y && int(when.Month()) == mo && when.Day() == d &&
-			when.Hour() == h && when.Minute() == mi && when.Second() == s
-		if !real || !plausible(when) {
+		when := day.Add(time.Duration(h)*time.Hour + time.Duration(mi)*time.Minute + time.Duration(s)*time.Second)
+		if !real || h > 23 || mi > 59 || s > 59 || !plausible(when) {
 			return time.Time{}, NoDate, false
 		}
 		if !timed {
@@ -921,6 +922,20 @@ func nameDate(name string) (time.Time, DateSource, bool) {
 		return when, FromName, true
 	}
 	return time.Time{}, NoDate, false
+}
+
+// numberIn is the number the group of re's match m has, 0 for none.
+func numberIn(re *regexp.Regexp, m []string, group string) int {
+	v, _ := strconv.Atoi(m[re.SubexpIndex(group)])
+	return v
+}
+
+// dayIn is the day the groups y, m and d of re's match m say, and whether
+// there is such a day.
+func dayIn(re *regexp.Regexp, m []string) (time.Time, bool) {
+	month, day := numberIn(re, m, "m"), numberIn(re, m, "d")
+	when := time.Date(numberIn(re, m, "y"), time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	return when, int(when.Month()) == month && when.Day() == day
 }
 
 // plausible is a day a digital photo can have been named on: not before

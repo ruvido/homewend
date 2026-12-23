@@ -541,17 +541,15 @@
 								<span class="grow what">
 									<span class="mono">{g.folder === '.' ? name : g.folder}</span>
 									<small>
-										{g.kind === 'unsure' && g.dating
-											? text.nUndated(g.dating.undated)
+										{g.kind === 'unsure'
+											? text.nUndated(g.dating?.undated ?? 0)
 											: g.kind === 'photos'
 											? [range(g) || (g.mark ? text.appLibrary(g.mark) : text.whyPhotos), g.only_here ? text.onlyPreviews(g.only_here) : '', g.in_library ? text.nInLibrary(g.in_library) : '', text.appKeeps[g.mark ?? '']]
 													.filter(Boolean)
 													.join(' · ')
 											: g.kind === 'project'
 												? text.whyProject(g.mark ?? '')
-												: g.kind === 'previews'
-													? text.whyPreviews(g.mark ?? '')
-													: text.whyUnsure}
+												: text.whyPreviews(g.mark ?? '')}
 									</small>
 									<!-- Its photos with no camera's date: how many, where they take one from, and a look at them. -->
 									{#if g.dating && (g.in || some)}

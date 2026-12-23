@@ -197,6 +197,9 @@ func overview(root string, accounts []AccountInfo, hidden []string, filled strin
 		if g.Profile = ""; !counted[g] {
 			counted[g] = true
 			o.Missing[g.Year]++
+			if g.YearOnly {
+				o.Missing[""]++
+			}
 		}
 	}
 	for _, n := range years {

@@ -380,7 +380,6 @@ export const text = {
 	pickUndated: 'No camera date',
 	pickDated: 'Dated by their camera',
 	datedBy: { name: 'Dated by each file\'s name', saved: 'Dated by the day each was saved', folder: 'Dated by their folder\'s name' },
-	whyUnsure: 'Images with no camera\'s date: scans, screenshots, photos sent or saved, maybe copies of yours',
 	groupKind: { photos: 'Photos', unsure: 'Unsure', project: 'Project', previews: 'Previews' } as Record<string, string>,
 	choosePhotosInside: 'Choose photos inside',
 	whichAreYours: 'Which of these are your photos?',

@@ -117,7 +117,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			return false
 		}
 		_, source, ok := dateOf(path)
-		return ok && source.Guessed() == ""
+		return ok && source.certain()
 	}, how.Choice, emit)
 	if err != nil {
 		return done, err
@@ -133,7 +133,24 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		_, asked := how.Dating[g.Folder]
 		return underDCIM(g.Folder) && !asked
 	})
-	captures, err := undatedAs(datingsOf(f, asking, dateOf), how.Dating, dates)
+	// With no look before, the videos and raws outside DCIM are read here.
+	var unread []string
+	for _, g := range asking {
+		for _, p := range g.Paths {
+			_, looked := how.Hashes.known(p)
+			if _, there := read[p]; !there && !looked {
+				unread = append(unread, p)
+			}
+		}
+	}
+	for i, p := range unread {
+		if err := ctx.Err(); err != nil {
+			return done, err
+		}
+		emit.Emit(progress.Event{Stage: progress.Read, N: i + 1, Of: len(unread)})
+		dateOf(p)
+	}
+	captures, err := undatedAs(datingsOf(f, asking, dateOf), how.Dating)
 	if err != nil {
 		return done, err
 	}
@@ -323,10 +340,12 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		}
 		// A date given goes beside the copy too, for the photo apps that
 		// read it there.
-		if dated {
-			if err := writeXMP(filepath.Join(root, filepath.FromSlash(filed.Path)), when); err != nil {
+		if filed.Source == FromGiven {
+			if err := writeXMP(filepath.Join(root, filepath.FromSlash(filed.Path)), filed.Taken); err != nil {
 				return done, err
 			}
+		}
+		if dated {
 			done.Redated++
 		}
 		// Its month, for the window that counts what came in by month: as

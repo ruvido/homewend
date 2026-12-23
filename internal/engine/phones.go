@@ -651,7 +651,8 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	// Picked: a phone's every photo comes in, a screenshot too, which a
 	// card's look would set apart.
 	how := library.ImportOptions{Link: canLink(dir), Fits: func(n int64) error { return fits(root, n) },
-		Asked: library.Asked{Choice: &library.Choice{Pick: []string{filepath.Base(file)}}}}
+		// Its folder is made here for one photo: only its name may date it.
+		Asked: library.Asked{Choice: &library.Choice{Pick: []string{filepath.Base(file)}}, Dating: map[string]string{".": library.DateFromName}}}
 	// Every byte is here and checked: a phone that drops the connection now
 	// (a timeout, the Wi-Fi) does not throw the photo away; its next
 	// /v1/have finds it.

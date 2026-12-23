@@ -77,6 +77,7 @@ func undatedFolders(t *testing.T) string {
 	saved(t, dir, "scans/1998/SCAN_1.jpg", "e", day(2020, 1, 2))
 	saved(t, dir, "scans/1998/SCAN_2.jpg", "f", day(2020, 1, 2))
 	saved(t, dir, "misc/one.jpg", "g", day(2020, 1, 2))
+	saved(t, dir, "misc/two.jpg", "h", day(1970, 1, 1))
 	return dir
 }
 
@@ -208,5 +209,62 @@ func TestATIFFSaysItsDateAfterItsPixels(t *testing.T) {
 		if camera := CameraOf(path); camera != "X100" {
 			t.Errorf("%v: camera %q", order, camera)
 		}
+	}
+}
+
+// A date for all of a folder is for its photos that come in: one the
+// library has keeps the date it has there.
+func TestOneDateForAllLeavesThePhotosTheLibraryHas(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "scans")
+	saved(t, dir, "a.jpg", "a", day(2020, 1, 2))
+	root := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	bring := func(asked Asked) Imported {
+		t.Helper()
+		f, err := ReadFolder(t.Context(), dir, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := PlanImport(t.Context(), dir, f, catalog, PlanOptions{Asked: asked, Profile: "ann", Root: root}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done, err := Import(t.Context(), f, root, catalog, Options{Profile: "ann"}, ImportOptions{Asked: asked, Fits: func(int64) error { return nil }}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.Redated != done.Redated || plan.Photos != done.Placed {
+			t.Errorf("the look said %d in and %d moved, the copy did %d and %d", plan.Photos, plan.Redated, done.Placed, done.Redated)
+		}
+		return done
+	}
+	bring(Asked{Redates: []Redate{{Names: []string{"a.jpg"}, When: day(1985, 6, 7)}}})
+	saved(t, dir, "b.jpg", "b", day(2020, 1, 2))
+	if done := bring(Asked{Dating: map[string]string{".": "1999-05-06"}}); done.Redated != 0 {
+		t.Errorf("%d moved to the date for all", done.Redated)
+	}
+	mustExist(t, filepath.Join(root, "ann/1985/06/a.jpg"))
+	mustExist(t, filepath.Join(root, "ann/1999/05/b.jpg.xmp"))
+}
+
+// 1 January at midnight is both a day in a name and a year alone.
+func TestAYearAloneIsAfterItsDays(t *testing.T) {
+	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for name, source := range map[string]DateSource{"a": FromFolderYear, "b": FromNameDay, "c": FromFolder} {
+		if err := c.Put(Photo{Hash: name, Path: name, Name: name, Taken: day(2014, 1, 1), Source: source}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := c.Page(Filter{Year: "2014"})
+	if err != nil || len(all) != 3 || all[0].Name != "b" || all[1].Name != "a" || all[2].Name != "c" {
+		t.Errorf("%v, %v", all, err)
 	}
 }

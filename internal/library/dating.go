@@ -53,8 +53,8 @@ type BadDatingError struct{ From string }
 
 func (e BadDatingError) Error() string { return fmt.Sprintf("%q is no source of dates", e.From) }
 
-// dating is a group's photos with no camera's date and, by source, the date
-// each takes from it.
+// dating is a group's photos with no camera's date, none in many, and, by
+// source, the date each takes from it.
 type dating struct {
 	undated  []string
 	by       map[string]map[string]Capture
@@ -64,8 +64,7 @@ type dating struct {
 // datingSources are in the order they are proposed and shown.
 var datingSources = []string{DateFromName, DateFromSaved, DateFromFolder}
 
-// datingsOf are the datings of the groups of f with photos of no camera's
-// date. dateOf is what a file says of its own date (fileDate). An app's
+// datingsOf are the datings of the groups of f. dateOf is what a file says of its own date (fileDate). An app's
 // library dates its photos itself; a project's pictures are no photos.
 func datingsOf(f Folder, groups []Group, dateOf func(path string) (time.Time, DateSource, bool)) map[string]dating {
 	all := map[string]dating{}
@@ -84,7 +83,7 @@ func datingsOf(f Folder, groups []Group, dateOf func(path string) (time.Time, Da
 		days := map[string]bool{}
 		for _, p := range g.Paths {
 			when, source, ok := dateOf(p)
-			if ok && source.Guessed() == "" {
+			if ok && source.certain() {
 				continue
 			}
 			d.undated = append(d.undated, p)
@@ -92,16 +91,15 @@ func datingsOf(f Folder, groups []Group, dateOf func(path string) (time.Time, Da
 				add(DateFromName, p, when, source)
 			}
 			if info, err := os.Stat(p); err == nil {
-				saved := asClock(info.ModTime().In(time.Local))
-				add(DateFromSaved, p, saved, FromSaved)
-				days[saved.Format(time.DateOnly)] = true
+				// A copy that lost it leaves 1970.
+				if saved := asClock(info.ModTime().In(time.Local)); plausible(saved) {
+					add(DateFromSaved, p, saved, FromSaved)
+					days[saved.Format(time.DateOnly)] = true
+				}
 			}
 			if inFolder {
 				add(DateFromFolder, p, folder, folderSource)
 			}
-		}
-		if len(d.undated) == 0 {
-			continue
 		}
 		d.proposed = DateFromNone
 		for _, from := range datingSources {
@@ -130,9 +128,9 @@ func (d dating) from(group string, asked map[string]string) string {
 }
 
 // undatedAs are the dates of the photos with no camera's date, as asked,
-// else as proposed, by path. A date for all of a group goes in given, where
-// one given to a photo by its name stands.
-func undatedAs(datings map[string]dating, asked map[string]string, given map[string]time.Time) (map[string]Capture, error) {
+// else as proposed, by path: for those that come in, one the library has
+// keeps its own.
+func undatedAs(datings map[string]dating, asked map[string]string) (map[string]Capture, error) {
 	for group := range asked {
 		if _, ok := datings[group]; !ok {
 			return nil, UnknownGroupError{Folder: group}
@@ -153,9 +151,7 @@ func undatedAs(datings map[string]dating, asked map[string]string, given map[str
 				return nil, BadDatingError{from}
 			}
 			for _, p := range d.undated {
-				if _, ok := given[p]; !ok {
-					given[p] = when
-				}
+				captures[p] = Capture{When: when, Source: FromGiven}
 			}
 			continue
 		}
@@ -175,8 +171,11 @@ func undatedAs(datings map[string]dating, asked map[string]string, given map[str
 	return captures, nil
 }
 
-// said is d as the plan says it.
+// said is d as the plan says it, nil when every photo has a date.
 func (d dating) said(group string, asked map[string]string) *GroupDating {
+	if len(d.undated) == 0 {
+		return nil
+	}
 	out := &GroupDating{Undated: len(d.undated), From: d.from(group, asked), Options: []DatingOption{}}
 	for _, from := range datingSources {
 		if len(d.by[from]) == 0 {
@@ -219,13 +218,7 @@ func folderDate(rel string) (time.Time, DateSource, bool) {
 			if m == nil {
 				continue
 			}
-			field := func(group string) int {
-				v, _ := strconv.Atoi(m[re.SubexpIndex(group)])
-				return v
-			}
-			y, mo, d := field("y"), field("m"), field("d")
-			when := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
-			if int(when.Month()) == mo && when.Day() == d && notAhead(when) {
+			if when, real := dayIn(re, m); real && notAhead(when) {
 				return when, FromFolderDay, true
 			}
 		}
