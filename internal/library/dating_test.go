@@ -263,8 +263,10 @@ func TestAYearAloneIsAfterItsDays(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all, err := c.Page(Filter{Year: "2014"})
-	if err != nil || len(all) != 3 || all[0].Name != "b" || all[1].Name != "a" || all[2].Name != "c" {
-		t.Errorf("%v, %v", all, err)
+	for _, limit := range []int{0, 500} {
+		all, err := c.Page(Filter{Year: "2014", Limit: limit})
+		if err != nil || len(all) != 3 || all[0].Name != "b" || all[1].Name != "a" || all[2].Name != "c" {
+			t.Errorf("limit %d: %v, %v", limit, all, err)
+		}
 	}
 }
