@@ -32,6 +32,8 @@
 
 Free and open source. Your photos go from Google to your disk, and never pass through our servers.
 
+> **Homewend is in beta testing.** Keep a second copy of your photos. Something wrong? [Open an issue](https://github.com/ruvido/homewend/issues).
+
 ## ✨ What it does
 
 - **Google Photos, brought home.** Sign in to Google in your own browser and press one button. Homewend asks Google Takeout for the export, waits while Google prepares it, downloads every archive and unpacks it. If the connection drops or the computer sleeps, it carries on where it stopped.

@@ -6,6 +6,10 @@
 The same Homewend as the command line, in a window: sign in, choose what to
 bring home, and watch your library fill.
 
+> **Homewend is in beta testing.** Keep a second copy of your photos. If
+> something goes wrong, [open an issue](https://github.com/ruvido/homewend/issues):
+> say what you did and what you saw, and leave out anything private.
+
 ## Install it (Linux)
 
 1. Download `Homewend-linux-x86_64.AppImage` from the
