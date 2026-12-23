@@ -170,6 +170,9 @@ type Hashes map[string]readHash
 type readHash struct {
 	size int64
 	mod  time.Time
+	// read: fileFacts were read (Hashes.facts); a glance or a size alone
+	// keeps an entry that read neither its content nor its date.
+	read bool
 	fileFacts
 	// width and height, once asked (sized): an image's, in pixels.
 	width, height int
@@ -243,7 +246,7 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 		facts.taken, facts.source, facts.dated = when, source, source.Guessed() == ""
 	}
 	if h != nil {
-		k := readHash{size: info.Size(), mod: info.ModTime(), fileFacts: facts}
+		k := readHash{size: info.Size(), mod: info.ModTime(), read: true, fileFacts: facts}
 		if was := h[path]; was.size == k.size && was.mod.Equal(k.mod) {
 			k.glances = was.glances
 		}
@@ -279,7 +282,7 @@ func (h Hashes) dated(path string) bool {
 // known are path's facts as a look read them, while the file is unchanged.
 func (h Hashes) known(path string) (fileFacts, bool) {
 	k, ok := h[path]
-	if !ok {
+	if !ok || !k.read {
 		return fileFacts{}, false
 	}
 	info, err := os.Stat(path)

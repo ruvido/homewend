@@ -362,3 +362,21 @@ func TestALookAfterTheCopyFindsThePhotosIn(t *testing.T) {
 		t.Errorf("after the copy: %d in, %d to copy; want 3 and none", plan.InLibrary, plan.Photos+plan.Videos)
 	}
 }
+
+// A camera's photo whose picture was glanced at first, its name matching an
+// app's preview, still has its camera's date: a folder of them is photos,
+// not unsure.
+func TestAGlancedPhotoKeepsItsCameraDate(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "fuji-x100/DSCF0001.JPG", exifPhoto("2012:06:07 11:49:05", "one"))
+	path := filepath.Join(dir, "fuji-x100", "DSCF0001.JPG")
+	h := Hashes{}
+	h.keepGlance(sight{path: path, original: true}, glance{}, false)
+	facts, err := h.facts(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !facts.dated || !h.dated(path) {
+		t.Fatalf("dated %v, %v after a glance; want its camera's date", facts.dated, h.dated(path))
+	}
+}
