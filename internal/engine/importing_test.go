@@ -6,6 +6,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"image"
@@ -13,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -391,6 +393,81 @@ func TestArrivedAreTheCopysOwn(t *testing.T) {
 	list, err := im.Arrived(6)
 	if err != nil || len(list.Photos) != 1 || list.Photos[0].Name != "B.JPG" {
 		t.Errorf("arrived %+v, %v; want B.JPG alone", list, err)
+	}
+}
+
+func TestPlanImportCountsBothApertureComparisonsTogether(t *testing.T) {
+	config(t)
+	root, card := t.TempDir(), t.TempDir()
+	if err := SetDefaultLibrary(root); err != nil {
+		t.Fatal(err)
+	}
+	writePhoto := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("photo"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePhoto(filepath.Join(card, "first.jpg"))
+	writePhoto(filepath.Join(root, "ron", "second.jpg"))
+	if err := os.MkdirAll(filepath.Dir(catalogPath(root)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = catalog.Put(library.Photo{Hash: "second", Profile: "ron", Path: "ron/second.jpg", Name: "second.jpg", Bytes: 5})
+	catalog.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	aperture := filepath.Join(card, "Trip.aplibrary")
+	writePhoto(filepath.Join(aperture, "Previews", "v1", "first.jpg"))
+	writePhoto(filepath.Join(aperture, "Previews", "v2", "second.jpg"))
+	dbDir := filepath.Join(aperture, "Database", "apdb")
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dbDir, "Library.apdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE RKAdminData (propertyName, propertyValue);
+		CREATE TABLE RKFolder (uuid, name, parentFolderUuid, isMagic);
+		CREATE TABLE RKAlbum (modelId, name, folderUuid, albumSubclass, isMagic);
+		CREATE TABLE RKAlbumVersion (versionId, albumId);
+		CREATE TABLE RKMaster (uuid, fileName, imagePath, fileIsReference, fileSize, imageDate);
+		CREATE TABLE RKVersion (modelId, uuid, projectUuid, imageDate, imageTimeZoneName,
+			isInTrash, mainRating, isFlagged, rotation, isOriginal, masterWidth,
+			masterHeight, masterUuid, versionNumber);
+		INSERT INTO RKMaster VALUES ('m1', 'first.jpg', '', 1, 5, NULL),
+			('m2', 'second.jpg', '', 1, 5, NULL);
+		INSERT INTO RKVersion (modelId, uuid, isOriginal, masterUuid, versionNumber)
+			VALUES (1, 'v1', 1, 'm1', 1), (2, 'v2', 1, 'm2', 1);
+	`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var counts [][2]int
+	_, err = PlanImport(t.Context(), card, library.PlanOptions{Profile: "ron"}, func(e progress.Event) {
+		if e.Stage == progress.Compare {
+			counts = append(counts, [2]int{e.N, e.Of})
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]int{{1, 2}, {2, 2}, {3, 4}, {4, 4}}
+	if !slices.Equal(counts, want) {
+		t.Errorf("picture counts = %v, want %v", counts, want)
 	}
 }
 
