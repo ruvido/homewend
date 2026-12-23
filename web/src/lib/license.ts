@@ -5,6 +5,10 @@
 import type { License, Phone, Price } from './api.js';
 import { dayIn } from './format.js';
 
+/** Whether plans are sold. The one switch: false, the window never asks for
+ *  the plans, whatever the server lists, and nothing offers to buy or renew. */
+export const ON_SALE: boolean = false;
+
 /** The days left until expires, rounded up: a plan still running shows at
  *  least 1, as the phone says its trial's (docs/license.md). */
 export function daysLeft(expires: number, now = Date.now() / 1000): number {

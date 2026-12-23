@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getLicense, getPlans, type License, type Price } from './api.js';
+import { ON_SALE } from './license.js';
 
 /** The library's license as last read; unreached when the server did not
- *  answer; prices, the plans on sale now: none, and nothing offers to buy. */
+ *  answer; prices, the plans on sale now: none (ON_SALE), and nothing offers
+ *  to buy. */
 export const plan = $state<{ license: License | null; unreached: boolean; prices: Price[] }>({ license: null, unreached: false, prices: [] });
 
 export async function lookLicense() {
-	getPlans().then((p) => (plan.prices = p.plans ?? []), () => {});
+	if (ON_SALE) getPlans().then((p) => (plan.prices = p.plans ?? []), () => {});
 	try {
 		plan.license = await getLicense();
 		plan.unreached = false;

@@ -853,6 +853,8 @@ export const text = {
 	planEnded: (plan: string, on: string) => `Your ${plan.toLowerCase()} plan ended on ${on}.`,
 	planEndedDesc: 'Phones don’t back up here until you renew.',
 	trialEnded: (on: string) => `Your trial ended on ${on}.`,
+	// Nothing on sale: the same, with no plan to get.
+	endedDesc: 'Phones don’t back up here.',
 	trialEndedDesc: 'Phones don’t back up here until you buy a plan.',
 	noRoom: 'No room for another phone',
 	noRoomPerson: 'No room for another person',

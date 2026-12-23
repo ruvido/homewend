@@ -21,13 +21,13 @@
 		kit = false,
 		start = 'lifetime',
 		onclose
-	}: { /** The kit alone, nothing bought. */ kit?: boolean; /** The plan chosen as it opens. */ start?: Plan; onclose: () => void } = $props();
+	}: { /** The kit alone, nothing bought. */ kit?: boolean; /** The plan chosen as it opens, when on sale. */ start?: Plan; onclose: () => void } = $props();
 
 	// Where it starts only: the dialog then goes its own way.
 	// svelte-ignore state_referenced_locally
 	let step = $state<'choose' | 'wait' | 'kit'>(kit ? 'kit' : 'choose');
 	// svelte-ignore state_referenced_locally
-	let chosen = $state<Plan>(start);
+	let chosen = $state<Plan>(plan.prices.some((p) => p.plan === start) ? start : (plan.prices[0]?.plan ?? start));
 	let url = '';
 	let failed = $state('');
 	let words = $state<string[]>([]);

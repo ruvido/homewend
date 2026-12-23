@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { runnerImport } from 'vite';
 
 const { module } = await runnerImport('/src/lib/license.ts', { configFile: false });
@@ -40,6 +41,26 @@ test('the plan row offers Manage… only when the seller has a page for the plan
 	assert.equal(module.planAction(license('beta', 'active'), false), null);
 	assert.equal(module.planAction(license('monthly', 'expired', 'https://seller.example/manage'), false), null);
 	assert.equal(module.planAction(license('yearly', 'active', 'https://seller.example/manage'), false), 'manage');
+});
+
+test('the switch decides whether plans are on sale, not what the server lists', async () => {
+	const { module: read } = await runnerImport('/src/lib/license.svelte.ts', { configFile: false, plugins: [svelte({ configFile: false })] });
+	const listed = [{ plan: 'lifetime', price: '99.99', currency: 'EUR' }];
+	const asked = [];
+	const real = globalThis.fetch;
+	globalThis.fetch = async (url) => {
+		asked.push(String(url));
+		return Response.json(String(url).endsWith('/plans') ? { plans: listed } : license('beta', 'active'));
+	};
+	try {
+		await read.lookLicense();
+		await new Promise((r) => setTimeout(r));
+	} finally {
+		globalThis.fetch = real;
+	}
+	assert.equal(read.plan.license.plan, 'beta');
+	assert.equal(asked.includes('/api/license/plans'), module.ON_SALE);
+	assert.deepEqual(read.plan.prices, module.ON_SALE ? listed : []);
 });
 
 test('prices are written in their currency, and the yearly saving from them', () => {

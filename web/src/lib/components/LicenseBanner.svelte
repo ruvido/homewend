@@ -34,7 +34,7 @@
 	<Strip
 		tone="err"
 		title={l.plan === 'trial' ? text.trialEnded(on(ended)) : text.planEnded(text.planNames[l.plan], on(ended))}
-		detail={l.plan === 'trial' ? text.trialEndedDesc : text.planEndedDesc}
+		detail={!onSale ? text.endedDesc : l.plan === 'trial' ? text.trialEndedDesc : text.planEndedDesc}
 		action={!onSale ? undefined : l.plan === 'trial' ? text.buy : text.renew}
 		onaction={() => (buying = true)}
 	>
