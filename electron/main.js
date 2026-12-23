@@ -369,10 +369,18 @@ function updates() {
 	});
 	ipcMain.on('update-listen', (event) => available && event.sender.send('update-available', available));
 	autoUpdater.on('update-downloaded', () => autoUpdater.quitAndInstall());
-	// No release yet, or no network: the app carries on as it is.
-	autoUpdater.on('error', (err) => console.error('update:', err.message));
 	// Asked from the notification and the strip alike: fetched once.
 	let installing = false;
+	// No release yet, or no network: the app carries on as it is. An update
+	// asked for that did not download, or could not be put in place, as in a
+	// folder that cannot be written: the page stops saying it is installing,
+	// and can be asked again.
+	autoUpdater.on('error', (err) => {
+		console.error('update:', err.message);
+		if (!installing) return;
+		installing = false;
+		win?.webContents.send('update-failed');
+	});
 	const install = () => {
 		if (process.platform === 'darwin') {
 			shell.openExternal(releasePage(tag));
@@ -382,12 +390,8 @@ function updates() {
 		}
 		if (installing) return;
 		installing = true;
-		autoUpdater.downloadUpdate().catch((err) => {
-			installing = false;
-			console.error('update:', err.message);
-			// The page stops saying it is installing, and can be asked again.
-			win?.webContents.send('update-failed');
-		});
+		// Failed, the 'error' event says it.
+		autoUpdater.downloadUpdate().catch(() => {});
 	};
 	ipcMain.on('install-update', install);
 	ipcMain.on('announce-update', (_event, version, title, body) => {
@@ -441,12 +445,14 @@ function desktopEntry() {
 	// As the desktop-entry spec asks: inside quotes " ` $ \ take a backslash;
 	// then, the value being a string, every backslash is doubled and a % is %%.
 	const quoted = ('"' + appimage.replace(/["`$\\]/g, '\\$&') + '"').replace(/\\/g, '\\\\').replace(/%/g, '%%');
+	// No --no-sandbox: the AppImage adds it itself where the system does not
+	// let the sandbox work (electron-builder's AppRun).
 	const text = [
 		'[Desktop Entry]',
 		'Type=Application',
 		'Name=Homewend',
 		'Comment=Google Photos, on your own disk.',
-		`Exec=${quoted} --no-sandbox %U`,
+		`Exec=${quoted} %U`,
 		`Icon=${name}`,
 		'Terminal=false',
 		`StartupWMClass=${name}`,
