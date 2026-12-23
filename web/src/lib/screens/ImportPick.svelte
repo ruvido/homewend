@@ -3,13 +3,15 @@
 <!-- I5, I5b, I5c: the photos inside a group that stays out, a project most
      often, picked one by one. The likely photos first; the rest, by kind,
      when asked. An Aperture library: the previews that are the only copy of
-     a photo, then its originals. Each with its size. -->
+     a photo, then its originals. Each with its size. A folder with photos of
+     no camera's date: those, then the others, each with its day. -->
 <script lang="ts">
 	import Pill from '#lib/components/Pill.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { untrack } from 'svelte';
 	import { importThumbUrl, type ImportFile, type ImportGroup } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
+	import { takenSpan } from '#lib/format.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 
 	let {
@@ -29,13 +31,22 @@
 	let picked = $state(untrack(() => new Set(mine.filter((f) => f.in).map((f) => f.path))));
 	// An Aperture library with previews standing for originals not found.
 	const matched = $derived(!!group.only_here);
+	// One with photos of no camera's date: those first, each with the date it takes.
+	const undated = $derived(!!group.dating && !matched && group.kind !== 'project');
+	// Their sections are two of a kind: each is picked whole, none is hidden.
+	const halves = $derived(matched || undated);
 	// A project opens on its likely photos; a group with no camera's dates
 	// has none such, and opens on all of it.
 	let all = $state(untrack(() => group.kind !== 'project'));
 	// A camera's date and a real size: a photo. No date but a real size:
 	// maybe one. A few hundred pixels: an icon or a logo.
 	const kinds = $derived(
-		matched
+		undated
+			? [
+					{ name: text.pickUndated, files: mine.filter((f) => f.undated) },
+					{ name: text.pickDated, files: mine.filter((f) => !f.undated) }
+				]
+			: matched
 			? [
 					{ name: text.pickOnly, files: mine.filter((f) => f.only) },
 					{ name: text.pickOriginals, files: mine.filter((f) => !f.only) }
@@ -80,15 +91,15 @@
 <div class="pick">
 	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
 	<Pill tone="accent">{group.folder}</Pill>
-	<h1>{matched ? text.whichPhotos : text.whichAreYours}</h1>
-	{#if !matched}<p class="lead">{text.pickLead(group.folder, group.kind)}</p>{/if}
+	<h1>{halves ? text.whichPhotos : text.whichAreYours}</h1>
+	{#if !halves}<p class="lead">{text.pickLead(group.folder, group.kind)}</p>{/if}
 	{#each shown as k, i (k.name)}
 		{@const every = k.files.length > 0 && k.files.every((f) => picked.has(f.path))}
 		<section>
 			<header>
 				<h2>{k.name}</h2>
 				<span
-					>{k.files.length.toLocaleString('en')}{#if matched}{' · '}<button class="link" onclick={() => flipAll(k.files, !every)}>{every ? text.pickNoneOf : text.pickAll}</button>{/if}</span
+					>{k.files.length.toLocaleString('en')}{#if halves}{' · '}<button class="link" onclick={() => flipAll(k.files, !every)}>{every ? text.pickNoneOf : text.pickAll}</button>{/if}</span
 				>
 			</header>
 			{#if k.files.length === 0}
@@ -102,7 +113,7 @@
 							{#if f.video}<span class="video"><Icon name="film" size={20} /></span>{:else}<img src={importThumbUrl(f.path)} alt={f.path} loading="lazy" />{/if}
 							<span class="tick"><Icon name={on ? 'check-circle' : 'circle'} size={20} /></span>
 						</span>
-						{#if f.width && f.height}<small>{text.pixels(f.width, f.height)}</small>{/if}
+						{#if undated && f.taken}<small>{takenSpan(new Date(f.taken), new Date(f.taken))}</small>{:else if f.width && f.height}<small>{text.pixels(f.width, f.height)}</small>{/if}
 					</button>
 				{/each}
 			</div>
@@ -110,7 +121,7 @@
 	{/each}
 	<!-- Watched anew at each step: still in view after one, it brings the next. -->
 	{#if limit < total}{#key limit}<div class="more" {@attach nearEnd}></div>{/key}{/if}
-	{#if !matched}<button class="link" onclick={() => (all = !all)}>{all ? text.pickOnlyPhotos : text.pickShowAll(mine.length)}</button>{/if}
+	{#if !halves}<button class="link" onclick={() => (all = !all)}>{all ? text.pickOnlyPhotos : text.pickShowAll(mine.length)}</button>{/if}
 	<div class="bar">
 		<span><b>{text.nPicked(picked.size)}</b> {text.ofImagesIn(mine.length, group.folder)}</span>
 		<PrimaryButton onclick={() => onpick([...picked])}>{text.bringInThese(picked.size)}</PrimaryButton>

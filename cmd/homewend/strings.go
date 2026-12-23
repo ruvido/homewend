@@ -124,7 +124,7 @@ Examples:
 
 Usage:
   homewend import [DIR] [--profile NAME] [--link] [--include FOLDER]
-                  [--bring-back [NAMES]] [--json]
+                  [--dates-from FOLDER=SOURCE] [--bring-back [NAMES]] [--json]
   homewend import --dry-run [DIR] [--json]
   homewend import TAKEOUT.zip... [VIDEO...] [--profile NAME] [--json]
 
@@ -139,8 +139,11 @@ changes, and nothing is removed from a card.
 
 Some folders stay out by themselves, and are said: a project (a folder with
 .git, package.json and the like), an app's previews (Lightroom, Apple
-Photos), and a folder whose images mostly have no camera's date (scans,
-screenshots, photos sent or saved). A card's DCIM folder always comes in.
+Photos). A card's DCIM folder always comes in.
+
+Photos whose camera wrote no date (scans, screenshots, photos sent or saved)
+take the most likely one: their file's name's, the day the file was saved, or
+their folder's name's. --dry-run says which, folder by folder.
 
 With --dry-run nothing is copied: it tells, by year, what would come in.
 
@@ -151,7 +154,8 @@ sidecar. Only Google Photos' files come in: Drive's, Gmail's and the other
 products' stay out. The zips are not changed or deleted. Stopped, it
 carries on where it was; the same zips again bring nothing new. When one of
 them holds the takeout's list of files, the library is checked against
-it. --dry-run, --link, --include, --date and --bring-back are refused for
+it. --dry-run, --link, --include, --date, --dates-from and
+--bring-back are refused for
 zips: what they hold is known only once unpacked.
 
 Flags:
@@ -172,6 +176,11 @@ Flags:
   --include FOLDER
                   bring in a folder that stays out by itself, named as
                   --dry-run lists it ("." for DIR itself). Repeatable
+  --dates-from FOLDER=SOURCE
+                  where the photos of FOLDER with no camera's date take theirs
+                  from, each its own: name (the file's), saved (the day it
+                  was), folder (its name's), none, or a date for them all,
+                  2014-02-17. FOLDER as --dry-run lists it. Repeatable
   --bring-back [NAMES]
                   bring in again photos deleted from the library, by their
                   name on the card (the window and --json list them), or all
@@ -324,7 +333,7 @@ Examples:
 	"import not found photo": "to bring back a deleted photo: **homewend import --bring-back %s**",
 	"import not a folder":    "%s is a file, not a folder",
 	"import zips dry run":    "--dry-run cannot tell what zips hold without unpacking them",
-	"import zips flags":      "--link, --include, --date and --bring-back are for a card or a folder, not a takeout's zips",
+	"import zips flags":      "--link, --include, --date, --dates-from and --bring-back are for a card or a folder, not a takeout's zips",
 	"library gone":           "the library folder %s is not there: is its disk connected?",
 	"library gone hint":      "connect the library's disk, then run: **%s**",
 	"reading":                "Reading the photos",
@@ -341,6 +350,7 @@ Examples:
 	"import whose hint":      "name one: **%s --profile NAME**",
 	"no link":                "the disk refused a hard link: is the folder on the library's disk?",
 	"no link hint":           "to copy it instead, run the same command without --link",
+	"bad dating":             "%q is no source of dates",
 	"bad date":               "%s is not NAMES=YYYY-MM-DD or NAMES=YYYY-MM-DDTHH:MM",
 	"name twice":             "%s is in more than one folder: %s",
 	"name twice hint":        "say which, by its path: **%s**",
@@ -391,6 +401,12 @@ Examples:
 	"row deleted hint":     "to bring them in anyway: --bring-back, or --bring-back NAME for one",
 	"row others":           "not photos: %s",
 	"row kept":             "files the photo app kept beside its photos, %s, in the library's metadata",
+	"row undated":          "%s: %d with no camera date, from %s",
+	"dates name":           "each file's name",
+	"dates saved":          "the day each file was saved",
+	"dates folder":         "the folder's name",
+	"dates none":           "nothing: no date",
+	"dates hint":           "to change it: --dates-from FOLDER=name, saved, folder, none or 2014-02-17",
 	"row carried":          "with them: %s",
 	"row replaced":         "%d replaced their previews: one photo each, as before",
 	"row replaced dry":     "%d replace their previews: one photo each, as before",

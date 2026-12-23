@@ -100,6 +100,9 @@ type ImportFile struct {
 	// Only: an Aperture library's preview whose original is nowhere in the
 	// folder, the only copy of its photo.
 	Only bool `json:"only,omitempty"`
+	// Undated: its camera wrote no date, and Taken is what its group's
+	// dating gives it.
+	Undated bool `json:"undated,omitempty"`
 }
 
 // ImportGroup is a group of the folder's photos and what is in it, whether
@@ -689,7 +692,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		// A date of the year only is no day to show a photo or a group by.
 		hasDay := hasDate && !filed.Source.yearOnly()
 		group := byPath[item.Path]
-		file := ImportFile{Path: relativeTo(l.dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder, In: in[item.Path],
+		file := ImportFile{Path: relativeTo(l.dir, item.Path), Video: IsVideo(item.Path), Group: group.Folder, In: in[item.Path], Undated: undated,
 			Width: facts.width, Height: facts.height, Small: facts.width > 0 && max(facts.width, facts.height) <= 400}
 		if hasDay {
 			file.Taken = taken

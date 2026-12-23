@@ -16,16 +16,18 @@ import (
 )
 
 // Where the photos of a group whose camera wrote no date take theirs from,
-// each its own: what Asked.Dating holds, or a date for them all, written
-// as givenLayout.
+// each its own: what Asked.Dating holds, or a date for them all
+// (givenLayouts).
 const (
 	DateFromName   = "name"   // the date in the file's name
 	DateFromSaved  = "saved"  // when the file was last written
 	DateFromFolder = "folder" // the date in the folder's name, or its year
 	DateFromNone   = "none"   // they stay undated
-
-	givenLayout = time.RFC3339
 )
+
+// givenLayouts are how a date for them all is written: a clock, as the
+// window sends it, or a day.
+var givenLayouts = []string{time.RFC3339, time.DateOnly}
 
 // GroupDating is what a group's photos with no camera's date can take
 // theirs from, and what they take.
@@ -140,7 +142,13 @@ func undatedAs(datings map[string]dating, asked map[string]string, given map[str
 	for group, d := range datings {
 		from := d.from(group, asked)
 		if from != DateFromNone && !slices.Contains(datingSources, from) {
-			when, err := time.Parse(givenLayout, from)
+			var when time.Time
+			var err error
+			for _, layout := range givenLayouts {
+				if when, err = time.Parse(layout, from); err == nil {
+					break
+				}
+			}
 			if err != nil {
 				return nil, BadDatingError{from}
 			}

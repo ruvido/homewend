@@ -186,7 +186,8 @@
 	);
 
 	// Its month, "2026-11", as its date begins: named once per heading.
-	const monthOf = (p: GridPhoto) => p.taken?.slice(0, 7) ?? '';
+	// A photo of a year alone is under the year, after its months.
+	const monthOf = (p: GridPhoto) => p.taken?.slice(0, p.guessed === 'year' ? 4 : 7) ?? '';
 
 	const layout = $derived.by(() => {
 		const rows: Row[] = [];
@@ -194,7 +195,7 @@
 		let i = 0;
 		while (i < photos.length) {
 			const month = monthOf(photos[i]);
-			const label = month ? monthName.format(new Date(photos[i].taken!)) : text.noDate;
+			const label = !month ? text.noDate : month.length === 4 ? text.yearDayUnknown(month) : monthName.format(new Date(photos[i].taken!));
 			let j = i;
 			while (j < photos.length && monthOf(photos[j]) === month) j++;
 			rows.push({ kind: 'month', label, count: j - i, top });

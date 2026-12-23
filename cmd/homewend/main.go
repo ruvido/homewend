@@ -7,6 +7,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -821,7 +822,7 @@ func importCommand(args []string) int {
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"import": plan, "dir": dir})
 		return exitOK
 	}
-	sayImport(out, w, summary{Counts: plan.Counts, copied: plan.Photos + plan.Videos, years: plan.Years, carried: carried(plan),
+	sayImport(out, w, summary{Counts: plan.Counts, copied: plan.Photos + plan.Videos, years: plan.Years, carried: carried(plan), groups: plan.Groups,
 		others: plan.Others, othersMore: plan.OthersMore, otherFiles: plan.OtherFiles,
 		last: fmt.Sprintf(text["result import"], mediaCount(plan.Photos, plan.Videos), size(plan.Bytes))})
 	return exitOK
@@ -839,9 +840,10 @@ func importArgs(args []string) importWords {
 	flags.Var(&back, "bring-back", "NAMES: photos deleted from the library brought in again; alone, all")
 	profile := flags.String("profile", "", "whose photos: the library's folder they go in")
 	asJSON := flags.Bool("json", false, "one JSON object per line")
-	var dates, include listFlags
+	var dates, include, from listFlags
 	flags.Var(&dates, "date", "NAMES=WHEN: the right date of photos whose camera had it wrong")
 	flags.Var(&include, "include", "FOLDER: a folder that stays out by itself (a project, no camera data) brought in")
+	flags.Var(&from, "dates-from", "FOLDER=SOURCE: where a folder's photos with no camera's date take theirs from")
 	var words []string
 	for rest := bareBringBack(args); ; rest = flags.Args()[1:] {
 		flags.Parse(rest)
@@ -850,7 +852,7 @@ func importArgs(args []string) importWords {
 		}
 		words = append(words, flags.Arg(0))
 	}
-	w := importWords{dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, bringBack: back}
+	w := importWords{dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, from: from, bringBack: back}
 	if len(words) > 0 {
 		w.dir, w.more = words[0], len(words) > 1
 	}
@@ -941,6 +943,7 @@ type importWords struct {
 	profile string
 	dates   listFlags
 	include listFlags // group folders that stay out by themselves, brought in
+	from    listFlags // where a group's undated photos take their dates from
 	// bringBack are the photos deleted from the library to bring in again,
 	// by name, or "all"; each --bring-back holds names split by commas
 	bringBack listFlags
@@ -963,7 +966,20 @@ func (w importWords) asked(redates []library.Redate) library.Asked {
 		}
 		back = append(back, names...)
 	}
-	return library.Asked{Redates: redates, Choice: w.choice(), BringBack: back}
+	return library.Asked{Redates: redates, Choice: w.choice(), Dating: w.dating(), BringBack: back}
+}
+
+// dating is each --dates-from, "FOLDER=SOURCE": the folder named as
+// --include's are.
+func (w importWords) dating() map[string]string {
+	from := map[string]string{}
+	top := engine.TopName(w.dir)
+	for _, v := range w.from {
+		// The last sign: a folder's name may have one.
+		i := max(strings.LastIndex(v, "="), 0)
+		from[includeFolder(w.dir, top, v[:i])] = strings.TrimPrefix(v[i:], "=")
+	}
+	return from
 }
 
 // choice is the groups --include brings in besides those that come in by
@@ -1103,7 +1119,7 @@ func importTakeout(w importWords, args []string) int {
 		return w.failed(text["import zips dry run"])
 	}
 	// What a folder's copy is told has no meaning for a takeout's photos.
-	if w.link || len(w.include) > 0 || len(w.dates) > 0 || len(w.bringBack) > 0 {
+	if w.link || len(w.include) > 0 || len(w.dates) > 0 || len(w.from) > 0 || len(w.bringBack) > 0 {
 		return w.failed(text["import zips flags"])
 	}
 	ctx, stop := interrupted()
@@ -1141,7 +1157,10 @@ type summary struct {
 	otherFiles int
 	// What the photos bring from the app they were kept in, a look's.
 	carried string
-	last    string
+	// groups are the folders of a look: those with photos of no camera's
+	// date say where these take one from.
+	groups []library.ImportGroup
+	last   string
 }
 
 // carried is what the photos a look brings carry from the app they were
@@ -1197,6 +1216,20 @@ func sayImport(out *printer, w importWords, s summary) {
 	}
 	if s.carried != "" {
 		note(fmt.Sprintf(text["row carried"], s.carried))
+	}
+	from := false
+	for _, g := range s.groups {
+		if g.Dating != nil && g.In {
+			source, ok := text["dates "+g.Dating.From]
+			if !ok {
+				source = g.Dating.From
+			}
+			note(fmt.Sprintf(text["row undated"], cmp.Or(strings.TrimPrefix(g.Folder, "."), engine.TopName(w.dir)), g.Dating.Undated, source))
+			from = true
+		}
+	}
+	if from {
+		note(text["dates hint"])
 	}
 	if s.Replaced > 0 {
 		note(fmt.Sprintf(w.words("row replaced"), s.Replaced))
@@ -1418,7 +1451,10 @@ func explain(err error) (code int, said string, causes, hints []string) {
 	var ambiguous library.AmbiguousNameError
 	var folderGone engine.FolderGoneError
 	var unknownGroup library.UnknownGroupError
+	var badDating library.BadDatingError
 	switch {
+	case errors.As(err, &badDating):
+		return exitError, fmt.Sprintf(text["bad dating"], badDating.From), nil, []string{text["dates hint"]}
 	case errors.As(err, &unknownGroup):
 		return exitError, fmt.Sprintf(text["bad include"], unknownGroup.Folder), nil, []string{text["bad include hint"]}
 	case errors.As(err, &notOffered):

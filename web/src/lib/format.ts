@@ -84,6 +84,13 @@ export function takenDay(d: Date): string {
 	return takenDayFormat.format(d);
 }
 
+const takenSpanFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+
+/** The days from one photo to another, or the one day: 7–13 Feb 2014. */
+export function takenSpan(from: Date, to: Date): string {
+	return takenSpanFormat.formatRange(from, to);
+}
+
 /** The time a photo was taken: 18:32. */
 export function takenTime(d: Date): string {
 	return takenTimeFormat.format(d);

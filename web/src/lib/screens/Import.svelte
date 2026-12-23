@@ -28,18 +28,22 @@
 		againImport,
 		type Choice,
 		type Filed,
+		type GroupDating,
 		type ImportAsk,
 		type ImportGroup,
 		type ImportPlan,
 		type Redate,
 		type ImportState
 	} from '#lib/api.js';
-	import { bytes, roughly, takenDay } from '#lib/format.js';
+	import { bytes, localNow, roughly, takenDay, takenSpan } from '#lib/format.js';
 	import { forget, pace } from '#lib/pace.js';
 	import { text } from '#lib/strings.js';
 	import { urlOf } from '#lib/places.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
+	import DatePicker from '#lib/components/DatePicker.svelte';
+	import Dialog from '#lib/components/Dialog.svelte';
+	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
 	import ImportDates from './ImportDates.svelte';
 	import ImportPick from './ImportPick.svelte';
 	import Arrived from '#lib/components/Arrived.svelte';
@@ -155,6 +159,7 @@
 				redates = im.redates ?? [];
 				choice = im.choice ?? null;
 				bringBack = im.bring_back ?? [];
+				datesFrom = im.dating ?? {};
 			}
 		});
 		// The cards come and go: one put in while the window is open, the
@@ -228,6 +233,7 @@
 		link = false;
 		choice = null;
 		bringBack = [];
+		datesFrom = {};
 		start(() => (look ? planImport : startImport)({ dir, profile }));
 	}
 	// After it: the look at the folder, to pick from a group left out, bring
@@ -258,7 +264,7 @@
 	}
 
 	// What the person has said so far, for the next look or the copy.
-	const asking = (): ImportAsk => ({ dir: im!.dir!, profile: im!.profile || profile, redates, choice, bring_back: bringBack });
+	const asking = (): ImportAsk => ({ dir: im!.dir!, profile: im!.profile || profile, redates, choice, bring_back: bringBack, dating: datesFrom });
 	const lookAgain = () => start(() => planImport({ ...asking(), recount: true }), plan);
 
 	// Which of the folder's groups come in (I4), and the photos picked from
@@ -275,7 +281,7 @@
 	// in, and back to what its kind brings: an app's only copies, say.
 	function tick(g: ImportGroup) {
 		const c = choice ?? { out: [], in: [], pick: [] };
-		const whole = g.kind === 'photos';
+		const whole = g.kind === 'photos' || g.kind === 'unsure';
 		rechoose({
 			...c,
 			pick: c.pick.filter((p) => groupOf.get(p) !== g.folder),
@@ -296,6 +302,38 @@
 		picking = null;
 		rechoose({ ...c, pick: [...others, ...paths], out: [...without(c.out, g), g] });
 	}
+	// Where each folder's photos with no camera's date take theirs from, as
+	// chosen in its row; the engine proposes the rest.
+	let datesFrom = $state<Record<string, string>>({});
+	let datesMenu = $state<{ group: ImportGroup; anchor: Element } | null>(null);
+	let oneDate = $state<{ group: ImportGroup; when: string } | null>(null);
+	function dateBy(g: ImportGroup, from: string) {
+		datesFrom = { ...datesFrom, [g.folder]: from };
+		lookAgain();
+	}
+	/** The days a source gives a group's photos, and how many of them when not all. */
+	function daysOf(d: GroupDating, o: GroupDating['options'][number]) {
+		const days = o.year ? text.yearDayUnknown(o.first.slice(0, 4)) : takenSpan(new Date(o.first), new Date(o.last));
+		return o.photos < d.undated ? `${days} · ${text.nOfDates(o.photos, d.undated)}` : days;
+	}
+	/** What the row says: the source, and its days in grey. */
+	function datesSaid(d: GroupDating): [string, string] {
+		const o = d.options.find((o) => o.from === d.from);
+		if (o) return [text.dateFrom[o.from], daysOf(d, o)];
+		return d.from === 'none' ? [text.dateFrom.none, ''] : [text.dateForAllSet, takenDay(new Date(d.from))];
+	}
+	const datesItems = (g: ImportGroup, d: GroupDating): MenuItem[] => {
+		const given = d.from !== 'none' && !d.options.some((o) => o.from === d.from);
+		return [
+			...d.options.map((o) => ({ label: text.dateFrom[o.from], trailing: daysOf(d, o), check: d.from === o.from, run: () => dateBy(g, o.from) })),
+			{
+				label: text.dateForAll,
+				check: given,
+				run: () => void (oneDate = { group: g, when: (given ? d.from : (d.options[0]?.first ?? localNow())).slice(0, 10) + 'T12:00' })
+			},
+			{ label: text.dateFrom.none, check: d.from === 'none', run: () => dateBy(g, 'none') }
+		];
+	};
 	const range = (g: ImportGroup) =>
 		g.first && g.last ? text.takenRange(takenDay(new Date(g.first)), takenDay(new Date(g.last)), g.mark ? text.appLibrary(g.mark) : undefined) : '';
 	function give(names: string[], when: string) {
@@ -503,7 +541,9 @@
 								<span class="grow what">
 									<span class="mono">{g.folder === '.' ? name : g.folder}</span>
 									<small>
-										{g.kind === 'photos'
+										{g.kind === 'unsure' && g.dating
+											? text.nUndated(g.dating.undated)
+											: g.kind === 'photos'
 											? [range(g) || (g.mark ? text.appLibrary(g.mark) : text.whyPhotos), g.only_here ? text.onlyPreviews(g.only_here) : '', g.in_library ? text.nInLibrary(g.in_library) : '', text.appKeeps[g.mark ?? '']]
 													.filter(Boolean)
 													.join(' · ')
@@ -513,6 +553,21 @@
 													? text.whyPreviews(g.mark ?? '')
 													: text.whyUnsure}
 									</small>
+									<!-- Its photos with no camera's date: how many, where they take one from, and a look at them. -->
+									{#if g.dating && (g.in || some)}
+										{@const [from, days] = datesSaid(g.dating)}
+										{#if g.kind !== 'unsure'}<small>{text.nUndated(g.dating.undated)}</small>{/if}
+										<span class="dates">
+											<button
+												class="from"
+												aria-haspopup="menu"
+												aria-expanded={datesMenu?.group.folder === g.folder}
+												onclick={(e) => (datesMenu = datesMenu ? null : { group: g, anchor: e.currentTarget })}
+												>{from}{#if days}<span>· {days}</span>{/if}<Icon name="chevron-down" size={12} /></button
+											>
+											{#if g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.seePhotos}</button>{/if}
+										</span>
+									{/if}
 									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
 								</span>
 								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'}>{g.kind === 'photos' && g.mark ? g.mark : text.groupKind[g.kind]}</Pill></span>
@@ -539,6 +594,9 @@
 					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
 					{#if plan.replaced}<div><dt>{text.importReplaces}</dt><dd>{plan.replaced.toLocaleString('en')}</dd></div>{/if}
 					{#if carried}<div class="list"><dt>{text.importCarried}</dt><dd>{carried}</dd></div>{/if}
+					{#each ['name', 'saved', 'folder'] as const as from (from)}
+						{#if plan.dated?.[from]}<div><dt>{text.datedBy[from]}</dt><dd>{plan.dated[from].toLocaleString('en')}</dd></div>{/if}
+					{/each}
 					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
@@ -702,6 +760,28 @@
 	<AskWhose title={text.importInto} onpick={whose} oncancel={() => (pending = null)} />
 {/if}
 </div>
+
+{#if datesMenu?.group.dating}
+	<Menu items={datesItems(datesMenu.group, datesMenu.group.dating)} anchor={datesMenu.anchor} pulldown grow onclose={() => (datesMenu = null)} />
+{/if}
+{#if oneDate}
+	{@const { group } = oneDate}
+	<Dialog title={text.dateForAllOf(group.folder === '.' ? name : group.folder)} oncancel={() => (oneDate = null)}>
+		<!-- A day: one hour for them all says nothing. -->
+		<DatePicker bind:value={oneDate.when} time={false} />
+		{#snippet actions()}
+			<SecondaryButton onclick={() => (oneDate = null)}>{text.cancel}</SecondaryButton>
+			<PrimaryButton
+				onclick={() => {
+					// Read before it closes: its group goes with it.
+					const { group, when } = oneDate!;
+					oneDate = null;
+					dateBy(group, when + ':00Z');
+				}}>{text.useThisDate}</PrimaryButton
+			>
+		{/snippet}
+	</Dialog>
+{/if}
 
 <style>
 	/* The steps overlap in one cell while one gives way to the next. */
@@ -1058,6 +1138,25 @@
 	.group .what small {
 		color: var(--muted);
 		font-size: var(--text-callout);
+	}
+	.dates {
+		display: flex;
+		align-items: center;
+		gap: var(--space-12);
+	}
+	.from {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-4);
+		padding: var(--space-4) var(--space-8);
+		border: var(--size-hairline) solid var(--border);
+		border-radius: var(--radius-8);
+		background: var(--surface);
+		color: var(--fg);
+		font-size: var(--text-callout);
+	}
+	.from span {
+		color: var(--muted);
 	}
 	.group.out .what .mono,
 	.group.out .count {

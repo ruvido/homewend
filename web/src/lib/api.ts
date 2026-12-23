@@ -447,7 +447,7 @@ export interface PhotoAbout {
 	accounts: string[];
 	local: string[];
 	/** Where its date comes from. */
-	dated: 'sidecar' | 'exif' | 'video' | 'given' | 'folder' | 'name' | 'nameday' | 'app' | 'none';
+	dated: 'sidecar' | 'exif' | 'video' | 'given' | 'folder' | 'name' | 'nameday' | 'app' | 'saved' | 'folderday' | 'folderyear' | 'undated' | 'none';
 	bytes: number;
 	/** In the library. */
 	path: string;
@@ -506,6 +506,8 @@ export interface ImportFile {
 	small?: boolean;
 	/** A preview whose original is not in its library's Masters: the only copy. */
 	only?: boolean;
+	/** Its camera wrote no date: taken is what its group's dating gives it. */
+	undated?: boolean;
 }
 
 /** A group of the folder's photos: its own folders, a project, an app's previews. */
@@ -523,6 +525,20 @@ export interface ImportGroup {
 	last?: string;
 	/** Its Aperture previews whose original is nowhere in the folder: the only copies. */
 	only_here?: number;
+	/** Of its photos with no camera's date, when it has some. */
+	dating?: GroupDating;
+}
+
+/** Where photos with no camera's date take theirs from, each its own: its
+ *  file's name, the day the file was saved, its folder's name, nowhere. */
+export type DateFrom = 'name' | 'saved' | 'folder' | 'none';
+
+export interface GroupDating {
+	undated: number;
+	/** One of the options', none, or a date for them all, a clock written as UTC. */
+	from: DateFrom | string;
+	/** What each source can date: how many of them, and their first and last day; year, the year alone. */
+	options: { from: Exclude<DateFrom, 'none'>; photos: number; first: string; last: string; year?: boolean }[];
 }
 
 /** Which groups come in: left out, brought in against their kind, photos picked one by one. */
@@ -575,6 +591,8 @@ export interface ImportPlan extends Counts {
 	edited?: number;
 	/** Of those, the photos whose app edits come in kept, not drawn. */
 	unapplied?: number;
+	/** Of those to copy with no camera's date, how many each source dates. */
+	dated?: Partial<Record<DateFrom, number>>;
 }
 
 export interface Imported extends Counts {
@@ -603,6 +621,8 @@ export interface ImportAsk {
 	profile: string;
 	redates?: Redate[];
 	choice?: Choice | null;
+	/** Where a group's undated photos take their dates from (GroupDating.from), by its folder; else as proposed. */
+	dating?: Record<string, string>;
 	/** Hard links, not copies. */
 	link?: boolean;
 	/** Photos deleted from the library to bring in again, by name, or "all". */

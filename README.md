@@ -141,10 +141,10 @@ Homewend/
 ```
 
 - One folder per profile: whose photos they are. Each Google account belongs to one, named after its address; two accounts can share one.
-- Inside, one folder per year and month. `unknown-month/` when Google knows only the year.
+- Inside, one folder per year and month. `unknown-month/` when only the year is known, from Google or a folder's name.
 - Albums link to the same photos: no extra space, where the disk allows links. A photo two profiles both have is stored once.
 - `messaging/` keeps the pictures that came through WhatsApp, Signal or Telegram apart from your photos.
-- `undated/` for photos with no date at all.
+- `undated/` for photos with no date at all. When you import a folder, photos whose camera wrote no date can take one from their file's name, the day the file was saved, or their folder's name: you choose, folder by folder.
 - `unassigned/`, only while a download is going on: photos that have arrived and still wait for their date. It empties as the dates arrive, and is gone at the end.
 - `.homewend/` keeps Google's `.json` files, the catalogue and the progress.
 - A library made by an older Homewend is moved into its profile the first time a new one opens it.
