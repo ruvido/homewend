@@ -78,7 +78,7 @@ func arrivals(root string) string { return filepath.Join(root, WorkDir, "import"
 // the rest. fits is asked before each copy whether the library's disk has
 // room for it.
 func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Options, how ImportOptions, emit progress.Func) (Imported, error) {
-	done := Imported{Counts: Counts{Unreadable: f.Unreadable, MissingVideos: f.Missing}}
+	done := Imported{Counts: Counts{Unreadable: f.Unreadable}}
 	// A name the folder does not have, or has twice, is said before
 	// anything is copied.
 	dates, err := given(how.Redates, f)
@@ -160,12 +160,23 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 	if err != nil {
 		return done, err
 	}
+	done.MissingVideos = pairs.missing
+	for _, film := range pairs.films {
+		if f.comesFrom(film.path, in) {
+			if err := catalog.giveKnown(film.Key, film.says, root, pairs.given, opt); err != nil {
+				return done, err
+			}
+		}
+	}
 	albums := map[string]bool{}
 	done.LeftOut = leftOut(groups, in)
 	items := slices.DeleteFunc(slices.Clone(f.Items), func(item Item) bool { return !in[item.Path] })
 	seen := map[string]bool{}
 	// The photos this run brought in: a twin of one gives it its marks too.
 	came := map[string]bool{}
+	// Those that stayed out as deleted, by path: their app's picture beside
+	// them does too.
+	out := map[string]Held{}
 	// The run's pace: its files' bytes gone through, each read once to be
 	// known and, when new, once to be copied, half of its size for each.
 	sizes := make([]int64, len(items))
@@ -209,13 +220,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			}
 		}
 		emit.Emit(progress.Event{Stage: progress.Copy, N: i + 1, Of: len(items), Name: filepath.Base(item.Path)})
-		// A preview of an original in already, not one picture with it.
-		if b, is := pairs.beside[item.Path]; is {
-			if err := catalog.givePreview(b.Key, root, &b.of, item.Marks, pairs.given); err != nil {
-				return done, err
-			}
-			item = item.besideIts(f.appNamed(item.Path), b.taken)
-		}
+		item = pairs.saying(item)
 		hash := item.Hash
 		if hash == "" {
 			var err error
@@ -229,10 +234,24 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
+		if was, is := out[item.besides]; is && !held.Known {
+			held = was
+		}
 		key := Key{hash, opt.Profile}
 		v := done.judge(seen, hash, f.Root, item.Path, held, back(item.Path))
 		if v == staysOut {
+			out[item.Path] = held
 			continue
+		}
+		// A preview of an original in the library already: the original
+		// takes what the preview says, as it does coming in after it.
+		if o, paired := pairs.original[item.Path]; paired {
+			if err := catalog.giveKnown(o.Key, o.said(item), root, pairs.given, opt); err != nil {
+				return done, err
+			}
+			if o.beside {
+				item = item.besideIts(f.appNamed(item.Path), "", o.taken)
+			}
 		}
 		if v == inLibrary {
 			// Already in this library, and the card is a source too: hiding
@@ -250,30 +269,21 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 					return done, err
 				}
 			}
-			// The albums its source puts it in, the twin's too: a run
-			// stopped and started again still files the photos already in.
-			if err := fileKnownInAlbums(key, item.Albums, root, catalog, opt); err != nil {
-				return done, err
-			}
 			for _, a := range item.Albums {
 				albums[a] = true
 			}
-			if v == twin && came[hash] {
+			if v == twin && came[hash] && item.version == "" {
 				if err := catalog.giveMarks(key, item.Marks); err != nil {
 					return done, err
 				}
 			}
-			// A preview of an original in already: the original takes its
-			// marks and its look, as it does coming in after it.
-			if o, paired := pairs.original[item.Path]; paired {
-				if err := catalog.givePreview(key, root, &o.of, item.Marks, pairs.given); err != nil {
+			// What its source says of it, the twin's too: a run stopped and
+			// started again still files the photos already in, and one in from
+			// a plain folder has its app's marks, albums and words after.
+			if _, paired := pairs.original[item.Path]; !paired || item.beside != "" {
+				if err := catalog.giveKnown(key, item, root, pairs.given, opt); err != nil {
 					return done, err
 				}
-			}
-			// What its app knew of it, when the library knows nothing yet:
-			// a photo in from a plain folder, its library's words after.
-			if err := catalog.noteDescribed(key, item.described); err != nil {
-				return done, err
 			}
 			continue
 		}
@@ -282,18 +292,14 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// it: a date the camera did not write, its albums, its sidecar, its marks.
 		// The original of previews the library has takes their place, shown
 		// as the app showed it.
-		previews, err := pairs.replacing(catalog, root, opt.Profile, item.Path)
+		beside, previews, err := pairs.here(catalog, root, opt.Profile, item.Path)
 		if err != nil {
 			return done, err
 		}
-		shown, shows := pairs.shows[item.Path]
-		if shows {
-			item = shown.of.showOn(item)
+		if a := pairs.arriving[item.Path]; a != nil && item.version == "" {
+			item = a.speaks.of.showOn(item)
 		}
-		if len(previews) > 0 {
-			item = previews[0].of.showOn(item)
-		}
-		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described}
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described, version: item.version}
 		// The app the photo came through, as its source said, else its name.
 		name := item.name()
 		if arrival.Capture.Origin == "" {
@@ -331,8 +337,8 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err := replacePreviews(root, catalog, key, item.Path, previews, opt); err != nil {
 			return done, err
 		}
-		if shows {
-			if err := catalog.takeGiven(key, shown.Key); err != nil {
+		if beside != nil {
+			if err := standBeside(root, catalog, key, *beside, opt); err != nil {
 				return done, err
 			}
 		}
@@ -340,6 +346,9 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			done.Replaced++
 		}
 		came[hash] = true
+		if item.version != "" {
+			pairs.given[hash] = append(pairs.given[hash], item.version)
+		}
 		done.Placed += placed.Placed
 		done.Bytes += placed.Bytes
 		done.Undated += placed.Undated

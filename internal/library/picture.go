@@ -33,38 +33,40 @@ import (
 // recompression leaves them alike, another photo does not.
 //
 // Cheap by design: only pairs a name already matched are compared; an
-// original is seen by the small JPEG its camera wrote in it, never decoded
-// whole; a preview by Aperture's thumbnail of it, or decoded small.
+// original is seen by the small JPEG its camera wrote in it, a preview by
+// Aperture's thumbnail of it, or decoded small. Two that do not look alike
+// so are looked at again, the pictures themselves (sight.whole): a camera's
+// small one is dark at its bars, cut short, or a poor copy.
 
 // glanceSide is the side of the grey grid a picture is seen as.
 const glanceSide = 16
 
 // glanceNear is the least correlation of two glances of one photo.
-// Measured 11/12 on two Aperture libraries' 9,675 name matches: 8,878 pass,
-// the rest crops and black and whites the app drew (they come in beside
-// their original, nothing replaced); 9,359 previews against another
-// match's original, none above 0.84.
+// Measured 23/12 on two Aperture libraries' 9,526 name matches: 8,924 pass by
+// their small pictures, 591 by the pictures themselves, 8 are even (their
+// size and second say it), and 3 do not: two files are damaged, one preview
+// has a frame Aperture drew. Of photos that are not one, 1 in 10,000 is above
+// 0.87.
 const glanceNear = 0.9
 
+// glanceEven is the contrast, of 255, under which a picture is even: what is
+// left is noise. Frames shot with the lens covered are 0 to 0.5; the least of
+// the others, 28.
+const glanceEven = 1.5
+
 // glance is a picture seen as a grey grid, row by row, its mean taken
-// away and its length made one: alike is then their product.
+// away and its length made one: alike is then their product. An even picture's
+// is zero.
 type glance [glanceSide * glanceSide]float32
 
 // sight is a picture to glance at: an app's preview, or an original as
-// the app framed it (look; all of it with none).
+// the app framed it (look; all of it with none). whole: the picture itself,
+// not a small one that goes with it.
 type sight struct {
 	path     string
 	original bool
 	look     edit.Look
-}
-
-// sightOf is the sight of the original at path, framed by look.
-func sightOf(path string, look *edit.Look) sight {
-	s := sight{path: path, original: true}
-	if look != nil {
-		s.look = *look
-	}
-	return s
+	whole    bool
 }
 
 // glances are sights seen; one whose picture is not read is not there.
@@ -85,6 +87,10 @@ func (h Hashes) glance(ctx context.Context, want []sight, seenBefore *int, emit 
 		}
 	}
 	compare(ctx, slices.Collect(maps.Keys(todo)), func(s sight) keptGlance {
+		if s.whole {
+			g, ok := wholeGlance(ctx, s)
+			return keptGlance{g, ok}
+		}
 		if s.original {
 			g, ok := originalGlance(s.path, s.look)
 			return keptGlance{g, ok}
@@ -161,7 +167,7 @@ type keptGlance struct {
 // glanced is the glance h kept of s, and whether its picture was read;
 // kept: h has one, of the file as it is and of s's look.
 func (h Hashes) glanced(s sight) (g glance, ok, kept bool) {
-	seen, kept := h.fresh(s.path).glances[s.look]
+	seen, kept := h.fresh(s.path).glances[s]
 	return seen.g, seen.ok, kept
 }
 
@@ -173,42 +179,113 @@ func (h Hashes) keepGlance(s sight, g glance, ok bool) {
 		return
 	}
 	if k.glances == nil {
-		k.glances = map[edit.Look]keptGlance{}
+		k.glances = map[sight]keptGlance{}
 	}
-	k.glances[s.look] = keptGlance{g, ok}
+	k.glances[s] = keptGlance{g, ok}
 	h[s.path] = k
 }
 
-// same is whether the preview's picture is of the photo the original is:
-// the two seen, alike within glanceNear, the original turned any quarter,
-// as the app may have shown it. Two that are not alike are kept apart. An
-// original with no small picture to see (a video, a PNG, a TIFF) is its
-// preview's only when it is of the very size the app kept: sized; its
-// name and second alone are no proof.
-func (seen glances) same(preview, original sight, sized bool) bool {
+// candidate is a preview, and a file that by its name and its size or its
+// date may be its original, shown as look.
+type candidate struct {
+	preview, original string
+	master            apertureMaster
+	look              edit.Look
+	// erased: the original was in the library, and only its record is, which
+	// is of master's size and second.
+	erased bool
+}
+
+// picturesOf are those of candidates that are of one photo: their pictures
+// alike within glanceNear, the original turned any quarter, as the app may
+// have shown it. When the two can be seen, they decide, whatever else
+// agrees: raw files of one camera are all of a size, and its counter
+// repeats. When one cannot (no decoder), the original is the one of the very
+// size the app kept, unless its camera wrote another second. seenBefore and
+// emit are compare's.
+func (h Hashes) picturesOf(ctx context.Context, candidates []candidate, seenBefore *int, emit progress.Func) map[candidate]bool {
+	alike := map[candidate]bool{}
+	left := candidates
+	for _, whole := range []bool{false, true} {
+		if whole && Picture == nil {
+			break
+		}
+		sights := func(c candidate) (preview, original sight) {
+			return sight{path: c.preview, whole: whole}, sight{path: c.original, original: true, look: c.look, whole: whole}
+		}
+		var want []sight
+		for _, c := range left {
+			p, o := sights(c)
+			want = append(want, p, o)
+		}
+		seen := h.glance(ctx, want, seenBefore, emit)
+		var unsure []candidate
+		for _, c := range left {
+			p, o := sights(c)
+			if is, both := seen.alike(p, o); is {
+				alike[c] = true
+			} else if whole && both || Picture == nil && both {
+				alike[c] = false
+			} else {
+				unsure = append(unsure, c)
+			}
+		}
+		left = unsure
+	}
+	for _, c := range left {
+		alike[c] = c.erased || c.master.sized(sizeOf(c.original)) && c.master.dated(c.original) != another
+	}
+	return alike
+}
+
+// alike is whether the two were seen to be of one photo; both, whether both
+// were seen.
+func (seen glances) alike(preview, original sight) (is, both bool) {
 	p, ok := seen[preview]
 	o, ok2 := seen[original]
-	if !ok || !ok2 {
-		return sized
+	// An even one, all black or white, shows nothing to tell it by.
+	if !ok || !ok2 || p == (glance{}) || o == (glance{}) {
+		return false, false
 	}
 	for range 4 {
 		if p.alike(o) >= glanceNear {
-			return true
+			return true, true
 		}
 		o = o.turned()
 	}
-	return false
+	return false, true
 }
 
-// match is whether the preview is of the original (same), and whether as one
-// picture with it. A preview its app drew over may look like no other photo's
-// and not like its original either: one of the very size the app kept, with
-// a look, is its original's all the same, and stays beside it.
-func (seen glances) match(preview, original sight, sized bool, look *edit.Look) (is, alike bool) {
-	if seen.same(preview, original, sized) {
-		return true, true
+// wholeGlance is the glance of the picture at s itself.
+func wholeGlance(ctx context.Context, s sight) (glance, bool) {
+	img, err := Picture(ctx, s.path, 4*drawnSide)
+	if err != nil {
+		return glance{}, false
 	}
-	return sized && look != nil, false
+	if s.look != (edit.Look{}) {
+		// Upright, as the picture is: the look is of the file before that.
+		upright, _, ok := apertureMarks{rotation: new(int), look: &s.look}.drawnOn(s.path)
+		if !ok {
+			return glance{}, false
+		}
+		if img, err = drawnAs(img, *upright); err != nil {
+			return glance{}, false
+		}
+	}
+	return glanceOf(img, image.Rectangle{}), true
+}
+
+// drawnAs is img shown as l.
+func drawnAs(img image.Image, l edit.Look) (*image.NRGBA, error) {
+	data, err := edit.Onto("{}", l, 0)
+	if err != nil {
+		return nil, err
+	}
+	e, err := edit.Parse([]byte(data))
+	if err != nil {
+		return nil, err
+	}
+	return edit.Draw(img, e), nil
 }
 
 // previewGlance is the glance of an app's preview: of the thumbnail
@@ -264,21 +341,16 @@ func originalGlance(path string, look edit.Look) (glance, bool) {
 	if look == (edit.Look{}) {
 		return glanceOf(img, b), true
 	}
-	framed, err := edit.Onto("{}", look, 0)
-	if err != nil {
-		return glance{}, false
-	}
-	e, err := edit.Parse([]byte(framed))
-	if err != nil {
-		return glance{}, false
-	}
 	sub, ok := img.(interface {
 		SubImage(image.Rectangle) image.Image
 	})
 	if !ok {
 		return glance{}, false
 	}
-	drawn := edit.Draw(sub.SubImage(b), e)
+	drawn, err := drawnAs(sub.SubImage(b), look)
+	if err != nil {
+		return glance{}, false
+	}
 	if drawn.Rect.Dx() < glanceSide || drawn.Rect.Dy() < glanceSide {
 		return glance{}, false
 	}
@@ -317,7 +389,7 @@ func glanceOf(img image.Image, r image.Rectangle) glance {
 		sum[i] -= mean
 		length += sum[i] * sum[i]
 	}
-	if length = math.Sqrt(length); length > 0 {
+	if length = math.Sqrt(length); length > glanceEven*glanceSide {
 		for i := range sum {
 			g[i] = float32(sum[i] / length)
 		}
@@ -410,7 +482,6 @@ var Picture func(ctx context.Context, path string, size int) (image.Image, error
 type drawing struct {
 	preview, original string
 	marks             apertureMarks
-	alike             bool // the two were seen to be one picture (glances.match)
 }
 
 // showing is how an original is shown: the look an edit draws on it, nil for
@@ -438,47 +509,39 @@ type drawnKey struct {
 	size     int64
 	mod      time.Time
 	look     edit.Look
-	alike    bool
 }
 
-// asDrawn holds each look with tools against its preview, on every core at
-// once, and keeps what it found in h: a look again draws none twice. A look
-// that is not drawn whole (edit.Look.Partly), or is far from the preview, or
-// whose pictures do not read, has the preview beside it; one no nearer than
-// the file as it came is only framed. A look that only frames is as it is:
-// its picture was compared (glances.same). emit hears each, counted on from
-// seenBefore, as glance's.
-func (h Hashes) asDrawn(ctx context.Context, want []drawing, seenBefore *int, emit progress.Func) map[string]showing {
-	out := map[string]showing{}
-	keys := map[string]drawnKey{}
+// asDrawn holds each look against its preview, on every core at once, and
+// says how its original is shown, by the preview's and the original's paths;
+// kept in h, a look again draws none twice. A look with tools that is not
+// drawn whole (edit.Look.Partly), or is far from the preview, has the
+// preview beside it; one no nearer than the file as it came, or whose
+// pictures do not read, is only framed. A look that only frames is as it is:
+// its picture was compared (picturesOf). seenBefore and emit are compare's.
+func (h Hashes) asDrawn(ctx context.Context, want []drawing, seenBefore *int, emit progress.Func) map[[2]string]showing {
+	out := map[[2]string]showing{}
+	keyOf := func(d drawing) drawnKey {
+		now := h.fresh(d.original)
+		return drawnKey{d.original, now.size, now.mod, *d.marks.look}
+	}
 	var todo []drawing
 	for _, d := range want {
-		look := d.marks.look
+		look, at := d.marks.look, [2]string{d.preview, d.original}
 		if look == nil || !look.Tuned() && !look.Partly {
-			out[d.preview] = showing{look, !d.alike}
-			continue
+			out[at] = showing{look: look}
+		} else if v, kept := h.fresh(d.preview).drawn[keyOf(d)]; kept {
+			out[at] = v
+		} else {
+			todo = append(todo, d)
 		}
-		key := drawnKey{original: d.original, look: *look, alike: d.alike}
-		now := h.fresh(d.original)
-		key.size, key.mod = now.size, now.mod
-		keys[d.preview] = key
-		if v, kept := h.fresh(d.preview).drawn[key]; kept {
-			out[d.preview] = v
-			continue
-		}
-		todo = append(todo, d)
 	}
 	compare(ctx, todo, func(d drawing) showing { return d.judge(ctx) }, func(d drawing, v showing) {
-		// Nothing to draw: the file as it is, turned as the app turned it.
-		if v.look != nil && v.look.Framed() == (edit.Look{W: 1, H: 1, Aspect: v.look.Aspect}) && !v.look.Tuned() {
-			v.look = nil
-		}
-		out[d.preview] = v
+		out[[2]string{d.preview, d.original}] = v
 		if k := h.fresh(d.preview); h != nil && !k.mod.IsZero() {
 			if k.drawn == nil {
 				k.drawn = map[drawnKey]showing{}
 			}
-			k.drawn[keys[d.preview]] = v
+			k.drawn[keyOf(d)] = v
 			h[d.preview] = k
 		}
 	}, seenBefore, emit)
@@ -489,19 +552,24 @@ func (h Hashes) asDrawn(ctx context.Context, want []drawing, seenBefore *int, em
 func (d drawing) judge(ctx context.Context) showing {
 	look := *d.marks.look
 	if Picture == nil {
-		return showing{&look, look.Partly || !d.alike}
+		return showing{framing(look), true}
 	}
 	whole, framed, err := d.apart(ctx)
 	switch {
 	case errors.Is(err, errNotDrawn):
 		return showing{nil, true}
-	case err != nil: // a picture that does not read
-		return showing{&look, true}
-	case whole < framed:
-		return showing{&look, look.Partly || !d.alike || whole > drawnNear}
+	case err != nil || whole >= framed: // not seen, or no nearer
+		return showing{framing(look), true}
 	}
-	framing := look.Framed()
-	return showing{&framing, true}
+	return showing{&look, look.Partly || whole > drawnNear}
+}
+
+// framing is l's frame and tilt alone, nil when it keeps the whole picture.
+func framing(l edit.Look) *edit.Look {
+	if l = l.Framed(); l == (edit.Look{W: 1, H: 1, Aspect: l.Aspect}) {
+		return nil
+	}
+	return &l
 }
 
 // errNotDrawn is a look no edit draws on a file: one mirrored.

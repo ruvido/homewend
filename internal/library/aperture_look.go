@@ -17,9 +17,10 @@ import (
 // orientation (apertureMarks.drawnOn turns it upright): nil when none
 // changes the picture; Partly when one is on that no edit draws.
 //
-// The numbers were fitted on half of 269 versions of two libraries of 2013
-// and 2014, each against Aperture's own preview of it, and checked on the
-// other half: the mean difference went from 17 of 255 to 7 on both. Whether
+// The numbers were fitted on 130 versions of two libraries of 2013 and 2014,
+// each against Aperture's own preview of it, and checked on 143 others: the
+// mean difference went from 18 of 255 to 7 on the first, 17 to 7 on the
+// others. Whether
 // a version's look is near enough is asked of its own preview (asDrawn).
 //
 //   - Straighten (inputRotation, degrees anticlockwise) tilts the picture

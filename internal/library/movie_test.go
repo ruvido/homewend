@@ -22,10 +22,10 @@ func be32(values ...uint32) []byte {
 	return out
 }
 
-// film is a small QuickTime movie of w by h, seconds long. here: its one
+// filmFile is a small QuickTime movie of w by h, seconds long. here: its one
 // data reference says its media are in the file; else an alias to another.
-// Its one chunk starts at from.
-func film(w, h, seconds uint32, here bool, from uint32) []byte {
+// Its chunks start at from.
+func filmFile(w, h, seconds uint32, here bool, from ...uint32) []byte {
 	ref := box("alis", be32(0), []byte("another file"))
 	if here {
 		ref = box("url ", be32(1))
@@ -35,9 +35,12 @@ func film(w, h, seconds uint32, here bool, from uint32) []byte {
 			box("mvhd", be32(0, 0, 0, 600, 600*seconds), make([]byte, 80)),
 			box("trak",
 				box("tkhd", be32(0), make([]byte, 72), be32(w<<16, h<<16)),
-				box("mdia", box("minf", box("dinf", box("dref", be32(0, 1), ref)), box("stbl", box("stco", be32(0, 1, from))))))),
+				box("mdia", box("minf", box("dinf", box("dref", be32(0, 1), ref)), box("stbl", box("stco", be32(0, uint32(len(from))), be32(from...))))))),
 		box("mdat", make([]byte, 64)))
 }
+
+// past is a place past the end of any film of a test.
+const past = 1 << 20
 
 func TestAReferenceMovieIsKnownByWhatIsInIt(t *testing.T) {
 	dir := t.TempDir()
@@ -45,9 +48,11 @@ func TestAReferenceMovieIsKnownByWhatIsInIt(t *testing.T) {
 		data      []byte
 		elsewhere bool
 	}{
-		"its own media":            {film(1920, 1080, 7, true, 100), false},
-		"an alias to another file": {film(1920, 1080, 7, false, 100), true},
-		"samples past its end":     {film(1920, 1080, 7, true, 1<<20), true},
+		"its own media":               {filmFile(1920, 1080, 7, true, 100), false},
+		"an alias to another file":    {filmFile(1920, 1080, 7, false, 100, past), true},
+		"an alias, its samples in it": {filmFile(1920, 1080, 7, false, 100, 120), false},
+		"its own media, cut short":    {filmFile(1920, 1080, 7, true, 100, past), false},
+		"samples past its end":        {filmFile(1920, 1080, 7, true, past), true},
 	} {
 		write(t, dir, name+".mov", v.data)
 		m, ok := movieOf(filepath.Join(dir, name+".mov"))
@@ -82,12 +87,12 @@ func TestAReferenceMovieIsNoVideo(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		write(t, lib, fmt.Sprintf("Previews/2013/09/03/20130903-100000/cut%d/%s", id, name), film(1920, 1080, 7, false, 100))
+		write(t, lib, fmt.Sprintf("Previews/2013/09/03/20130903-100000/cut%d/%s", id, name), filmFile(1920, 1080, 7, false, 100, past))
 	}
-	write(t, dir, "canon/MVI_0001.MOV", film(1920, 1080, 7, true, 100))
+	write(t, dir, "canon/MVI_0001.MOV", filmFile(1920, 1080, 7, true, 100))
 	// Of the name alone: a longer film, and one of another frame.
-	write(t, dir, "canon/MVI_0002.MOV", film(1920, 1080, 30, true, 100))
-	write(t, dir, "phone/MVI_0002.MOV", film(640, 480, 7, true, 100))
+	write(t, dir, "canon/MVI_0002.MOV", filmFile(1920, 1080, 30, true, 100))
+	write(t, dir, "phone/MVI_0002.MOV", filmFile(640, 480, 7, true, 100))
 	folder, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -106,8 +111,8 @@ func TestAReferenceMovieIsNoVideo(t *testing.T) {
 	if len(films) != 3 {
 		t.Errorf("videos in: %v", films)
 	}
-	if !slices.Equal(folder.Missing, []string{"MVI_0002.MOV"}) {
-		t.Errorf("missing: %v", folder.Missing)
+	if !slices.Equal(missing(folder.films), []string{"MVI_0002.MOV"}) {
+		t.Errorf("missing: %v", missing(folder.films))
 	}
 	kept := 0
 	for _, k := range folder.Kept {
@@ -119,7 +124,7 @@ func TestAReferenceMovieIsNoVideo(t *testing.T) {
 		t.Errorf("%d reference movies kept, want 2", kept)
 	}
 	plan, err := PlanImport(context.Background(), dir, folder, nil, PlanOptions{}, nil)
-	if err != nil || !slices.Equal(plan.MissingVideos, folder.Missing) {
+	if err != nil || !slices.Equal(plan.MissingVideos, missing(folder.films)) {
 		t.Errorf("the plan says %v %v", plan.MissingVideos, err)
 	}
 }

@@ -151,7 +151,7 @@ func (m apertureMarks) marks() AppMarks {
 // give gives item, the photo's own file, its marks, what its version says
 // and its turn and adjustments, read when the file is.
 func (m apertureMarks) give(item *Item) {
-	item.Marks = m.marks()
+	item.Marks, item.version = m.marks(), m.version
 	if m.described != nil {
 		d := *m.described
 		item.described = &d
@@ -178,6 +178,21 @@ func (m apertureMarks) give(item *Item) {
 		item.Marks.Edit, item.Marks.Turn = out, 0
 		return item
 	}
+}
+
+// unjudged is m before its look was held against the app's own picture, or
+// with none to hold it against: only its frame and its turn are drawn, and
+// the rest is kept for later.
+func (m apertureMarks) unjudged() apertureMarks {
+	whole := m.look == nil || !m.look.Tuned() && !m.look.Partly
+	if m.look != nil {
+		m.look = framing(*m.look)
+	}
+	m = m.shownAs(showing{look: m.look})
+	if m.described != nil {
+		m.described.Applied = whole
+	}
+	return m
 }
 
 // shownAs is m as v says it shows on its original: with the look an edit

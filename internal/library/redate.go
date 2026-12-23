@@ -174,13 +174,21 @@ func Below(path, root string) (string, bool) {
 // guessed one is not. The file is not written. The same photo in another
 // library keeps its own place and date.
 func redateInLibrary(root string, catalog *Catalog, k Key, capture Capture, opt Options) error {
+	return refile(root, catalog, k, "", capture, opt)
+}
+
+// refile is redateInLibrary, the photo's file named name too, "" as it is.
+func refile(root string, catalog *Catalog, k Key, name string, capture Capture, opt Options) error {
 	record, err := catalog.Photo(k)
 	if err != nil {
 		return err
 	}
+	if name == "" {
+		name = filepath.Base(record.Path)
+	}
 	from := filepath.Join(root, filepath.FromSlash(record.Path))
 	capture.Origin = record.Origin
-	to, err := destination(from, k, root, capture, opt, catalog)
+	to, err := destination(from, name, k, root, capture, opt, catalog)
 	if err != nil {
 		return err
 	}

@@ -4,12 +4,15 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,13 +57,23 @@ END;
 
 // previewOf is what a preview stands for: its original, and the turn and
 // look the app showed it with, which the preview's picture has drawn in;
-// look is nil when none is, or the app's is not one an edit draws. version
-// is the app's id of the version it shows, "" when not known (keepGiven).
+// look is nil when none is, or the app's is not one an edit draws. speaks:
+// it is of the version the app showed the photo as, and its original is
+// shown as it is; another version's gives it nothing. In the catalog it is
+// the preview that was given a version's marks (marks_given).
 type previewOf struct {
 	apertureMaster
 	rotation *int
 	look     *edit.Look
-	version  string
+	speaks   bool
+	app      string // the app whose picture it is
+}
+
+// keptLook is a preview's look as the catalog keeps it, with the app's name:
+// what a preview that stays beside its original is called by.
+type keptLook struct {
+	edit.Look
+	App string `json:"app,omitempty"`
 }
 
 // notePreview keeps that the photo k came in as a preview of p.
@@ -74,7 +87,7 @@ func (c *Catalog) notePreview(k Key, p previewOf) error {
 	}
 	look := ""
 	if p.look != nil {
-		data, err := json.Marshal(p.look)
+		data, err := json.Marshal(keptLook{*p.look, p.app})
 		if err != nil {
 			return err
 		}
@@ -85,7 +98,7 @@ func (c *Catalog) notePreview(k Key, p previewOf) error {
 		p.name, p.size, taken, rotation, look, k.Hash, k.Profile); err != nil {
 		return err
 	}
-	return c.keepGiven(k, p.version)
+	return nil
 }
 
 // keepGiven keeps that the version's marks reached the photo k: in with
@@ -100,30 +113,48 @@ func (c *Catalog) keepGiven(k Key, version string) error {
 	return err
 }
 
-// pairs are the files of a folder the library knows as previews and
-// originals of each other, by path: an original whose previews are in the
-// library (replaces), and a preview whose original is (original). Two that
-// are not one picture when the original is drawn as the app had it
-// (Hashes.asDrawn) stay two photos: an original new to the library is shown
-// as its preview there says (shows), and a new preview comes in beside its
-// original there (beside), which takes its marks and what an edit draws of
-// its look. given are the versions that gave their marks to a photo
-// already, by its hash and the version (keepGiven), read once when there is
-// a preview of an original in.
+// pairs are the files of a folder that the library knows as previews and
+// originals of each other, by path.
+//
+// Two are one photo when the original drawn as the app had it is the
+// preview's picture (Hashes.asDrawn): the original takes the preview's place,
+// or keeps it out. When they are not one, both are in, the original shown as
+// far as an edit goes and the preview beside it. Either way the original has
+// all that the app knew of the photo, whichever of the two came first.
 type pairs struct {
-	replaces map[string][]libraryPreview
+	// arriving are the originals new to the library whose previews are in it.
+	arriving map[string]*arriving
+	// original is, of a new preview, its original in the library.
 	original map[string]libraryOriginal
-	shows    map[string]libraryPreview
-	beside   map[string]libraryOriginal
-	given    map[[2]string]bool
+	// says is what the app's libraries said of a film that was not here when
+	// they came in, of one that comes now; films, of those that they say now,
+	// the ones the library has; missing, the names of the rest.
+	says    map[string]Item
+	films   []libraryFilm
+	missing []string
+	// given are the versions that gave their marks to a photo already
+	// (keepGiven), by its hash.
+	given map[string][]string
 }
 
-// libraryOriginal is a photo of the library a new preview is of, and what
-// the preview says of it.
+// arriving is an original new to the library, whose previews are there:
+// speaks is the one it is shown as (previewOf.speaks); beside, that one is
+// not one picture with it and stays; the rest go.
+type arriving struct {
+	speaks   libraryPreview
+	beside   bool
+	previews []libraryPreview
+}
+
+// libraryOriginal is the photo of the library that a new preview is of, and
+// what the preview says of it, its look as an edit draws it there. beside:
+// the two are not one picture, and the preview comes in too.
 type libraryOriginal struct {
 	Key
-	of    previewOf
-	taken time.Time
+	path   string // of its file
+	taken  time.Time
+	of     previewOf
+	beside bool
 }
 
 // libraryPreview is a photo of the library that came in as a preview.
@@ -132,145 +163,125 @@ type libraryPreview struct {
 	of previewOf
 }
 
+// libraryFilm is a film of the library, and what an app says of it.
+type libraryFilm struct {
+	Key
+	path string // of the app's reference movie
+	says Item
+}
+
 // pairsOf finds the pairs of f's items in the library at root, of
 // profile, any with none, by apertureMaster.is and their pictures
-// (glances.same, seen once in hashes): a name alone is no proof. The
-// library is read once for all of them.
+// (Hashes.picturesOf): a name alone is no proof. The library is read once
+// for all of them.
 func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, hashes Hashes, emit progress.Func) (pairs, error) {
-	p := pairs{replaces: map[string][]libraryPreview{}, original: map[string]libraryOriginal{}, shows: map[string]libraryPreview{}, beside: map[string]libraryOriginal{}}
-	if c == nil {
+	p := pairs{arriving: map[string]*arriving{}, original: map[string]libraryOriginal{}, says: map[string]Item{}, given: map[string][]string{}}
+	// A catalog not brought up to date, opened to be read, has none.
+	kept := false
+	if c != nil {
+		var err error
+		if kept, err = hasTable(c.db, "previews"); err != nil {
+			return p, err
+		}
+	}
+	if !kept {
+		p.missing = missing(f.films)
 		return p, nil
 	}
-	// A catalog not brought up to date, opened to be read, has none.
-	if kept, err := hasTable(c.db, "previews"); err != nil || !kept {
+	if err := p.findFilms(c, f, root, profile); err != nil {
 		return p, err
 	}
 	// Those matched by their names, and what each pair is once their
 	// pictures are seen to be one.
 	type match struct {
-		preview, original sight
-		sized             bool // of the size the app kept
-		of                previewOf
-		key               *Key // of the preview, when it is the library's
-		pair              func(of previewOf, beside bool)
+		candidate
+		of   previewOf
+		pair func(v showing)
 	}
 	var matches []match
+	add := func(preview, original string, of previewOf, erased bool, pair func(v showing)) {
+		matches = append(matches, match{candidate{preview, original, of.apertureMaster, lookOr(of.look), erased}, of, pair})
+	}
 	originals, previews := map[string][]int{}, map[string][]int{}
-	var names, masters []string
 	for i, item := range f.Items {
 		if item.preview != nil {
 			previews[item.preview.name] = append(previews[item.preview.name], i)
-			masters = append(masters, item.preview.name)
 		} else {
 			name := strings.ToLower(filepath.Base(item.Path))
 			originals[name] = append(originals[name], i)
-			names = append(names, name)
 		}
 	}
-	if len(names) > 0 {
-		list, err := json.Marshal(names)
-		if err != nil {
-			return p, err
-		}
-		rows, err := c.db.Query(`SELECT l.hash, l.profile, l.path, v.name, v.bytes, v.taken, v.rotation, v.look
-			FROM previews v JOIN library_photos l ON l.id = v.photo
-			WHERE (?1 = '' OR l.profile = ?1) AND v.name IN (SELECT value FROM json_each(?2)) ORDER BY v.photo`, profile, string(list))
-		if err != nil {
-			return p, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var lp libraryPreview
-			var taken, rotation sql.NullInt64
-			var look, file string
-			if err := rows.Scan(&lp.Hash, &lp.Profile, &file, &lp.of.name, &lp.of.size, &taken, &rotation, &look); err != nil {
-				return p, err
+	if err := c.previewsNamed(slices.Collect(maps.Keys(originals)), profile, func(lp libraryPreview, file string) {
+		for _, i := range originals[lp.of.name] {
+			path := f.Items[i].Path
+			if !lp.of.is(path) {
+				continue
 			}
-			if taken.Valid {
-				lp.of.taken = time.Unix(taken.Int64, 0).UTC()
-			}
-			if rotation.Valid {
-				lp.of.rotation = new(int(rotation.Int64))
-			}
-			if look != "" {
-				lp.of.look = new(edit.Look)
-				if err := json.Unmarshal([]byte(look), lp.of.look); err != nil {
-					lp.of.look = nil
+			add(filepath.Join(root, filepath.FromSlash(file)), path, lp.of, false, func(v showing) {
+				a := p.arriving[path]
+				if a == nil {
+					a = &arriving{}
+					p.arriving[path] = a
 				}
-			}
-			for _, i := range originals[lp.of.name] {
-				path := f.Items[i].Path
-				if is, sized := lp.of.is(path); is {
-					matches = append(matches, match{sight{path: filepath.Join(root, filepath.FromSlash(file))}, sightOf(path, lp.of.look), sized, lp.of, &lp.Key, func(of previewOf, beside bool) {
-						if beside {
-							p.shows[path] = libraryPreview{lp.Key, of}
-						} else {
-							p.replaces[path] = append(p.replaces[path], lp)
-						}
-					}})
+				lp := lp
+				lp.of.look = v.look
+				// The first that speaks, else the first.
+				if len(a.previews) == 0 || lp.of.speaks && !a.speaks.of.speaks {
+					a.speaks, a.beside = lp, v.beside
 				}
+				a.previews = append(a.previews, lp)
+			})
+		}
+	}); err != nil {
+		return p, err
+	}
+	if err := c.photosNamed(slices.Collect(maps.Keys(previews)), profile, func(k Key, name, file string, bytes int64, taken time.Time) {
+		o := libraryOriginal{Key: k, path: filepath.Join(root, filepath.FromSlash(file)), taken: taken}
+		for _, i := range previews[name] {
+			item := f.Items[i]
+			is, both := item.preview.recorded(bytes, taken)
+			if !is {
+				continue
 			}
-		}
-		if err := rows.Err(); err != nil {
-			return p, err
-		}
-	}
-	if len(masters) > 0 {
-		if err := c.originalsOf(f, masters, root, profile, previews, func(preview, original sight, sized bool, o libraryOriginal) {
-			matches = append(matches, match{preview, original, sized, o.of, nil, func(of previewOf, beside bool) {
-				o.of = of
-				if beside {
-					p.beside[preview.path] = o
-				} else {
-					p.original[preview.path] = o
+			add(item.Path, o.path, *item.preview, both && !exists(o.path), func(v showing) {
+				if _, there := p.original[item.Path]; there {
+					return
 				}
-			}})
-		}); err != nil {
-			return p, err
+				o := o
+				o.of, o.beside = *item.preview, v.beside
+				o.of.look = v.look
+				p.original[item.Path] = o
+			})
 		}
+	}); err != nil {
+		return p, err
 	}
-	var want []sight
-	for _, m := range matches {
-		want = append(want, m.preview, m.original)
+	candidates := make([]candidate, len(matches))
+	for i, m := range matches {
+		candidates[i] = m.candidate
 	}
-	seen := hashes.glance(ctx, want, &f.compared, emit)
+	alike := hashes.picturesOf(ctx, candidates, &f.compared, emit)
 	if err := ctx.Err(); err != nil {
 		return p, err
 	}
+	matches = slices.DeleteFunc(matches, func(m match) bool { return !alike[m.candidate] })
 	var drawings []drawing
-	matched := matches[:0]
 	for _, m := range matches {
-		is, alike := seen.match(m.preview, m.original, m.sized, m.of.look)
-		if !is {
-			continue
+		if m.of.speaks {
+			drawings = append(drawings, drawing{m.preview, m.original, m.of.marks()})
 		}
-		if m.of.look == nil && m.key != nil {
-			// One in before this program drew what its app did says so.
-			d, err := c.DescribedOf(*m.key)
-			if err != nil {
-				return p, err
-			}
-			if d.Unapplied() {
-				m.of.look = &edit.Look{W: 1, H: 1, Partly: true}
-			}
-		}
-		drawings = append(drawings, drawing{m.preview.path, m.original.path, m.of.marks(), alike})
-		matched = append(matched, m)
 	}
 	drawn := hashes.asDrawn(ctx, drawings, &f.compared, emit)
 	if err := ctx.Err(); err != nil {
 		return p, err
 	}
-	for _, m := range matched {
-		v := drawn[m.preview.path]
-		m.of.look = v.look
-		m.pair(m.of, v.beside)
+	for _, m := range matches {
+		v, judged := drawn[[2]string{m.preview, m.original}]
+		if !judged && m.of.look != nil {
+			v.look = framing(*m.of.look)
+		}
+		m.pair(v)
 	}
-	if len(p.original)+len(p.beside) == 0 {
-		return p, nil
-	}
-	p.given = map[[2]string]bool{}
-	// A catalog not brought up to date, opened to be read, has none.
 	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
 		return p, err
 	}
@@ -280,21 +291,81 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var given [2]string
-		if err := rows.Scan(&given[0], &given[1]); err != nil {
+		var hash, version string
+		if err := rows.Scan(&hash, &version); err != nil {
 			return p, err
 		}
-		p.given[given] = true
+		p.given[hash] = append(p.given[hash], version)
 	}
 	return p, rows.Err()
 }
 
-// originalsOf finds the library's photos of the names of masters, no
-// previews themselves, of the size or date the previews of f (by name,
-// previews) say: each given to match, as two sights, whether of the size,
-// its key, and that preview.
-func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, previews map[string][]int, match func(preview, original sight, sized bool, o libraryOriginal)) error {
-	list, err := json.Marshal(masters)
+// previewsNamed gives to each the photos of the library, of profile, any with
+// none, that came in as previews of originals of names (lower case), and
+// their files below the library. One that no version's marks were given to
+// speaks for its original when none of the others does (pairsOf).
+func (c *Catalog) previewsNamed(names []string, profile string, each func(lp libraryPreview, file string)) error {
+	list, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	speaks, adjustments := `0`, `''`
+	for table, of := range map[string]*string{"marks_given": &speaks, "described": &adjustments} {
+		kept, err := hasTable(c.db, table)
+		if err != nil {
+			return err
+		}
+		if kept {
+			*of = map[string]string{
+				"marks_given": `EXISTS (SELECT 1 FROM marks_given WHERE photo = l.id)`,
+				"described":   `coalesce((SELECT adjustments FROM described WHERE photo = l.id), '')`}[table]
+		}
+	}
+	rows, err := c.db.Query(`SELECT l.hash, l.profile, l.path, v.name, v.bytes, v.taken, v.rotation, v.look, `+speaks+`, `+adjustments+`
+		FROM previews v JOIN library_photos l ON l.id = v.photo
+		WHERE (?1 = '' OR l.profile = ?1) AND v.name IN (SELECT value FROM json_each(?2)) ORDER BY v.photo`, profile, string(list))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var lp libraryPreview
+		var taken, rotation sql.NullInt64
+		var look, file, adjusted string
+		if err := rows.Scan(&lp.Hash, &lp.Profile, &file, &lp.of.name, &lp.of.size, &taken, &rotation, &look, &lp.of.speaks, &adjusted); err != nil {
+			return err
+		}
+		if taken.Valid {
+			lp.of.taken = time.Unix(taken.Int64, 0).UTC()
+		}
+		if rotation.Valid {
+			lp.of.rotation = new(int(rotation.Int64))
+		}
+		if look != "" {
+			var kept keptLook
+			if err := json.Unmarshal([]byte(look), &kept); err == nil {
+				lp.of.look, lp.of.app = &kept.Look, cmp.Or(kept.App, Aperture)
+			}
+		} else if adjusted != "" {
+			// One in before this program drew what its app did says so.
+			var list []Adjustment
+			if json.Unmarshal([]byte(adjusted), &list) == nil && apertureLook(list, 0, 0) != nil {
+				lp.of.look, lp.of.app = &edit.Look{W: 1, H: 1, Partly: true}, Aperture
+			}
+		}
+		each(lp, file)
+	}
+	return rows.Err()
+}
+
+// photosNamed gives to each the photos of the library, of profile, any with
+// none, of names (lower case), no previews themselves: each its name, its
+// file below the library, its bytes and when it was taken, zero not known.
+func (c *Catalog) photosNamed(names []string, profile string, each func(k Key, name, file string, bytes int64, taken time.Time)) error {
+	if len(names) == 0 {
+		return nil
+	}
+	list, err := json.Marshal(names)
 	if err != nil {
 		return err
 	}
@@ -306,44 +377,63 @@ func (c *Catalog) originalsOf(f Folder, masters []string, root, profile string, 
 	defer rows.Close()
 	for rows.Next() {
 		var k Key
-		var file, name string
+		var name, file string
 		var bytes int64
 		var taken sql.NullInt64
 		if err := rows.Scan(&k.Hash, &k.Profile, &file, &name, &bytes, &taken); err != nil {
 			return err
 		}
-		for _, i := range previews[name] {
-			item := f.Items[i]
-			m := item.preview.apertureMaster
-			o := libraryOriginal{Key: k, of: *item.preview}
-			if taken.Valid {
-				o.taken = time.Unix(taken.Int64, 0).UTC()
-			}
-			if sized := m.sized(bytes); sized || taken.Valid && !m.taken.IsZero() && taken.Int64 == m.taken.Unix() {
-				match(sight{path: item.Path}, sightOf(filepath.Join(root, filepath.FromSlash(file)), item.preview.look), sized, o)
-			}
+		var when time.Time
+		if taken.Valid {
+			when = time.Unix(taken.Int64, 0).UTC()
 		}
+		each(k, name, file, bytes, when)
 	}
 	return rows.Err()
 }
 
+// saying is item with what an app's library, in already, said of it.
+func (p pairs) saying(item Item) Item {
+	says, is := p.says[item.Path]
+	if !is || item.version != "" {
+		return item
+	}
+	item = item.dated()
+	item.Marks, item.version, item.described = item.Marks.with(says.Marks), says.version, cmp.Or(item.described, says.described)
+	item.Albums = union(item.Albums, says.Albums)
+	return item
+}
+
 // held is what the library holds of the file at path, its content hash, as
-// the pairs say: a preview whose original the library has is that
-// original; an original whose previews are all out of it, in the Trash or
-// deleted, is out as they are, so that deleting a preview keeps its
-// original out too. Else what Holds says.
+// the pairs say: a preview kept out by its original in the library is that
+// original. What the person deleted stays out, and what is of it: a new
+// preview of an original in the Trash or deleted, and a new original whose
+// previews are all so. Else what Holds says.
 func (p pairs) held(catalog *Catalog, root, profile, path, hash string) (string, Held, error) {
-	if k, ok := p.original[path]; ok {
-		h, err := Holds(catalog, root, Key{k.Hash, profile})
-		return k.Hash, h, err
+	o, paired := p.original[path]
+	if paired && !o.beside {
+		h, err := Holds(catalog, root, Key{o.Hash, profile})
+		return o.Hash, h, err
 	}
 	h, err := Holds(catalog, root, Key{hash, profile})
-	if err != nil || h.Known || h.Elsewhere != "" || len(p.replaces[path]) == 0 {
+	if err != nil || h.Known {
 		return hash, h, err
 	}
+	var of []Key
+	if paired {
+		of = append(of, o.Key)
+	}
+	if a := p.arriving[path]; a != nil {
+		for _, lp := range a.previews {
+			of = append(of, lp.Key)
+		}
+	}
+	if len(of) == 0 {
+		return hash, h, nil
+	}
 	var out Held
-	for _, lp := range p.replaces[path] {
-		was, err := Holds(catalog, root, Key{lp.Hash, profile})
+	for _, k := range of {
+		was, err := Holds(catalog, root, Key{k.Hash, profile})
 		if err != nil {
 			return hash, h, err
 		}
@@ -355,23 +445,31 @@ func (p pairs) held(catalog *Catalog, root, profile, path, hash string) (string,
 	return hash, out, nil
 }
 
-// replacing are the previews of the library of profile, any with none,
-// the original at path replaces: those still in it.
-func (p pairs) replacing(catalog *Catalog, root, profile, path string) ([]libraryPreview, error) {
-	var in []libraryPreview
-	for _, lp := range p.replaces[path] {
+// here are those of the previews of the original at path, in the library of
+// profile, any with none, that are still in it: beside, the one that stays
+// beside it, and those it replaces.
+func (p pairs) here(catalog *Catalog, root, profile, path string) (beside *libraryPreview, replaced []libraryPreview, err error) {
+	a := p.arriving[path]
+	if a == nil {
+		return nil, nil, nil
+	}
+	for _, lp := range a.previews {
 		if profile != "" && lp.Profile != profile {
 			continue
 		}
 		h, err := Holds(catalog, root, lp.Key)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if h.Known && !h.Out() {
-			in = append(in, lp)
+		switch {
+		case !h.Known || h.Out():
+		case a.beside && lp.Key == a.speaks.Key:
+			beside = &lp
+		default:
+			replaced = append(replaced, lp)
 		}
 	}
-	return in, nil
+	return beside, replaced, nil
 }
 
 // replacePreviews puts the original into, just placed from the file at
@@ -401,45 +499,18 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 		gone, albums = append(gone, p), append(albums, in...)
 	}
 	err := catalog.inTx(func(tx *sql.Tx) error {
-		var id int64
-		if err := tx.QueryRow(`SELECT id FROM library_photos WHERE hash = ? AND profile = ?`, into.Hash, into.Profile).Scan(&id); err != nil {
-			return err
-		}
 		for _, lp := range previews {
-			if _, err := tx.Exec(`UPDATE library_photos AS t SET archived = max(t.archived, f.archived)
-				FROM library_photos AS f WHERE t.id = ? AND f.hash = ? AND f.profile = ?`, id, lp.Hash, lp.Profile); err != nil {
+			if err := carrySaid(tx, lp.Key, into); err != nil {
 				return err
-			}
-			marks, err := markIn(tx, Favorite, false)
-			if err != nil {
-				return err
-			}
-			its, err := marks.of(lp.Key, "")
-			if err != nil {
-				return err
-			}
-			was, err := marks.of(into, "")
-			if err != nil {
-				return err
-			}
-			if its.on() && !was.on() {
-				if _, err := marks.give(into, "", was, its); err != nil {
-					return err
-				}
 			}
 			if err := carryExtra(tx, lp.Key, into); err != nil {
 				return err
 			}
-			if err := carryDescribed(tx, lp.Key, into); err != nil {
-				return err
-			}
 			for _, q := range []string{
-				`INSERT OR IGNORE INTO owners SELECT account, ?1 FROM owners WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
-				`INSERT OR IGNORE INTO album_members SELECT album, ?1 FROM album_members WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
-				`INSERT OR IGNORE INTO import_photos SELECT import, ?1 FROM import_photos WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
-				`INSERT OR IGNORE INTO marks_given SELECT ?1, version FROM marks_given WHERE photo = (SELECT id FROM library_photos WHERE hash = ?2 AND profile = ?3)`,
+				`INSERT OR IGNORE INTO owners SELECT f.account, o.id FROM owners f, library_photos o` + ofTwo,
+				`INSERT OR IGNORE INTO import_photos SELECT f.import, o.id FROM import_photos f, library_photos o` + ofTwo,
 			} {
-				if _, err := tx.Exec(q, id, lp.Hash, lp.Profile); err != nil {
+				if _, err := tx.Exec(q, lp.Hash, lp.Profile, into.Hash, into.Profile); err != nil {
 					return err
 				}
 			}
@@ -463,18 +534,7 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 	// the name DSCF7001.JPG, and the original would get a suffix.
 	in := entries{}
 	for _, p := range gone {
-		file := filepath.Join(root, filepath.FromSlash(p.Path))
-		for _, album := range albums {
-			// Under the preview's own profile, which a look over all of them
-			// may not be; never through a link, to a copy kept elsewhere.
-			dir := filepath.ToSlash(filepath.Join(p.Profile, "albums", album))
-			if direct(root, dir+"/x") != nil {
-				continue
-			}
-			for _, entry := range in.ofPhoto(under(root, dir), file, p) {
-				os.Remove(entry)
-			}
-		}
+		in.leave(root, p, albums)
 	}
 	if err := new(Organized).fileInAlbums(filepath.Join(root, filepath.FromSlash(home)), into, albums, root, catalog, opt); err != nil {
 		return err
@@ -485,6 +545,116 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 		}
 	}
 	return nil
+}
+
+// ofTwo is the end of a query that copies what the photo ?1 of the profile ?2
+// has, f, to the photo o, ?3 of the profile ?4.
+const ofTwo = ` WHERE f.photo = (SELECT id FROM library_photos WHERE hash = ?1 AND profile = ?2) AND o.hash = ?3 AND o.profile = ?4`
+
+// carrySaid gives the original into what its preview from has in the library
+// of what an app says of a photo: the heart, archived, the words, the albums,
+// and which version said it (keepGiven).
+func carrySaid(tx *sql.Tx, from, into Key) error {
+	if _, err := tx.Exec(`UPDATE library_photos AS t SET archived = max(t.archived, f.archived)
+		FROM library_photos AS f WHERE f.hash = ? AND f.profile = ? AND t.hash = ? AND t.profile = ?`, from.Hash, from.Profile, into.Hash, into.Profile); err != nil {
+		return err
+	}
+	marks, err := markIn(tx, Favorite, false)
+	if err != nil {
+		return err
+	}
+	its, err := marks.of(from, "")
+	if err != nil {
+		return err
+	}
+	was, err := marks.of(into, "")
+	if err != nil {
+		return err
+	}
+	if its.on() && !was.on() {
+		if _, err := marks.give(into, "", was, its); err != nil {
+			return err
+		}
+	}
+	if err := carryDescribed(tx, from, into); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO album_members (album, photo) SELECT f.album, o.id FROM album_members f, library_photos o` + ofTwo,
+		`INSERT OR IGNORE INTO marks_given (photo, version) SELECT o.id, f.version FROM marks_given f, library_photos o` + ofTwo,
+	} {
+		if _, err := tx.Exec(q, from.Hash, from.Profile, into.Hash, into.Profile); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// standBeside has the preview lp of the library, in as its photo's only
+// copy, beside the original into, which has come: a picture of its own, as it
+// is when the two come together (Item.besideIts). What the app said of the
+// photo is the original's, the heart too, as the person left it; an edit a
+// person made of the preview stays on it.
+func standBeside(root string, catalog *Catalog, into Key, lp libraryPreview, opt Options) error {
+	preview, err := catalog.Photo(lp.Key)
+	if err != nil {
+		return err
+	}
+	albums, _, err := catalog.About(lp.Key)
+	if err != nil {
+		return err
+	}
+	if err := catalog.inTx(func(tx *sql.Tx) error {
+		if err := carrySaid(tx, lp.Key, into); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM previews WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`, lp.Hash, lp.Profile)
+		return err
+	}); err != nil {
+		return err
+	}
+	if preview.Favorite {
+		if _, err := catalog.Mark(Favorite, []Key{lp.Key}, false); err != nil {
+			return err
+		}
+	}
+	original, err := catalog.Photo(into)
+	if err != nil {
+		return err
+	}
+	// Its name says what it is, and its date is its own camera's, or else its
+	// original's; its names in the albums go with it.
+	entries{}.leave(root, preview, albums)
+	item := Item{Path: preview.Path, beside: lp.of.app}
+	its := Capture{When: preview.Taken, Source: preview.Source, Origin: preview.Origin, clock: true}
+	if !original.Taken.IsZero() && !preview.Source.certain() {
+		its.When, its.Source = original.Taken, FromApp
+	}
+	if err := refile(root, catalog, lp.Key, item.name(), its, opt); err != nil {
+		return err
+	}
+	for _, k := range []Key{into, lp.Key} {
+		if err := fileKnownInAlbums(k, albums, root, catalog, opt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// leave takes the photo p's names out of the folders of albums, below root.
+func (in entries) leave(root string, p Photo, albums []string) {
+	file := filepath.Join(root, filepath.FromSlash(p.Path))
+	for _, album := range albums {
+		// Under the photo's own profile, which a look over all of them may
+		// not be; never through a link, to a copy kept elsewhere.
+		dir := filepath.ToSlash(filepath.Join(p.Profile, "albums", album))
+		if direct(root, dir+"/x") != nil {
+			continue
+		}
+		for _, entry := range in.ofPhoto(under(root, dir), file, p) {
+			os.Remove(entry)
+		}
+	}
 }
 
 // carryEdit gives the original into, at path, the turn or edit a person
@@ -520,15 +690,6 @@ func carryEdit(catalog *Catalog, into Key, path string, previews []libraryPrevie
 	return nil
 }
 
-// takeGiven has the photo into take what marks from, a preview of it, was
-// given: the versions that gave them give nothing again.
-func (c *Catalog) takeGiven(into, from Key) error {
-	_, err := c.exec(`INSERT OR IGNORE INTO marks_given SELECT o.id, g.version FROM marks_given g
-		JOIN library_photos p ON p.id = g.photo JOIN library_photos o ON o.hash = ? AND o.profile = ?
-		WHERE p.hash = ? AND p.profile = ?`, into.Hash, into.Profile, from.Hash, from.Profile)
-	return err
-}
-
 // showOn is item, the original of the preview p, shown as the app showed
 // it: given the turn and look drawn in the preview, when it has no turn or
 // edit of its own; its heart and archive kept.
@@ -544,36 +705,63 @@ func (p previewOf) showOn(item Item) Item {
 	return item
 }
 
-// previewGives are the marks p, a preview with marks m, gives the photo k
-// of the library at root, its original: as the app showed it (showOn),
-// those it has not (newMarks); none when its version gave them already
-// (pairs.given).
-func (c *Catalog) previewGives(k Key, root string, p *previewOf, m AppMarks, given map[[2]string]bool) (AppMarks, error) {
-	if p.version != "" && given[[2]string{k.Hash, p.version}] {
-		return AppMarks{}, nil
+// said is what the preview, item, says of o, its original in the library:
+// the marks, shown as the app did, the albums and the words.
+func (o libraryOriginal) said(item Item) Item {
+	of := Item{Path: o.path, Albums: item.Albums}
+	if item.version == "" {
+		return of // another version speaks
 	}
-	file, _, err := c.PathOf(k)
-	if err != nil {
-		return AppMarks{}, err
-	}
-	return c.newMarks(k, p.showOn(Item{Path: filepath.Join(root, filepath.FromSlash(file)), Marks: m}).Marks)
+	of.Marks, of.described = item.Marks, item.described
+	of = o.of.showOn(of)
+	of.version = item.version
+	return of
 }
 
-// givePreview gives the photo k what its preview p, with marks m, gives it
-// (previewGives), and keeps that p's version gave them, in given too: a
-// second copy of its library in the same folder gives nothing again.
-func (c *Catalog) givePreview(k Key, root string, p *previewOf, m AppMarks, given map[[2]string]bool) error {
-	marks, err := c.previewGives(k, root, p, m, given)
+// gives are the marks that item, a photo k already in the library, gives it
+// of what an app says: those it has not (newMarks), once. A version that
+// gave its marks already, or another of the same photo, gives none
+// (pairs.given): what the person changed since stays. Nor is one shown
+// anew that came with the app's words before the versions were kept.
+func (c *Catalog) gives(k Key, item Item, given map[string][]string) (AppMarks, error) {
+	if item.version == "" || len(given[k.Hash]) > 0 {
+		return AppMarks{}, nil
+	}
+	m, err := c.newMarks(k, item.Marks)
+	if err != nil || m == (AppMarks{}) {
+		return m, err
+	}
+	d, err := c.DescribedOf(k)
+	if !d.Empty() {
+		m = AppMarks{Favorite: m.Favorite}
+	}
+	return m, err
+}
+
+// giveKnown gives the photo k, in the library at root, what its source says
+// of it: the marks of an app's version, once (gives), the albums, and what
+// the app knew of it, when the library knows nothing yet.
+func (c *Catalog) giveKnown(k Key, item Item, root string, given map[string][]string, opt Options) error {
+	if h, err := Holds(c, root, k); err != nil || !h.Known || h.Out() {
+		return err
+	}
+	marks, err := c.gives(k, item, given)
 	if err != nil {
 		return err
 	}
 	if err := c.setMarks(k, marks); err != nil {
 		return err
 	}
-	if p.version != "" {
-		given[[2]string{k.Hash, p.version}] = true
+	if err := fileKnownInAlbums(k, item.Albums, root, c, opt); err != nil {
+		return err
 	}
-	return c.keepGiven(k, p.version)
+	if err := c.noteDescribed(k, item.described); err != nil {
+		return err
+	}
+	if item.version != "" {
+		given[k.Hash] = append(given[k.Hash], item.version)
+	}
+	return c.keepGiven(k, item.version)
 }
 
 // marks are what p says of its version's turn and look.
