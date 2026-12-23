@@ -123,11 +123,13 @@ const env =
 		: process.env;
 
 // What stops the app is said in a box: opened from the Finder there is no
-// terminal, and the app would only vanish.
+// terminal, and the app would only vanish. Not showErrorBox, which holds this
+// process until it is clicked: under it neither closing the window nor
+// SIGTERM ended the app.
+const STOPPED = 'Homewend stopped';
 function fail(err) {
 	console.error(err.message);
-	dialog.showErrorBox('Homewend stopped', err.message);
-	app.quit();
+	dialog.showMessageBox({ type: 'error', title: STOPPED, message: STOPPED, detail: err.message }).finally(() => app.quit());
 }
 
 function startEngine() {
@@ -145,11 +147,20 @@ function startEngine() {
 		});
 		let up = false;
 		child.once('error', reject);
-		child.once('exit', (code) => {
-			const err = new Error([`homewend ui exited with ${code}`, said.trim()].filter(Boolean).join('\n\n'));
+		child.once('exit', (code, signal) => {
+			const err = new Error([`homewend ui exited with ${code ?? signal}`, said.trim()].filter(Boolean).join('\n\n'));
 			if (!up) reject(err);
+			else if (quitting) return;
 			// Under a page already open: nothing it shows works any more.
-			else if (!quitting) fail(err);
+			else if (code) fail(err);
+			// Stopped from outside, it has nothing to explain: the app goes
+			// with it. Killed, by the system out of memory say, a
+			// notification tells.
+			else {
+				console.error(err.message);
+				if (signal && Notification.isSupported()) notify(STOPPED, err.message, () => {});
+				app.quit();
+			}
 		});
 		// The first line is the address; nothing else is read from it.
 		readline.createInterface({ input: child.stdout }).once('line', (line) => {
