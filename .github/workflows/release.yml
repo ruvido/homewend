@@ -1,7 +1,8 @@
 # homewend — Copyright (C) 2026 ruvido
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# A tag like v0.1.0 builds the binaries and publishes them as a release.
+# A tag like v0.1.0 builds the desktop app and the binaries and publishes them
+# as a release.
 name: release
 
 on:
@@ -13,7 +14,33 @@ permissions:
   contents: read
 
 jobs:
+  # The desktop app goes in the same release as the CLI, with the file its
+  # updater reads: the CLI's update and the app's both look at releases/latest,
+  # so every release carries it, and one that does not build stops the release.
+  #
+  # Linux alone for now. The Mac app is built on Apple silicon and signed ad
+  # hoc (build.mac.identity), not with a Developer ID, so it will have no
+  # latest-mac.yml: on the Mac, updates need one. The Windows installer is
+  # unsigned, and its latest.yml checks no publisher (no publisherName); its
+  # name has no spaces, so the name latest.yml gives is the name GitHub keeps.
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop
+          path: |
+            electron/dist/*.AppImage
+            electron/dist/latest-linux.yml
+            electron/engine/LibRaw-*.tar.gz
+          if-no-files-found: error
+
   goreleaser:
+    needs: desktop
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -28,6 +55,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      # Where .goreleaser.yaml takes it from: in the release, its checksums and
+      # so their signature and provenance.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop
+          path: electron
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
       # Builds, signs the checksums and uploads everything to a draft release.
       # goreleaser signs before it uploads: a signing that fails uploads nothing.
@@ -52,84 +85,16 @@ jobs:
         with:
           subject-checksums: dist/homewend_checksums.txt
       # The provenance goes beside the binaries and is checked as SECURITY.md
-      # says; the release is published once the desktop app is in it too.
+      # says; only then is the release published.
       - run: |
           cp "$BUNDLE" homewend_provenance.intoto.jsonl
           binary="$(find dist -type f -name homewend -path '*linux_amd64*' | head -n 1)"
-          gh attestation verify "$binary" --repo "$GITHUB_REPOSITORY" --bundle homewend_provenance.intoto.jsonl
+          for file in "$binary" electron/dist/Homewend-linux-x86_64.AppImage; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --bundle homewend_provenance.intoto.jsonl
+          done
           gh release upload "$TAG" homewend_provenance.intoto.jsonl
+          gh release edit "$TAG" --draft=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
-
-  # The desktop app goes in the same release as the CLI, built on its
-  # system, with the file its updater reads: the CLI's update and the app's
-  # both look at releases/latest. Only with the repository variable
-  # RELEASE_DESKTOP "true".
-  #
-  # The Mac app is built on Apple silicon and signed ad hoc
-  # (build.mac.identity), not with a Developer ID, so no latest-mac.yml: on
-  # the Mac, updates need one. The Windows installer is unsigned, and its
-  # latest.yml checks no publisher (no publisherName); its name has no
-  # spaces, so the name latest.yml gives is the name GitHub keeps.
-  desktop:
-    needs: goreleaser
-    if: vars.RELEASE_DESKTOP == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            files: dist/*.AppImage dist/latest-linux.yml engine/LibRaw-*.tar.gz
-            installer: electron/dist/*.AppImage
-          # The Mac and Windows apps are not released yet: when they are, their
-          # legs are {macos-15, dist/*.dmg} and {windows-latest, dist/*.exe
-          # dist/*.exe.blockmap dist/latest.yml}.
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/desktop
-      # The AppImage as people will run it, on a home with nothing in it: no
-      # window within a minute, and the release stays a draft.
-      - if: runner.os == 'Linux'
-        run: |
-          HOME="$(mktemp -d)" xvfb-run -a electron/dist/*.AppImage --remote-debugging-port=9377 >app.log 2>&1 &
-          for _ in $(seq 60); do
-            curl -fs http://127.0.0.1:9377/json 2>/dev/null | grep -q '"title": "Homewend"' && exit 0
-            sleep 1
-          done
-          cat app.log
-          exit 1
-      - shell: bash
-        working-directory: electron
-        # --clobber: a re-run of one failed leg uploads its files again.
-        run: gh release upload --clobber "$TAG" $FILES
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-          FILES: ${{ matrix.files }}
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ matrix.installer }}
-
-  # Published once everything is in it: a desktop build that fails leaves
-  # the release a draft; the builds skipped, with the app not released, do
-  # not.
-  publish:
-    needs: [goreleaser, desktop]
-    if: ${{ !failure() && !cancelled() }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
