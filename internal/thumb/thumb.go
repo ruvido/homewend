@@ -541,7 +541,7 @@ func jpegEnd(b []byte) int {
 
 // decodeAs is the picture r holds, which image.DecodeConfig said is c, of
 // format.
-func decodeAs(r io.Reader, c image.Config, format string) (image.Image, error) {
+func decodeAs(r io.ReadSeeker, c image.Config, format string) (image.Image, error) {
 	switch format {
 	case "jpeg":
 		b, err := io.ReadAll(r)
@@ -562,6 +562,8 @@ func decodeAs(r io.Reader, c image.Config, format string) (image.Image, error) {
 			return nil, err
 		}
 		return all.Image[0], nil
+	case "tiff":
+		return raw.DecodeTIFF(r)
 	}
 	img, _, err := image.Decode(r)
 	return img, err
