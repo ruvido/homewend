@@ -87,6 +87,15 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 	for _, by := range []string{"turn", "edit"} {
 		t.Run(by, func(t *testing.T) {
 			library, camera, previewFile := yearsApart(t)
+			// The edit's original has its preview's very name: what any
+			// disk that ignores case (macOS, Windows) sees for the turn's.
+			name := "DSCF7001.JPG"
+			if by == "edit" {
+				name = filepath.Base(previewFile)
+				if err := os.Rename(filepath.Join(camera, "fuji/DSCF7001.JPG"), filepath.Join(camera, "fuji", name)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			root := t.TempDir()
 			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
 			if err != nil {
@@ -115,6 +124,17 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			}
 			var before int
 			catalog.db.QueryRow(`SELECT COUNT(*) FROM library_photos`).Scan(&before)
+			// The turn's preview is in its album as a copy by a suffixed name,
+			// as on a disk with no hard links where another photo held its own.
+			if by == "turn" {
+				dir := filepath.Join(root, "ron", "albums", "2013 · Trip · Best")
+				if err := os.Remove(filepath.Join(dir, filepath.Base(p.Path))); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := copyFile(filepath.Join(root, filepath.FromSlash(p.Path)), filepath.Join(dir, "DSCF7001-2.jpg"), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			plan, done := importInto(t, camera, root, "2014", catalog)
 			if plan.Replaced != 1 || plan.Photos != 1 || plan.Unapplied != 1 {
@@ -134,7 +154,7 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p.Path))); !os.IsNotExist(err) {
 				t.Errorf("the preview's file is still there: %v", err)
 			}
-			original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"}
+			original := Key{hashAt(t, filepath.Join(camera, "fuji", name)), "ron"}
 			o, err := catalog.Photo(original)
 			if err != nil || !o.Favorite || !o.Archived {
 				t.Fatalf("the original %+v, %v: want its preview's heart and archive", o, err)
@@ -146,9 +166,10 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			if err != nil || !slices.Contains(albums, "2013 · Trip · Best") {
 				t.Errorf("the original's albums %v, %v; want the preview's", albums, err)
 			}
-			mustExist(t, filepath.Join(root, "ron", "albums", "2013 · Trip · Best", "DSCF7001.JPG"))
-			if _, err := os.Stat(filepath.Join(root, "ron", "albums", "2013 · Trip · Best", "DSCF7001.jpg")); filepath.Base(p.Path) != "DSCF7001.JPG" && !os.IsNotExist(err) {
-				t.Error("the preview's name is still in its album")
+			album := filepath.Join(root, "ron", "albums", "2013 · Trip · Best")
+			mustExist(t, filepath.Join(album, name))
+			if names, _ := os.ReadDir(album); len(names) != 1 {
+				t.Errorf("the album holds %v, want the original alone", names)
 			}
 			var imports []string
 			rows, err := catalog.db.Query(`SELECT import FROM import_photos WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = 'ron') ORDER BY import`, original.Hash)

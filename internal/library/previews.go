@@ -403,18 +403,29 @@ func replacePreviews(root string, catalog *Catalog, into Key, path string, previ
 	if err != nil {
 		return err
 	}
+	// The previews' names leave the albums before the original's names
+	// come: on a disk that ignores case (macOS, Windows) DSCF7001.jpg holds
+	// the name DSCF7001.JPG, and the original would get a suffix.
+	in := entries{}
+	for _, p := range gone {
+		file := filepath.Join(root, filepath.FromSlash(p.Path))
+		for _, album := range albums {
+			// Under the preview's own profile, which a look over all of them
+			// may not be; never through a link, to a copy kept elsewhere.
+			dir := filepath.ToSlash(filepath.Join(p.Profile, "albums", album))
+			if direct(root, dir+"/x") != nil {
+				continue
+			}
+			for _, entry := range in.ofPhoto(under(root, dir), file, p) {
+				os.Remove(entry)
+			}
+		}
+	}
 	if err := new(Organized).fileInAlbums(filepath.Join(root, filepath.FromSlash(home)), into, albums, root, catalog, opt); err != nil {
 		return err
 	}
 	for _, p := range gone {
-		file := filepath.Join(root, filepath.FromSlash(p.Path))
-		for _, album := range albums {
-			// Under the preview's own profile, which a look over all of them may not be.
-			if link := filepath.Join(profileRoot(root, Options{Profile: p.Profile}), "albums", album, filepath.Base(file)); linked(link, file) {
-				os.Remove(link)
-			}
-		}
-		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(p.Path))); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
