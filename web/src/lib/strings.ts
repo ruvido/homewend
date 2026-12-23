@@ -360,9 +360,9 @@ export const text = {
 	// An app's library that comes in: what it is, and what of it comes too.
 	appLibrary: (app: string) => (app === 'Google Takeout' ? app : `${app} library`),
 	appKeeps: {
-		Aperture: 'hearts, edits, keywords and albums come in too',
-		iPhoto: 'hearts, edits, keywords and albums come in too',
-		'Apple Photos': 'hearts, edits, keywords and albums come in too',
+		Aperture: 'hearts, keywords, albums and basic edits come in too',
+		iPhoto: 'hearts, keywords, albums and basic edits come in too',
+		'Apple Photos': 'hearts, keywords, albums and basic edits come in too',
 		'Google Takeout': 'albums come in too'
 	} as Record<string, string>,
 	nInLibrary: (n: number) => `${n.toLocaleString('en')} already in your library`,
@@ -797,7 +797,7 @@ export const text = {
 	daysLeft: (n: number) => `${count(n, 'day')} left`,
 	betaFree: 'Free during the beta',
 	betaStrip: (on: string) => `The beta ends on ${on}.`,
-	betaStripDesc: 'Then Sync is paid. Desktop and phone apps stay free.',
+	betaStripDesc: 'Desktop and phone apps stay free.',
 	renews: (on: string) => `Renews ${on}`,
 	endedOn: (on: string) => `Ended ${on}`,
 	planUnreached: 'The license server is not answering. Try again later.',
