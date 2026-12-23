@@ -83,6 +83,8 @@ homewend takeout 2025   # one year, to try it
 homewend takeout        # then everything
 ```
 
+On Windows, in PowerShell: `irm https://raw.githubusercontent.com/ruvido/homewend/main/install.ps1 | iex`
+
 [install.sh](install.sh) downloads the binary from the [latest release](https://github.com/ruvido/homewend/releases/latest) and checks it against the release's checksums before installing it in `~/.local/bin`; no root needed. Or download the binary yourself and check its signature as [SECURITY.md](SECURITY.md#checking-a-release) shows. From source: `go build ./cmd/homewend` (Go 1.25+).
 
 Good to know:
