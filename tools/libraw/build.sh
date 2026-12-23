@@ -58,6 +58,9 @@ MINGW* | MSYS*)
 	libs="-lshell32 -lws2_32"
 	;;
 *)
+	# Nothing asked of the system, its C library included: built on a newer
+	# one, the helper did not start on Ubuntu 22.04 (glibc 2.35).
+	static=-static
 	gomp="$(g++ -print-file-name=libgomp.a)"
 	if [ -f "$gomp" ] && echo '#include <omp.h>' | g++ -fopenmp -E -x c++ - >/dev/null 2>&1; then
 		omp=-fopenmp
@@ -73,7 +76,8 @@ echo "OpenMP: ${omp:-no}"
 flags="-O3 -I. -w $omp $arch"
 $make -C "$src" -f Makefile.dist -j"$jobs" lib/libraw.a CFLAGS="$flags" LDADD=
 # LibRaw inside, with its source shipped so it can be relinked, as the LGPL
-# asks (NOTICE); the C++ runtime inside too; the C library the system's.
+# asks (NOTICE); the C++ runtime inside too; the C library the system's on
+# macOS, inside elsewhere.
 g++ -DLIBRAW_NOTHREADS -O3 -w $arch -I"$src" $static -o "$out/$exe" \
 	"$here/homewend-raw.cpp" "$src/lib/libraw.a" $gomp ${gomp:+-lpthread} -lm $libs
 strip "$out/$exe" 2>/dev/null || true

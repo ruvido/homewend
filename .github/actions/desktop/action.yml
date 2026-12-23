@@ -24,3 +24,24 @@ runs:
       run: |
         (cd web && npm ci)
         cd electron && npm ci && npm run dist
+    # What the app carries asks no version of the system's C library, whichever
+    # this system has, and the raw helper develops a file.
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        electron/dist/*.AppImage --appimage-extract 'resources/homewend*' >/dev/null
+        cd squashfs-root/resources
+        if objdump -T homewend homewend-raw | grep GLIBC_; then exit 1; fi
+        python3 "$GITHUB_WORKSPACE/tools/libraw/check.py" ./homewend-raw
+    # The AppImage as people will run it, on a home with nothing in it: its
+    # page is up within a minute.
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        HOME="$(mktemp -d)" xvfb-run -a electron/dist/*.AppImage --remote-debugging-port=9377 >app.log 2>&1 &
+        for _ in $(seq 60); do
+          curl -fs http://127.0.0.1:9377/json 2>/dev/null | grep -q '"title": "Homewend"' && exit 0
+          sleep 1
+        done
+        cat app.log
+        exit 1

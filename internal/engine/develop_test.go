@@ -280,7 +280,7 @@ func TestANegativesPicturesAreItsPrint(t *testing.T) {
 	}
 	// A raw file developed here only where the helper is.
 	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "homewend-raw"), []byte("#!/bin/sh\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "homewend-raw"), []byte("#!/bin/sh\nexit 2\n"), 0o755)
 	t.Setenv("PATH", bin)
 	if list, err := Photos(s, "", "", false, "", 0); err != nil || runtime.GOOS != "windows" && !list.Photos[0].Film {
 		t.Errorf("with the helper: %+v %v", list, err)

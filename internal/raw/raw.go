@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -115,10 +116,25 @@ var extensions = map[string]bool{
 // Is says whether the file name is a camera's raw file, by its extension.
 func Is(name string) bool { return extensions[strings.ToLower(filepath.Ext(name))] }
 
-// Installed says whether raw files can be developed here.
+// starts is, by its path, whether a helper found starts: tried once, as a
+// list of photos asks each time.
+var starts sync.Map
+
+// Installed says whether raw files can be developed here: the helper is
+// there and starts. One that the system cannot run is none.
 func Installed() bool {
-	_, err := find()
-	return err == nil
+	helper, err := find()
+	if err != nil {
+		return false
+	}
+	if ok, tried := starts.Load(helper); tried {
+		return ok.(bool)
+	}
+	// Given no file, it says how it is used and exits with 2.
+	var exit *exec.ExitError
+	ok := errors.As(exec.Command(helper).Run(), &exit) && exit.ExitCode() == 2
+	starts.Store(helper, ok)
+	return ok
 }
 
 // Develop decodes the raw file at path as mode says; in the background, at

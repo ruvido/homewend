@@ -32,6 +32,8 @@ func TestMain(m *testing.M) {
 			os.Exit(2)
 		}
 		fmt.Print("\xff\xd8 a JPEG")
+	case "usage":
+		os.Exit(2)
 	case "fail":
 		fmt.Fprintln(os.Stderr, "open: Unsupported file format or not RAW file")
 		os.Exit(1)
@@ -69,6 +71,17 @@ func fake(t *testing.T, mode string) {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("HOMEWEND_RAW_FAKE", mode)
+}
+
+// A helper that is there but does not start, as one asking a newer C library
+// does, is not installed.
+func TestInstalledIsAHelperThatStarts(t *testing.T) {
+	for mode, want := range map[string]bool{"usage": true, "fail": false} {
+		fake(t, mode)
+		if got := Installed(); got != want {
+			t.Errorf("%s: installed %v, want %v", mode, got, want)
+		}
+	}
 }
 
 func TestDevelop(t *testing.T) {
