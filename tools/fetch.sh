@@ -24,3 +24,13 @@ fetch() {
 	tar -xf "$tarball" -C "$work"
 	cp "$tarball" "$out/"
 }
+
+# On Linux the helpers have the C library inside (-static): which one, and
+# where its source is, goes in the app with them (NOTICE).
+if [ "$(uname -s)" = Linux ]; then
+	if version="$(dpkg-query -W -f '${source:Version}' libc6-dev 2>/dev/null)"; then
+		echo "glibc $version, as Ubuntu builds it: https://launchpad.net/ubuntu/+source/glibc/$version"
+	else
+		echo "$(getconf GNU_LIBC_VERSION): https://ftp.gnu.org/gnu/glibc/"
+	fi >"$out/glibc.txt"
+fi

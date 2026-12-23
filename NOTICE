@@ -39,6 +39,20 @@ licences are in the app beside it, as ffmpeg.COPYING.LGPLv2.1 and
 dav1d.COPYING; their sources, as built, are attached to each GitHub release
 that carries the app (ffmpeg-8.1.4.tar.xz, dav1d-1.5.5.tar.xz).
 
+On Linux both programs have in them the GNU C Library
+(https://www.gnu.org/software/libc/), Copyright (C) 1991-2026 Free Software
+Foundation, Inc., under the GNU Lesser General Public License 2.1 or later,
+whose text is in the app as ffmpeg.COPYING.LGPLv2.1. It is the build system's
+own: glibc.txt, in the app, says its version and where its source is. With
+the sources above, tools/libraw/build.sh and tools/ffmpeg/build.sh build both
+programs again with another one.
+
+GCC's runtime libraries (libgcc, and in homewend-raw libstdc++ and, for
+OpenMP, libgomp), Copyright (C) Free Software Foundation, Inc., are in them
+too, under the GNU General Public License 3 with the GCC Runtime Library
+Exception 3.1 (https://www.gnu.org/licenses/gcc-exception-3.1.html), which
+lets a program built with GCC carry them under its own licence.
+
 The recovery words are the BIP39 English wordlist
 (internal/license/english.txt), unchanged from
 https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt (added in

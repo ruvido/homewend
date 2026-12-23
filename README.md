@@ -145,5 +145,5 @@ Homewend/
 
 ## License
 
-[AGPL-3.0](LICENSE): free to use on your computer or NAS; run a changed version as a service and you publish your changes.
+[AGPL-3.0](LICENSE): free to use on your computer or NAS; run a changed version as a service and you publish your changes. What it carries of others, and their licences: [NOTICE](NOTICE).
 Not affiliated with Google. Google Photos is a trademark of Google LLC.

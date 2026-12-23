@@ -42,7 +42,16 @@
 					"LibRaw.*",
 					"ffmpeg",
 					"ffmpeg.*",
-					"dav1d.*"
+					"dav1d.*",
+					"glibc.txt"
+				]
+			},
+			{
+				"from": "../",
+				"to": ".",
+				"filter": [
+					"LICENSE",
+					"NOTICE"
 				]
 			}
 		],
