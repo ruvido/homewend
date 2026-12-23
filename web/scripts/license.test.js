@@ -28,14 +28,18 @@ test('days left are rounded up, at least one while the plan runs', () => {
 const license = (plan, state, manage = null) => ({ plan, state, expires: null, seats: 1, phones: [], manage });
 
 test('the plan row offers Manage… only when the seller has a page for the plan', () => {
-	assert.equal(module.planAction(license('yearly', 'active', 'https://seller.example/manage')), 'manage');
-	assert.equal(module.planAction(license('yearly', 'active')), null);
-	assert.equal(module.planAction(license('lifetime', 'active')), null);
-	assert.equal(module.planAction(license('trial', 'active')), 'buy');
-	assert.equal(module.planAction(license('none', 'none')), 'buy');
-	assert.equal(module.planAction(license('beta', 'active')), 'buy');
-	assert.equal(module.planAction(license('monthly', 'expired', 'https://seller.example/manage')), 'renew');
-	assert.equal(module.planAction(null), null);
+	assert.equal(module.planAction(license('yearly', 'active', 'https://seller.example/manage'), true), 'manage');
+	assert.equal(module.planAction(license('yearly', 'active'), true), null);
+	assert.equal(module.planAction(license('lifetime', 'active'), true), null);
+	assert.equal(module.planAction(license('trial', 'active'), true), 'buy');
+	assert.equal(module.planAction(license('none', 'none'), true), 'buy');
+	assert.equal(module.planAction(license('beta', 'active'), true), 'buy');
+	assert.equal(module.planAction(license('monthly', 'expired', 'https://seller.example/manage'), true), 'renew');
+	assert.equal(module.planAction(null, true), null);
+	// Nothing on sale: no Buy or Renew, and a plan's own page still opens.
+	assert.equal(module.planAction(license('beta', 'active'), false), null);
+	assert.equal(module.planAction(license('monthly', 'expired', 'https://seller.example/manage'), false), null);
+	assert.equal(module.planAction(license('yearly', 'active', 'https://seller.example/manage'), false), 'manage');
 });
 
 test('prices are written in their currency, and the yearly saving from them', () => {

@@ -11,7 +11,7 @@
 	import Pill from './Pill.svelte';
 	import PrimaryButton from './PrimaryButton.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
-	import { checkout, getKit, getLicense, getPlans, type Plan, type Price } from '#lib/api.js';
+	import { checkout, getKit, getLicense, type Plan } from '#lib/api.js';
 	import { dayOf, kitLink, offerSaves, priceOf, yearlySaves } from '#lib/license.js';
 	import { plan } from '#lib/license.svelte.js';
 	import { reveal } from '#lib/motion.js';
@@ -32,14 +32,12 @@
 	let failed = $state('');
 	let words = $state<string[]>([]);
 	let saved = $state(false);
-	// With no answer, the plans without prices: the seller's page shows them.
-	let prices = $state<Price[]>([]);
-	// svelte-ignore state_referenced_locally
-	if (!kit) getPlans().then((p) => (prices = p.plans), () => {});
+	const prices = $derived(plan.prices);
 	const beta = $derived(plan.license?.plan === 'beta' ? plan.license : null);
 	const items = $derived.by(() => {
 		const saves = yearlySaves(prices);
-		return text.plans.map((p) => {
+		// Only what the server says is on sale.
+		return text.plans.filter((p) => prices.some((q) => q.plan === p.plan)).map((p) => {
 			const price = prices.find((q) => q.plan === p.plan);
 			const was = price?.was ? priceOf(price, price.was) : '';
 			const off = price && p.plan === 'lifetime' ? offerSaves(price) : null;

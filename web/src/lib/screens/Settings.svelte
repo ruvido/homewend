@@ -45,7 +45,7 @@
 		if (l.expires) return `${text.renews(on(l.expires))} · ${people}`;
 		return people;
 	});
-	const action = $derived(planAction(l));
+	const action = $derived(planAction(l, plan.prices.length > 0));
 
 	// The page has no line for a failure: an engine that does not answer
 	// leaves what was shown.
@@ -63,6 +63,7 @@
 			if (picked) {
 				await putLibrary(picked);
 				({ dir, free } = await getLibrary());
+				lookLicense();
 			}
 		} catch {}
 		await refresh();
@@ -80,38 +81,41 @@
 <div class="page">
 	<h1>{text.settings}</h1>
 
-	<section>
-		<h2>{text.plan}</h2>
-		<div class="card">
-			<div class="item">
-				<!-- LC1d: a plan bought cross-fades over the one before. -->
-				<div class="stack">
-					{#key `${l?.plan}${l?.state}`}
-						<div class="text" in:swap out:swap={{ leaving: true }}>
-							<h3>{l ? text.planNames[l.plan] : text.plan}</h3>
-							{#if plan.unreached}<p>{text.planUnreached}</p>{:else if line}<p>{line}</p>{/if}
-						</div>
-					{/key}
+	<!-- The plan is the library's: none without a folder for it. -->
+	{#if dir}
+		<section>
+			<h2>{text.plan}</h2>
+			<div class="card">
+				<div class="item">
+					<!-- LC1d: a plan bought cross-fades over the one before. -->
+					<div class="stack">
+						{#key `${l?.plan}${l?.state}`}
+							<div class="text" in:swap out:swap={{ leaving: true }}>
+								<h3>{l ? text.planNames[l.plan] : text.plan}</h3>
+								{#if plan.unreached}<p>{text.planUnreached}</p>{:else if line}<p>{line}</p>{/if}
+							</div>
+						{/key}
+					</div>
+					{#if action === 'buy' || action === 'renew'}<PrimaryButton onclick={() => (open = 'buy')}>{action === 'renew' ? text.renew : text.buy}</PrimaryButton>
+					{:else if action === 'manage'}<SecondaryButton onclick={() => window.open(l?.manage ?? '', '_blank')}>{text.manage}</SecondaryButton>{/if}
 				</div>
-				{#if action === 'buy' || action === 'renew'}<PrimaryButton onclick={() => (open = 'buy')}>{action === 'renew' ? text.renew : text.buy}</PrimaryButton>
-				{:else if action === 'manage'}<SecondaryButton onclick={() => window.open(l?.manage ?? '', '_blank')}>{text.manage}</SecondaryButton>{/if}
-			</div>
-			<div class="item">
-				<div class="text">
-					<h3>{text.recoveryKit}</h3>
-					<p>{text.recoveryKitDesc}</p>
+				<div class="item">
+					<div class="text">
+						<h3>{text.recoveryKit}</h3>
+						<p>{text.recoveryKitDesc}</p>
+					</div>
+					<SecondaryButton onclick={() => (open = 'kit')}>{text.saveKit}</SecondaryButton>
 				</div>
-				<SecondaryButton onclick={() => (open = 'kit')}>{text.saveKit}</SecondaryButton>
-			</div>
-			<div class="item">
-				<div class="text">
-					<h3>{text.restorePlan}</h3>
-					<p>{text.restorePlanDesc}</p>
+				<div class="item">
+					<div class="text">
+						<h3>{text.restorePlan}</h3>
+						<p>{text.restorePlanDesc}</p>
+					</div>
+					<SecondaryButton onclick={() => (open = 'restore')}>{text.restoreOpen}</SecondaryButton>
 				</div>
-				<SecondaryButton onclick={() => (open = 'restore')}>{text.restoreOpen}</SecondaryButton>
 			</div>
-		</div>
-	</section>
+		</section>
+	{/if}
 
 	<section>
 		<h2>{text.library}</h2>

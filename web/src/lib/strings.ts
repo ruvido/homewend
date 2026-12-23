@@ -224,7 +224,7 @@ export const text = {
 	scanThis: 'Scan this with the phone.',
 	scanHow: 'Homewend on the phone → Scan the code',
 	waitingPhone: 'Waiting for the phone',
-	noPhones: 'No phone yet.',
+	noPhones: 'No phone yet. The phone app is coming soon.',
 	phoneCol: 'PHONE',
 	accountCol: 'ACCOUNT',
 	lastBackupCol: 'LAST BACKUP',

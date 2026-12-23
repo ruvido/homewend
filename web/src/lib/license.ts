@@ -25,9 +25,11 @@ export function kitWords(pdf: ArrayBuffer): string[] | null {
 }
 
 /** The plan row's button: Buy with no plan, a trial or the beta (LC1f), Renew
- *  a plan ended, Manage… a plan the seller has a page for (LC1d), else none. */
-export function planAction(l: License | null): 'buy' | 'renew' | 'manage' | null {
+ *  a plan ended, Manage… a plan the seller has a page for (LC1d), else none.
+ *  Nothing on sale, nothing to buy or renew. */
+export function planAction(l: License | null, onSale: boolean): 'buy' | 'renew' | 'manage' | null {
 	if (!l) return null;
+	if (!onSale) return l.state !== 'expired' && l.manage ? 'manage' : null;
 	if (l.plan === 'none' || l.plan === 'trial' || l.plan === 'beta') return 'buy';
 	if (l.state === 'expired') return 'renew';
 	return l.manage ? 'manage' : null;

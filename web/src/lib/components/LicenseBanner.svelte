@@ -14,6 +14,7 @@
 
 	let { place }: { place: Place } = $props();
 	let buying = $state(false);
+	const onSale = $derived(plan.prices.length > 0);
 
 	const l = $derived(place.kind === 'phones' ? plan.license : null);
 	const beta = $derived(place.kind === 'phones' || place.kind === 'settings' ? plan.license : null);
@@ -26,7 +27,7 @@
 		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
 	</Strip>
 {:else if days}
-	<Strip tone={days <= 2 ? 'warn' : 'neutral'} title={text.trialStrip(days)} detail={text.trialStripDesc} action={text.buy} onaction={() => (buying = true)}>
+	<Strip tone={days <= 2 ? 'warn' : 'neutral'} title={text.trialStrip(days)} detail={text.trialStripDesc} action={onSale ? text.buy : undefined} onaction={() => (buying = true)}>
 		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
 	</Strip>
 {:else if ended && l}
@@ -34,7 +35,7 @@
 		tone="err"
 		title={l.plan === 'trial' ? text.trialEnded(on(ended)) : text.planEnded(text.planNames[l.plan], on(ended))}
 		detail={l.plan === 'trial' ? text.trialEndedDesc : text.planEndedDesc}
-		action={l.plan === 'trial' ? text.buy : text.renew}
+		action={!onSale ? undefined : l.plan === 'trial' ? text.buy : text.renew}
 		onaction={() => (buying = true)}
 	>
 		{#snippet icon()}<Icon name="calendar-x" size={18} />{/snippet}

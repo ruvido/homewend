@@ -322,8 +322,8 @@
 	<Dialog title={text.noRoomPerson} oncancel={() => (refused = null)}>
 		{#if l}<p class="lead">{text.planCovers(text.planNames[l.plan], l.seats)}</p>{/if}
 		{#snippet actions()}
-			<!-- Family already: nothing to buy. -->
-			{#if l?.plan === 'family'}
+			<!-- Family already, or not on sale: nothing to buy. -->
+			{#if l?.plan === 'family' || !plan.prices.some((p) => p.plan === 'family')}
 				<PrimaryButton onclick={() => (refused = null)}>{text.close}</PrimaryButton>
 			{:else}
 				<SecondaryButton onclick={() => (refused = null)}>{text.cancel}</SecondaryButton>
