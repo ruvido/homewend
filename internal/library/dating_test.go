@@ -244,11 +244,22 @@ func TestOneDateForAllLeavesThePhotosTheLibraryHas(t *testing.T) {
 	}
 	bring(Asked{Redates: []Redate{{Names: []string{"a.jpg"}, When: day(1985, 6, 7)}}})
 	saved(t, dir, "b.jpg", "b", day(2020, 1, 2))
+	f, err := ReadFolder(t.Context(), dir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(t.Context(), dir, f, catalog, PlanOptions{Profile: "ann", Root: root}, nil)
+	if err != nil || plan.Groups[0].Dating == nil || plan.Groups[0].Dating.Undated != 1 {
+		t.Errorf("%+v, %v: want one photo to date, the other being in", plan.Groups[0].Dating, err)
+	}
 	if done := bring(Asked{Dating: map[string]string{".": "1999-05-06"}}); done.Redated != 0 {
 		t.Errorf("%d moved to the date for all", done.Redated)
 	}
 	mustExist(t, filepath.Join(root, "ann/1985/06/a.jpg"))
 	mustExist(t, filepath.Join(root, "ann/1999/05/b.jpg.xmp"))
+	if plan, err = PlanImport(t.Context(), dir, f, catalog, PlanOptions{Profile: "ann", Root: root}, nil); err != nil || plan.Groups[0].Dating != nil {
+		t.Errorf("%+v, %v: a date asked with every photo in", plan.Groups[0].Dating, err)
+	}
 }
 
 // 1 January at midnight is both a day in a name and a year alone.

@@ -1139,6 +1139,7 @@
 	}
 	.dates {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-12);
 	}
@@ -1152,6 +1153,7 @@
 		background: var(--surface);
 		color: var(--fg);
 		font-size: var(--text-callout);
+		white-space: nowrap;
 	}
 	.from span {
 		color: var(--muted);
