@@ -358,7 +358,12 @@ export const text = {
 	takenRange: (a: string, b: string, what = 'Camera files') => (a === b ? `${what}, taken ${a}` : `${what}, taken ${a} – ${b}`),
 	// An app's library that comes in: what it is, and what of it comes too.
 	appLibrary: (app: string) => (app === 'Google Takeout' ? app : `${app} library`),
-	appKeeps: { Aperture: 'hearts, edits, keywords and albums come in too' } as Record<string, string>,
+	appKeeps: {
+		Aperture: 'hearts, edits, keywords and albums come in too',
+		iPhoto: 'hearts, edits, keywords and albums come in too',
+		'Apple Photos': 'hearts, edits, keywords and albums come in too',
+		'Google Takeout': 'albums come in too'
+	} as Record<string, string>,
 	nInLibrary: (n: number) => `${n.toLocaleString('en')} already in your library`,
 	whyProject: (mark: string) => `A project: ${mark} beside the images, most of them its own icons and pictures`,
 	whyPreviews: (app: string) => `${app}'s own previews of photos kept elsewhere`,
