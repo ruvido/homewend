@@ -25,6 +25,21 @@ The first time it opens, Homewend adds itself to your desktop's application
 menu. If you move the file, open it once from its new place and the menu
 follows.
 
+If it says "No suitable fusermount binary found", install `fuse3` with your
+system's package manager. Ubuntu and Fedora Workstation come with it.
+
+## Thumbnails of videos
+
+They need ffmpeg. Install it, then open Homewend again:
+
+```sh
+sudo apt install ffmpeg        # Ubuntu, Debian
+sudo dnf install ffmpeg-free   # Fedora
+```
+
+Without it videos come into your library all the same, with no picture in the
+grid.
+
 ## Mac and Windows
 
 Coming soon; the [command line](../README.md#command-line) works there today.

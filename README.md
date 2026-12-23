@@ -59,6 +59,8 @@ chmod +x Homewend-*.AppImage
 
 The first time it opens, Homewend adds itself to your application menu. Sign-in needs Chrome, Chromium, Brave or Edge installed: Google's sign-in opens in a window of its own, never inside the app.
 
+Thumbnails of videos need ffmpeg: `sudo apt install ffmpeg` on Ubuntu, `sudo dnf install ffmpeg-free` on Fedora. Without it videos come in all the same, with no picture in the grid.
+
 **Mac and Windows:** coming soon.
 
 The first steps, two Google accounts, takeouts and updates: [the desktop app guide](docs/desktop.md).
