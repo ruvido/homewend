@@ -38,7 +38,8 @@ sudo dnf install ffmpeg-free   # Fedora
 ```
 
 Without it videos come into your library all the same, with no picture in the
-grid.
+grid. Fedora's `ffmpeg-free` does not read HEVC, which iPhones record in: the
+`ffmpeg` of [RPM Fusion](https://rpmfusion.org) does.
 
 ## Mac and Windows
 
