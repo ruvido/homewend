@@ -355,7 +355,10 @@ export const text = {
 	colYear: 'Year',
 	byTheirDate: "'s photos, by the date each photo says.",
 	whyPhotos: 'Camera files',
-	takenRange: (a: string, b: string) => (a === b ? `Camera files, taken ${a}` : `Camera files, taken ${a} – ${b}`),
+	takenRange: (a: string, b: string, what = 'Camera files') => (a === b ? `${what}, taken ${a}` : `${what}, taken ${a} – ${b}`),
+	// An app's library that comes in: what it is, and what of it comes too.
+	appLibrary: (app: string) => (app === 'Google Takeout' ? app : `${app} library`),
+	appKeeps: { Aperture: 'hearts, edits, keywords and albums come in too' } as Record<string, string>,
 	nInLibrary: (n: number) => `${n.toLocaleString('en')} already in your library`,
 	whyProject: (mark: string) => `A project: ${mark} beside the images, most of them its own icons and pictures`,
 	whyPreviews: (app: string) => `${app}'s own previews of photos kept elsewhere`,

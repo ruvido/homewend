@@ -297,7 +297,7 @@
 		rechoose({ ...c, pick: [...others, ...paths], out: [...without(c.out, g), g] });
 	}
 	const range = (g: ImportGroup) =>
-		g.first && g.last ? text.takenRange(takenDay(new Date(g.first)), takenDay(new Date(g.last))) : '';
+		g.first && g.last ? text.takenRange(takenDay(new Date(g.first)), takenDay(new Date(g.last)), g.mark ? text.appLibrary(g.mark) : undefined) : '';
 	function give(names: string[], when: string) {
 		// A photo given a date again keeps only the last.
 		const others = redates
@@ -504,7 +504,7 @@
 									<span class="mono">{g.folder === '.' ? name : g.folder}</span>
 									<small>
 										{g.kind === 'photos'
-											? [range(g) || text.whyPhotos, g.only_here ? text.onlyPreviews(g.only_here) : '', g.in_library ? text.nInLibrary(g.in_library) : '']
+											? [range(g) || (g.mark ? text.appLibrary(g.mark) : text.whyPhotos), g.only_here ? text.onlyPreviews(g.only_here) : '', g.in_library ? text.nInLibrary(g.in_library) : '', text.appKeeps[g.mark ?? '']]
 													.filter(Boolean)
 													.join(' · ')
 											: g.kind === 'project'
@@ -515,7 +515,7 @@
 									</small>
 									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
 								</span>
-								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'}>{text.groupKind[g.kind]}</Pill></span>
+								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'}>{g.kind === 'photos' && g.mark ? g.mark : text.groupKind[g.kind]}</Pill></span>
 								<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{(g.photos + g.videos).toLocaleString('en')}</span>
 							</div>
 						{/each}
