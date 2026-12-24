@@ -101,6 +101,37 @@ func TestAnIPhoneVideoKeepsTheCamerasClock(t *testing.T) {
 	}
 }
 
+// Their films' header is on their own clock, not UTC's: read as UTC they were
+// an hour or two after the photos of the same minute (#106).
+func TestAFilmOfACameraWithNoZoneKeepsItsClock(t *testing.T) {
+	was := time.Local
+	time.Local = time.FixedZone("summer", 2*60*60)
+	t.Cleanup(func() { time.Local = was })
+	dir := t.TempDir()
+	// The digits of the header, the end; a Fujifilm's EXIF says the start.
+	ended := time.Date(2012, 9, 4, 23, 24, 0, 0, time.UTC)
+	film := func(udta ...[]byte) []byte { return box("moov", movie(ended)[8:], box("udta", udta...)) }
+	canon := func(model string) []byte {
+		return film(box("CNCV", []byte("CanonAVC0002")), box("CNMN", append([]byte(model), make([]byte, 40)...)))
+	}
+	utc := time.Date(2012, 9, 5, 1, 24, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		film []byte
+		want time.Time
+	}{
+		"DSCF1.MOV": {film(box("\xa9inf", []byte("\x00\x24\x00\x00FUJIFILM DIGITAL CAMERA FinePix X100")), box("MVTG", make([]byte, 16), []byte("\x07\x00FUJIFILM\x002012:09:04 23:21:56\x00"))), time.Date(2012, 9, 4, 23, 21, 56, 0, time.UTC)},
+		"DSCF2.MOV": {film(box("MVTG", make([]byte, 16), []byte("no date"))), utc},
+		"MVI_1.MOV": {canon("Canon EOS 5D Mark II"), ended},
+		"MVI_2.MOV": {canon("Canon EOS R5"), utc}, // not measured: as the format says
+		"other.MOV": {film(), utc},
+	} {
+		write(t, dir, name, c.film)
+		if when, source, ok := cameraDate(filepath.Join(dir, name)); !ok || source != FromVideo || !when.Equal(c.want) {
+			t.Errorf("%s: got %v %q %v, want %v", name, when, source, ok, c.want)
+		}
+	}
+}
+
 func TestAVideoWithNoDateHasNone(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "clip.mov", movie(time.Time{}))

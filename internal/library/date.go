@@ -289,7 +289,7 @@ func IsHEIC(path string) bool {
 }
 
 // videoDate reads the creation time in an MP4's or a MOV's movie header. It
-// is UTC, as the format says, and cameras write it so: measured 09/11 on a
+// is UTC, as the format says, and many write it so: measured 09/11 on a
 // Samsung phone (11:57:38 for a file it named 125635, in Rome at +01:00) and
 // a Fujifilm X-T3 (17:23:15 against its EXIF's 18:22:47 at +01:00). It is
 // when the recording ended, not when it began: seconds later, the same day.
@@ -304,15 +304,34 @@ func IsHEIC(path string) bool {
 // Keys"); when there is one it is the date. Taken abroad, the header moved
 // to this computer's zone is hours off the photo's EXIF, and a Live Photo's
 // two files would land apart.
+//
+// Other cameras write their own clock in the header too, an hour or two late
+// when read as UTC: measured 24/12 against the photos numbered around them
+// on 148 films of a Fujifilm X100 and an X-T1, and 39 of a Canon EOS 5D Mark
+// II. A Fujifilm says the clock again as its photos do (makerClock).
 func videoDate(path string) (time.Time, bool) {
 	if created, ok := movieClock(path); ok {
 		return asClock(created), true
+	}
+	when, own, ok := makerClock(path)
+	if ok {
+		return when, true
+	}
+	if own {
+		// The digits as written.
+		return headerTime(path)
 	}
 	return headerDate(path)
 }
 
 // headerDate is videoDate by the movie header alone.
 func headerDate(path string) (time.Time, bool) {
+	when, ok := headerTime(path)
+	return asClock(when.In(time.Local)), ok
+}
+
+// headerTime is the creation time in the movie header, as UTC.
+func headerTime(path string) (time.Time, bool) {
 	mvhd := movieHeader(path)
 	if mvhd == nil {
 		return time.Time{}, false
@@ -330,7 +349,7 @@ func headerDate(path string) (time.Time, bool) {
 	if when.Year() < 1970 {
 		return time.Time{}, false
 	}
-	return asClock(when.In(time.Local)), true
+	return when, true
 }
 
 // movieHeader is an MP4's or a MOV's movie header, nil for any other file.
@@ -346,6 +365,42 @@ func movieHeader(path string) *mp4.Mvhd {
 	}
 	mvhd, _ := boxes[0].Payload.(*mp4.Mvhd)
 	return mvhd
+}
+
+// exifClock is a date as EXIF writes it.
+var exifClock = regexp.MustCompile(`\d{4}:\d\d:\d\d \d\d:\d\d:\d\d\x00`)
+
+// makerClock is what the box a camera's maker adds to a movie (udta) says of
+// its clock: when it was filmed, in a Fujifilm's EXIF; or that the movie
+// header is on the camera's own clock, a Canon of those measured (videoDate).
+func makerClock(path string) (when time.Time, own, ok bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return time.Time{}, false, false
+	}
+	defer file.Close()
+	udta := mp4.BoxPath{mp4.BoxTypeMoov(), mp4.BoxTypeUdta()}
+	fujifilm, canon := mp4.StrToBoxType("MVTG"), mp4.StrToBoxType("CNMN")
+	boxes, err := mp4.ExtractBoxes(file, nil, []mp4.BoxPath{{udta[0], udta[1], fujifilm}, {udta[0], udta[1], canon}})
+	if err != nil {
+		return time.Time{}, false, false
+	}
+	for _, b := range boxes {
+		if _, err := b.SeekToPayload(file); err != nil {
+			return time.Time{}, false, false
+		}
+		// The dates come before the maker's own notes, of 10 KB and more.
+		said, err := io.ReadAll(io.LimitReader(file, int64(min(b.Size-b.HeaderSize, 4096))))
+		if err != nil {
+			return time.Time{}, false, false
+		}
+		if b.Type == canon {
+			own = strings.TrimRight(string(said), "\x00") == "Canon EOS 5D Mark II"
+		} else if when, ok = cameraClock(string(exifClock.Find(said))); ok {
+			return when, true, true
+		}
+	}
+	return time.Time{}, own, false
 }
 
 // creationKey is the metadata key of the camera's clock in an iPhone's MOV.
