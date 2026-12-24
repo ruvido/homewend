@@ -117,14 +117,14 @@ func movieOf(path string) (movieFacts, bool) {
 const maxMovieBox = 64 << 20
 
 // filmOf is whether the video at path is the film the reference movie m of
-// master describes: of its name, and of the size the app kept, or of m's
+// master describes: of the size the app kept, or of its name and of m's
 // frame and length, within the second an app may round.
 func (m movieFacts) filmOf(path string, master apertureMaster) bool {
-	if !strings.EqualFold(filepath.Base(path), master.name) {
-		return false
-	}
 	if master.sized(sizeOf(path)) {
 		return true
+	}
+	if !strings.EqualFold(filepath.Base(path), master.name) {
+		return false
 	}
 	film, ok := movieOf(path)
 	return ok && !film.elsewhere && m.width > 0 && film.width == m.width && film.height == m.height &&
@@ -150,27 +150,29 @@ func missing(films []film) []string {
 // of profile; and, for the videos of f, what the libraries that came in
 // before say of them, whose files are kept (Folder.Kept).
 func (p *pairs) findFilms(c *Catalog, f Folder, root, profile string) error {
-	var names []string
-	for _, film := range f.films {
-		names = append(names, film.master.name)
-	}
 	// One deleted is by its record alone: it is not missing.
 	type recorded struct {
 		Key
 		path  string
 		bytes int64
 	}
-	here := map[string][]recorded{}
-	if err := c.photosNamed(names, profile, func(k Key, name, file string, bytes int64, _ time.Time) {
-		here[name] = append(here[name], recorded{k, filepath.Join(root, filepath.FromSlash(file)), bytes})
-	}); err != nil {
-		return err
+	var photos []recorded
+	here := newOriginals()
+	if len(f.films) > 0 {
+		if err := c.knownPhotos(profile, func(k Key, name, file string, bytes int64, _ time.Time) {
+			if IsVideo(name) {
+				here.add(len(photos), name, bytes)
+				photos = append(photos, recorded{k, filepath.Join(root, filepath.FromSlash(file)), bytes})
+			}
+		}); err != nil {
+			return err
+		}
 	}
 	var gone []film
 	for _, film := range f.films {
 		found := false
-		for _, o := range here[film.master.name] {
-			if film.master.sized(o.bytes) || film.facts.filmOf(o.path, film.master) {
+		for _, i := range here.of(film.master) {
+			if o := photos[i]; film.master.sized(o.bytes) || film.facts.filmOf(o.path, film.master) {
 				found = true
 				p.films = append(p.films, libraryFilm{o.Key, film.path, film.says})
 			}

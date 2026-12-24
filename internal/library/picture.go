@@ -238,6 +238,25 @@ func (h Hashes) picturesOf(ctx context.Context, candidates []candidate, seenBefo
 	return alike
 }
 
+// originalOf is a file that is the original of master.
+type originalOf struct {
+	path   string
+	master apertureMaster
+}
+
+// onePhoto are the originals known by any of their versions' previews in
+// alike (picturesOf): another version, drawn over until it looks like nothing
+// else, is of the same photo.
+func onePhoto(alike map[candidate]bool) map[originalOf]bool {
+	one := map[originalOf]bool{}
+	for c, is := range alike {
+		if is {
+			one[originalOf{c.original, c.master}] = true
+		}
+	}
+	return one
+}
+
 // alike is whether the two were seen to be of one photo; both, whether both
 // were seen.
 func (seen glances) alike(preview, original sight) (is, both bool) {

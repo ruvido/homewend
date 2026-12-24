@@ -67,6 +67,13 @@ func exposedBy(ev float64) edit.Look {
 //	          whose preview is met first, much more
 //	DSCF7104  exposed, Aperture's preview much darker than that
 //	MVI_7105  a film, of which Aperture has a reference movie
+//	DSCF7106  a photo twice in the camera's folder, under two names, both of
+//	          which Aperture knew
+//	DSCF7107  whose file has its preview's very name
+//	DSCF7108  two versions: the one shown nothing like the photo, the other
+//	          as it came
+//	DSCF7109  straightened by a hair, less than an edit tilts
+//	DSCF7110  turned, and with no keyword: Aperture said no word of it
 func originalsApart(t *testing.T) (library, camera string) {
 	t.Helper()
 	library, camera = t.TempDir(), t.TempDir()
@@ -91,7 +98,9 @@ func originalsApart(t *testing.T) (library, camera string) {
 		version++
 		exec(`INSERT INTO RKVersion VALUES (?, ?, ?, 'p', ?, 'GMT', ?, ?, 0, 5, 0, ?, 192, 128, NULL, NULL)`,
 			version, id, fmt.Sprint("o", master), float64(400000000+master), original, version, rotation)
-		exec(`INSERT INTO RKKeywordForVersion VALUES (?, ?, 9)`, version, version)
+		if master != 7110 {
+			exec(`INSERT INTO RKKeywordForVersion VALUES (?, ?, 9)`, version, version)
+		}
 		for name, inputs := range adjustments {
 			exec(`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, data) VALUES (?, ?, 1, ?)`, name, id, adjusted(t, inputs))
 		}
@@ -116,6 +125,23 @@ func originalsApart(t *testing.T) (library, camera string) {
 	add(7103, "w7103", false, 0, drawnPreview(t, 7103, exposedBy(1)), "DSCF7103.jpg", brighter)
 	add(7103, "a7103", true, 0, drawnPreview(t, 7103, exposedBy(2.5)), "DSCF7103.jpg", map[string]map[string]float64{"RKExposureOperation": {"inputEV": 2.5}})
 	add(7104, "w7104", true, 0, drawnPreview(t, 7104, exposedBy(-0.6)), "DSCF7104.jpg", brighter)
+	twin := photo(7106)
+	write(t, camera, "fuji/DSCF7106 1.JPG", twin)
+	master(7106, "DSCF7106.JPG", len(twin))
+	exec(`INSERT INTO RKMaster VALUES (7116, 'o7116', 'DSCF7106 1.JPG', 'x', 1, ?, ?)`, len(twin), float64(400000000+7106))
+	add(7106, "w7106", true, 0, drawnPreview(t, 7106, edit.Whole), "DSCF7106.jpg", nil)
+	add(7116, "w7116", true, 0, append(drawnPreview(t, 7106, edit.Whole), 0), "DSCF7106 1.jpg", nil)
+	small := cameraPhoto(t, cocoaTime(400007107).Format("2006:01:02 15:04:05"), 7107)
+	write(t, camera, "fuji/DSCF7107.jpg", small)
+	master(7107, "DSCF7107.jpg", len(small))
+	add(7107, "w7107", true, 0, drawnPreview(t, 7107, exposedBy(1)), "DSCF7107.jpg", brighter)
+	master(7108, "DSCF7108.JPG", len(photo(7108)))
+	add(7108, "w7108", false, 0, drawnPreview(t, 9999, edit.Whole), "DSCF7108.jpg", map[string]map[string]float64{"DGGNGBurnOperation": {"inputExposure": 1}})
+	add(7108, "b7108", true, 0, drawnPreview(t, 7108, edit.Whole), "DSCF7108.jpg", nil)
+	master(7109, "DSCF7109.JPG", len(photo(7109)))
+	add(7109, "w7109", true, 0, drawnPreview(t, 7109, edit.Whole), "DSCF7109.jpg", map[string]map[string]float64{"RKStraightenCropOperation": {"inputRotation": 0.02}})
+	master(7110, "DSCF7110.JPG", len(photo(7110)))
+	add(7110, "w7110", true, 90, drawnPreview(t, 7110, edit.Whole), "DSCF7110.jpg", nil)
 	master(7105, "MVI_7105.MOV", 123456)
 	add(7105, "w7105", true, 0, filmFile(1920, 1080, 7, false, 100, past), "MVI_7105.MOV", nil)
 	write(t, camera, "canon/MVI_7105.MOV", filmFile(1920, 1080, 7, true, 100))
@@ -228,6 +254,10 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 		"DSCF7103.JPG":            `heart true archived false turn 0 edit {"adjust":{"Exposure":25}`,
 		"DSCF7104.JPG":            `heart true archived false turn 0 edit null`,
 		"DSCF7104 (Aperture).jpg": `heart false archived false turn 0 edit null`,
+		"DSCF7107.jpg":            `heart true archived false turn 0 edit {"adjust":{"Exposure":25}`,
+		"DSCF7108.JPG":            `heart true archived false turn 0 edit null`,
+		"DSCF7108 (Aperture).jpg": `heart false archived false turn 0 edit null`,
+		"DSCF7109.JPG":            `heart true archived false turn 0`,
 		"MVI_7105.MOV":            `heart true archived false turn 0 edit null albums [2013 · Trip] keywords [Harbour]`,
 	} {
 		if !strings.Contains(want[name], says) || !strings.Contains(want[name], "albums [2013 · Trip] keywords [Harbour]") {
@@ -240,7 +270,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 			photos++
 		}
 	}
-	if photos != 9 { // and the managed original
+	if photos != 15 { // the managed original, and one of the twins
 		t.Errorf("%d photos: %v", photos, slices.Sorted(maps.Keys(want)))
 	}
 	for name, v := range map[string]struct {
@@ -334,7 +364,7 @@ func TestWhatIsDeletedStaysOutWithItsPreview(t *testing.T) {
 func TestAnAppGivesOnce(t *testing.T) {
 	library, camera := originalsApart(t)
 	key := func(name string) Key { return Key{hashAt(t, filepath.Join(camera, name)), "ron"} }
-	exposed, turned, film := key("fuji/DSCF7100.JPG"), key("fuji/DSCF7102.JPG"), key("canon/MVI_7105.MOV")
+	exposed, turned, film, wordless := key("fuji/DSCF7100.JPG"), key("fuji/DSCF7102.JPG"), key("canon/MVI_7105.MOV"), key("fuji/DSCF7110.JPG")
 	for _, steps := range [][]string{{camera, library}, {library, camera}} {
 		root := t.TempDir()
 		catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -353,14 +383,16 @@ func TestAnAppGivesOnce(t *testing.T) {
 				}
 			}
 		}
-		if _, err := catalog.Mark(Favorite, []Key{exposed, turned, film}, false); err != nil {
+		if _, err := catalog.Mark(Favorite, []Key{exposed, turned, film, wordless}, false); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := catalog.SetEdits([]CopyKey{{Key: exposed}}, []string{"null"}); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := catalog.Turn(turned, "", 1); err != nil {
-			t.Fatal(err)
+		for _, k := range []Key{turned, wordless} {
+			if _, _, err := catalog.Turn(k, "", 1); err != nil {
+				t.Fatal(err)
+			}
 		}
 		was := saidOf(t, root, catalog)
 		for i, dir := range []string{library, camera, library} {
@@ -375,6 +407,72 @@ func TestAnAppGivesOnce(t *testing.T) {
 		}
 		if p, _ := catalog.Photo(key("fuji/DSCF7104.JPG")); steps[0] == camera && p.Favorite {
 			t.Error("a heart taken away before the app's library came was given back")
+		}
+	}
+}
+
+// Two of Aperture's libraries that knew the same photos: the first says how
+// each is shown and has its picture beside it, whichever comes when.
+func TestOneLibrarySpeaksForAPhoto(t *testing.T) {
+	first, camera := originalsApart(t)
+	second, all := t.TempDir(), t.TempDir()
+	name := "aperture #2013 100%.aplibrary"
+	lib := filepath.Join(second, name)
+	if err := os.CopyFS(lib, os.DirFS(filepath.Join(first, name))); err != nil {
+		t.Fatal(err)
+	}
+	// The same but for its own ids, and its previews saved again.
+	db, err := sql.Open("sqlite", aperture3DB(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`UPDATE RKVersion SET uuid = 'z' || uuid`, `UPDATE RKImageAdjustment SET versionUuid = 'z' || versionUuid`, `UPDATE RKAdminData SET propertyValue = 'another'`} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	versions, _ := filepath.Glob(filepath.Join(lib, "Previews/*/*/*/*/*"))
+	for _, dir := range versions {
+		files, _ := os.ReadDir(dir)
+		for _, f := range files {
+			data, _ := os.ReadFile(filepath.Join(dir, f.Name()))
+			write(t, dir, f.Name(), append(data, 0))
+		}
+		if err := os.Rename(dir, filepath.Join(filepath.Dir(dir), "z"+filepath.Base(dir))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, dir := range []string{first, second, camera} {
+		if err := os.CopyFS(filepath.Join(all, fmt.Sprint(i)), os.DirFS(dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(steps ...string) map[string]string {
+		root := t.TempDir()
+		catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer catalog.Close()
+		for i, dir := range steps {
+			importInto(t, dir, root, fmt.Sprint(i), catalog)
+		}
+		return saidOf(t, root, catalog)
+	}
+	want := run(all)
+	for i, steps := range [][]string{{first, second, camera}, {camera, first, second}, {first, camera, second}, {all, second, first}} {
+		if got := run(steps...); !maps.Equal(got, want) {
+			for name := range want {
+				if got[name] != want[name] {
+					t.Errorf("order %d: %s\n is   %s\n want %s", i, name, got[name], want[name])
+				}
+			}
+			for name := range got {
+				if want[name] == "" {
+					t.Errorf("order %d: %s is there: %s", i, name, got[name])
+				}
+			}
 		}
 	}
 }

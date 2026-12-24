@@ -65,11 +65,40 @@ type apertureMaster struct {
 
 // is whether the file at path may be that original: of its name, and of its
 // size, or taken at the same second when the size differs (a raw file
-// developed, a photo edited elsewhere). A name alone is no proof: camera
-// counters repeat, DSCF0001.JPG on every card; and the picture has the last
-// word (Hashes.picturesOf).
+// developed, a photo edited elsewhere); or, of another name, a copy renamed,
+// of both. A name alone is no proof: camera counters repeat, DSCF0001.JPG on
+// every card; and the picture has the last word (Hashes.picturesOf).
 func (m apertureMaster) is(path string) bool {
-	return strings.EqualFold(filepath.Base(path), m.name) && (m.sized(sizeOf(path)) || m.dated(path) == sameSecond)
+	named, sized := strings.EqualFold(filepath.Base(path), m.name), m.sized(sizeOf(path))
+	return named && sized || (named || sized) && m.dated(path) == sameSecond
+}
+
+// originals are files, by number, to look an original up in: by the name it
+// has and by its size.
+type originals struct {
+	named map[string][]int
+	sized map[int64][]int
+}
+
+func newOriginals() originals {
+	return originals{named: map[string][]int{}, sized: map[int64][]int{}}
+}
+
+// add puts in the file i, of name and bytes.
+func (o originals) add(i int, name string, bytes int64) {
+	name = strings.ToLower(name)
+	o.named[name] = append(o.named[name], i)
+	o.sized[bytes] = append(o.sized[bytes], i)
+}
+
+// of are the files of m's name or of its size, in order: what may be it.
+func (o originals) of(m apertureMaster) []int {
+	list := slices.Clone(o.named[m.name])
+	if m.size > 0 {
+		list = append(list, o.sized[m.size]...)
+	}
+	slices.Sort(list)
+	return slices.Compact(list)
 }
 
 // moment is what the date of a file says beside the original's.
@@ -81,11 +110,11 @@ const (
 	another
 )
 
-// recorded is is of a photo of the library of the same name, of bytes and
-// taken then as the catalog says; both: of the two.
-func (m apertureMaster) recorded(bytes int64, taken time.Time) (is, both bool) {
+// recorded is is of a photo of the library, as the catalog says it: its
+// name, its bytes and when it was taken; both: of the size and the second.
+func (m apertureMaster) recorded(name string, bytes int64, taken time.Time) (is, both bool) {
 	sized, then := m.sized(bytes), !m.taken.IsZero() && taken.Equal(m.taken)
-	return sized || then, sized && then
+	return sized && then || strings.EqualFold(name, m.name) && (sized || then), sized && then
 }
 
 // dated is whether the file at path was taken when the original was, by what
@@ -102,7 +131,7 @@ func (m apertureMaster) dated(path string) moment {
 }
 
 // sized is whether a file of bytes is of the original's very size.
-func (m apertureMaster) sized(bytes int64) bool { return bytes == m.size }
+func (m apertureMaster) sized(bytes int64) bool { return m.size > 0 && bytes == m.size }
 
 // aperture3Preview is a preview read in an Aperture 3 library whose
 // original is not in it, or is shown there otherwise than as its file:
@@ -251,14 +280,15 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	if len(f.aperture3) == 0 {
 		return
 	}
-	items, others := map[string][]int{}, map[string][]string{}
-	for i, item := range f.Items {
-		name := strings.ToLower(filepath.Base(item.Path))
-		items[name] = append(items[name], i)
+	// The items, and after them the files that are none.
+	files := make([]string, 0, len(f.Items)+len(f.Others))
+	for _, item := range f.Items {
+		files = append(files, item.Path)
 	}
-	for _, path := range f.Others {
-		name := strings.ToLower(filepath.Base(path))
-		others[name] = append(others[name], path)
+	files = append(files, f.Others...)
+	byWhat := newOriginals()
+	for i, path := range files {
+		byWhat.add(i, filepath.Base(path), sizeOf(path))
 	}
 	speaker := map[*aperture3Original]int{}
 	for n, p := range f.aperture3 {
@@ -274,19 +304,15 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 		if p.original != "" || p.film != nil {
 			continue
 		}
-		paths := slices.Clone(others[p.of.name])
-		for _, i := range items[p.of.name] {
-			paths = append(paths, f.Items[i].Path)
-		}
-		for _, path := range paths {
-			if p.of.is(path) {
-				candidates = append(candidates, candidateOf(p, path))
+		for _, i := range byWhat.of(p.of.apertureMaster) {
+			if p.of.is(files[i]) {
+				candidates = append(candidates, candidateOf(p, files[i]))
 			}
 		}
 	}
-	alike := hashes.picturesOf(ctx, candidates, &f.compared, f.emit)
+	one := onePhoto(hashes.picturesOf(ctx, candidates, &f.compared, f.emit))
 	// The items each preview's original is, and those to hold it against.
-	originals := make([][]int, len(f.aperture3))
+	its := make([][]int, len(f.aperture3))
 	found := make([]bool, len(f.aperture3))
 	var drawings []drawing
 	for n, p := range f.aperture3 {
@@ -297,17 +323,20 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			case p.film != nil:
 				return p.film.filmOf(path, p.of.apertureMaster)
 			}
-			return alike[candidateOf(p, path)]
+			return one[originalOf{path, p.of.apertureMaster}]
 		}
-		found[n] = p.original != "" || slices.ContainsFunc(others[p.of.name], is)
-		for _, i := range items[p.of.name] {
-			if is(f.Items[i].Path) {
-				found[n] = true
-				originals[n] = append(originals[n], i)
+		found[n] = p.original != ""
+		for _, i := range byWhat.of(p.of.apertureMaster) {
+			if !is(files[i]) {
+				continue
+			}
+			found[n] = true
+			if i < len(files)-len(f.Others) {
+				its[n] = append(its[n], i)
 			}
 		}
-		if len(originals[n]) > 0 && speaker[p.of] == n && p.film == nil {
-			drawings = append(drawings, drawing{p.path, f.Items[originals[n][0]].Path, p.marks})
+		if len(its[n]) > 0 && speaker[p.of] == n && p.film == nil {
+			drawings = append(drawings, drawing{p.path, f.Items[its[n][0]].Path, p.marks})
 		}
 	}
 	drawn := hashes.asDrawn(ctx, drawings, &f.compared, f.emit)
@@ -325,8 +354,8 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			continue
 		}
 		beside := false
-		if item.version != "" && len(originals[n]) > 0 {
-			first := &f.Items[originals[n][0]]
+		if item.version != "" && len(its[n]) > 0 {
+			first := &f.Items[its[n][0]]
 			// Of two libraries that both had it, the first to say.
 			spoken := p.original == "" && first.version != ""
 			v, judged := drawn[[2]string{p.path, first.Path}]
@@ -335,7 +364,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			if judged {
 				marks = marks.shownAs(v)
 			}
-			for _, i := range originals[n] {
+			for _, i := range its[n] {
 				if p.original != "" || f.Items[i].version == "" {
 					marks.give(&f.Items[i])
 				}

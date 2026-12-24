@@ -285,6 +285,9 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 					return done, err
 				}
 			}
+			if _, err := pairs.settle(root, catalog, key, item.Path, false, opt); err != nil {
+				return done, err
+			}
 			continue
 		}
 		// Brought back, it is filed as new. The arrivals were emptied, so it
@@ -292,10 +295,6 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// it: a date the camera did not write, its albums, its sidecar, its marks.
 		// The original of previews the library has takes their place, shown
 		// as the app showed it.
-		beside, previews, err := pairs.here(catalog, root, opt.Profile, item.Path)
-		if err != nil {
-			return done, err
-		}
 		if a := pairs.arriving[item.Path]; a != nil && item.version == "" {
 			item = a.speaks.of.showOn(item)
 		}
@@ -334,15 +333,11 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
-		if err := replacePreviews(root, catalog, key, item.Path, previews, opt); err != nil {
+		replaced, err := pairs.settle(root, catalog, key, item.Path, true, opt)
+		if err != nil {
 			return done, err
 		}
-		if beside != nil {
-			if err := standBeside(root, catalog, key, *beside, opt); err != nil {
-				return done, err
-			}
-		}
-		if len(previews) > 0 {
+		if replaced {
 			done.Replaced++
 		}
 		came[hash] = true

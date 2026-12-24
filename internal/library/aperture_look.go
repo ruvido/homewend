@@ -406,6 +406,8 @@ func (a Adjustment) idle() bool {
 		return is && len(list) == 0
 	}
 	switch a.Name {
+	case "RKStraightenCropOperation":
+		return zero("inputRotation")
 	case "RKExposureOperation":
 		return zero("inputEV", "inputRecoveryEV", "inputBrightness", "inputBias")
 	case "RKEnhanceOperation":
