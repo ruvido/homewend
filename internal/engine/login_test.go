@@ -22,7 +22,22 @@ import (
 func TestMain(m *testing.M) {
 	sessiontest.Main()
 	beside = func(look func()) { look() }
-	os.Exit(m.Run())
+	// No settings but a test's own: with the person's, a test would open
+	// their library, and bring its catalog up to this version. One run again
+	// as another process has those it is given.
+	if os.Getenv("HOMEWEND_TEST_HOME") != "" {
+		os.Exit(m.Run())
+	}
+	home, err := os.MkdirTemp("", "homewend-engine")
+	if err != nil {
+		panic(err)
+	}
+	for _, dir := range []string{"HOME", "XDG_CONFIG_HOME", "AppData", "HOMEWEND_TEST_HOME"} {
+		os.Setenv(dir, home)
+	}
+	failed := m.Run()
+	os.RemoveAll(home)
+	os.Exit(failed)
 }
 
 // standIn opens a stand-in browser that runs for stay and writes down whether
