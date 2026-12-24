@@ -546,7 +546,7 @@ func (p pairs) here(catalog *Catalog, root, profile, path, hash string) (beside,
 func (p pairs) settle(root string, catalog *Catalog, into Key, path string, fresh bool, opt Options) (replaced bool, err error) {
 	if a := p.arriving[path]; a != nil && slices.ContainsFunc(a.previews, func(lp libraryPreview) bool { return lp.Key == into }) {
 		// Its preview is the original's very file: it is a photo as any.
-		if _, err := catalog.exec(`DELETE FROM previews WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`, into.Hash, into.Profile); err != nil {
+		if _, err := catalog.db.Exec(`DELETE FROM previews WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`, into.Hash, into.Profile); err != nil {
 			return false, err
 		}
 		photo, err := catalog.Photo(into)
