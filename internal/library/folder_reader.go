@@ -77,6 +77,8 @@ type Folder struct {
 	films []film
 	// emit is told how far an app's library is read (progress.Catalog).
 	emit progress.Func
+	// masters are the originals those libraries know, here or not.
+	masters []apertureMaster
 	// aperture3 are the previews of Aperture 3 libraries whose original is
 	// outside them, until the whole folder is read (resolveAperture3).
 	aperture3 []aperture3Preview

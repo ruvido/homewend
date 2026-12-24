@@ -157,13 +157,11 @@ func (p *pairs) findFilms(c *Catalog, f Folder, root, profile string) error {
 		bytes int64
 	}
 	var photos []recorded
-	here := originals{}
+	here := newOriginals()
 	if len(f.films) > 0 {
 		if err := c.knownPhotos(profile, func(k Key, names []string, file string, bytes int64, _ time.Time) {
 			if IsVideo(file) {
-				for _, name := range names {
-					here.add(len(photos), name)
-				}
+				here.add(len(photos), bytes, names...)
 				photos = append(photos, recorded{k, filepath.Join(root, filepath.FromSlash(file)), bytes})
 			}
 		}); err != nil {
@@ -173,7 +171,7 @@ func (p *pairs) findFilms(c *Catalog, f Folder, root, profile string) error {
 	var gone []film
 	for _, film := range f.films {
 		found := false
-		for _, i := range here[film.master.name] {
+		for _, i := range here.named[film.master.name] {
 			if o := photos[i]; film.master.sized(o.bytes) || film.facts.filmOf(o.path, film.master) {
 				found = true
 				p.films = append(p.films, libraryFilm{o.Key, film.path, film.says})

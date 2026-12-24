@@ -305,8 +305,9 @@ func (c *Catalog) giveKnown(k Key, item Item, root string, givenTo map[string][]
 	if err != nil {
 		return err
 	}
-	if p.capture().yields(item.Capture) {
-		if err := recall(root, c, p, "", item.Capture, opt); err != nil {
+	if app := item.Capture; p.capture().yields(app) {
+		app.When, app.clock = app.Local(opt.location()), true
+		if err := recall(root, c, p, "", app, opt); err != nil {
 			return err
 		}
 	}
