@@ -607,7 +607,7 @@ func replacePreviews(root string, catalog *Catalog, into Key, name string, previ
 	if err != nil {
 		return err
 	}
-	return recall(root, catalog, original, name, Capture{When: original.Taken, Source: original.Source, clock: true}, opt)
+	return recall(root, catalog, original, name, original.capture(), opt)
 }
 
 // ofTwo is the end of a query that copies what the photo ?1 of the profile ?2
@@ -697,7 +697,7 @@ func standBeside(root string, catalog *Catalog, into Key, name string, lp librar
 		return err
 	}
 	// The original came while its preview held the name.
-	return recall(root, catalog, original, name, Capture{When: original.Taken, Source: original.Source, clock: true}, opt)
+	return recall(root, catalog, original, name, original.capture(), opt)
 }
 
 // recall has the photo p of the library called name, of the date its, where
