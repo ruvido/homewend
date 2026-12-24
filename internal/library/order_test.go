@@ -4,9 +4,11 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
+	"image"
 	"maps"
 	"math"
 	"os"
@@ -74,8 +76,8 @@ func exposedBy(ev float64) edit.Look {
 //	          as it came
 //	DSCF7109  straightened by a hair, less than an edit tilts
 //	DSCF7110  turned, and with no keyword: Aperture said no word of it
-//	DSCF7111  of the size and second of a photo Aperture knew as f0178240.jpg:
-//	          its own picture, or the next frame of a burst
+//	DSCF7111  which Aperture knew twice, plain by its name, and hearted as
+//	          f0178240.jpg, as a recovered card names it, which is nowhere
 func originalsApart(t *testing.T) (library, camera string) {
 	t.Helper()
 	library, camera = t.TempDir(), t.TempDir()
@@ -144,7 +146,9 @@ func originalsApart(t *testing.T) (library, camera string) {
 	add(7109, "w7109", true, 0, drawnPreview(t, 7109, edit.Whole), "DSCF7109.jpg", map[string]map[string]float64{"RKStraightenCropOperation": {"inputRotation": 0.02}})
 	master(7110, "DSCF7110.JPG", len(photo(7110)))
 	add(7110, "w7110", true, 90, drawnPreview(t, 7110, edit.Whole), "DSCF7110.jpg", nil)
-	master(7111, "f0178240.jpg", len(photo(7111)))
+	recovered := len(photo(7111))
+	master(7111, "f0178240.jpg", recovered)
+	exec(`INSERT INTO RKMaster VALUES (7121, 'o7121', 'DSCF7111.JPG', 'x', 1, ?, ?)`, recovered, float64(400000000+7111))
 	add(7111, "w7111", true, 0, drawnPreview(t, 7111, edit.Whole), "f0178240.jpg", nil)
 	master(7105, "MVI_7105.MOV", 123456)
 	add(7105, "w7105", true, 0, filmFile(1920, 1080, 7, false, 100, past), "MVI_7105.MOV", nil)
@@ -263,7 +267,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 		"DSCF7108 (Aperture).jpg": `heart false archived false turn 0 edit null`,
 		"DSCF7109.JPG":            `heart true archived false turn 0`,
 		"DSCF7103 (Aperture).jpg": `heart false archived false turn 0 edit null`,
-		"f0178240.jpg":            `heart true archived false turn 0 edit null`,
+		"DSCF7111.JPG":            `heart true archived false turn 0 edit null`,
 		"MVI_7105.MOV":            `ron/2013/09/MVI_7105.MOV 2013-09-04 17:05:05 heart true archived false turn 0 edit null albums [2013 · Trip] keywords [Harbour]`,
 	} {
 		if !strings.Contains(want[name], says) || !strings.Contains(want[name], "albums [2013 · Trip] keywords [Harbour]") {
@@ -276,7 +280,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 			photos++
 		}
 	}
-	if photos != 18 { // the managed original, and one of the twins
+	if photos != 17 { // the managed original, and one of the twins
 		t.Errorf("%d photos: %v", photos, slices.Sorted(maps.Keys(want)))
 	}
 	for name, v := range map[string]struct {
@@ -703,32 +707,182 @@ func whatTwoLibrariesSayIsJoined(t *testing.T, oneID bool) {
 
 // The frames of a burst are of one second and, raw, of one size: what an app
 // says of the one is not the other's, and one whose original is not here
-// comes in as its preview.
+// comes in as its preview. Aperture knew a frame of the second, the size and
+// the look of one that is here, by a name of its series; by any other, raw; or
+// a JPEG by any other, and knew as many as could be it, or its picture is
+// black, as every frame with the lens covered.
 func TestABurstsFramesAreTwoPhotos(t *testing.T) {
-	library, camera := originalsApart(t)
-	db, err := sql.Open("sqlite", aperture3DB(filepath.Join(library, "aperture #2013 100%.aplibrary")))
+	for name, v := range map[string]struct {
+		here, known string
+		more        string // on the disk, or known to Aperture
+		black       bool
+	}{
+		"a series":             {"DSCF7300.JPG", "DSCF7299.JPG", "", false},
+		"raw":                  {"DSCF7300.RAF", "f0154560.RAF", "", false},
+		"raw, of a series":     {"DSCF7300.RAF", "DSCF7299.RAF", "", false},
+		"another known":        {"DSCF7300.JPG", "f0154560.jpg", "IMG_0001.JPG", false},
+		"nothing to see":       {"DSCF7300.JPG", "f0154560.jpg", "", true},
+		"one photo, recovered": {"DSCF7300.JPG", "f0154560.jpg", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
+			lib := filepath.Join(libs[0], "aperture #2013 100%.aplibrary")
+			old := filepath.Join(camera, "fuji/DSCF7200.JPG")
+			data, err := os.ReadFile(old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, _ := filepath.Glob(filepath.Join(lib, "Previews/*/*/*/*/*/*"))
+			if v.black {
+				black := jpegOf(t, image.NewNRGBA(image.Rect(0, 0, 192, 128)), 90)
+				data = withExif(black, "2013:09:05 11:00:00", black)
+				if err := os.WriteFile(preview[0], black, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			os.Remove(old)
+			write(t, camera, "fuji/"+v.here, data)
+			db, err := sql.Open("sqlite", aperture3DB(lib))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`UPDATE RKMaster SET fileName = ?, fileSize = ? WHERE uuid = 'o7200'`, v.known, len(data)); err != nil {
+				t.Fatal(err)
+			}
+			if v.more != "" {
+				if _, err := db.Exec(`INSERT INTO RKMaster SELECT 7201, 'o7201', ?, imagePath, 1, fileSize, imageDate FROM RKMaster WHERE uuid = 'o7200'`, v.more); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(`INSERT INTO RKVersion (modelId, uuid, masterUuid, isInTrash) VALUES (901, 'v7201', 'o7201', 0)`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			db.Close()
+			both := t.TempDir()
+			for i, dir := range []string{camera, libs[0]} {
+				if err := os.CopyFS(filepath.Join(both, fmt.Sprint(i)), os.DirFS(dir)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			original, frame := Key{hashAt(t, filepath.Join(camera, "fuji", v.here)), "ron"}, Key{hashAt(t, preview[0]), "ron"}
+			one := name == "one photo, recovered"
+			for i, steps := range [][]string{{both}, {libs[0], camera}, {camera, libs[0]}} {
+				if v.more != "" && i == 1 {
+					continue // the camera's folder does not say what Aperture knew
+				}
+				root, catalog := openedAt(t)
+				for i, dir := range steps {
+					importInto(t, dir, root, fmt.Sprint(i), catalog)
+				}
+				p, err := catalog.Photo(original)
+				if err != nil || p.Favorite != one {
+					t.Errorf("order %d: the photo here: heart %v, %v; want %v", i, p.Favorite, err, one)
+				}
+				if p, err := catalog.Photo(frame); one != (err != nil) || !one && !p.Favorite {
+					t.Errorf("order %d: the one Aperture knew: heart %v, %v; one photo: %v", i, p.Favorite, err, one)
+				}
+			}
+		})
+	}
+}
+
+// A preview that is its original's very file, as Aperture may keep a small
+// photo's, is that photo, never taken for one in its place.
+func TestAPreviewThatIsItsOriginalStays(t *testing.T) {
+	camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
+	file := filepath.Join(camera, "fuji/DSCF7200.JPG")
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Aperture knew a frame of the second, the size and the look of DSCF7100.
-	if _, err := db.Exec(`UPDATE RKMaster SET fileName = 'DSCF7099.JPG' WHERE uuid = 'o7100'`); err != nil {
+	preview, _ := filepath.Glob(filepath.Join(libs[0], "*/Previews/*/*/*/*/*/*"))
+	if err := os.WriteFile(preview[0], data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
-	plain := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7100.JPG")), "ron"}
-	frame := Key{hashAt(t, filepath.Join(library, "aperture #2013 100%.aplibrary/Previews/2013/09/05/20130905-100000/w7100/DSCF7100.jpg")), "ron"}
-	for _, steps := range [][]string{{library, camera}, {camera, library}} {
+	want := ""
+	for i, steps := range [][]string{{libs[0], camera}, {camera, libs[0]}} {
 		root, catalog := openedAt(t)
 		for i, dir := range steps {
 			importInto(t, dir, root, fmt.Sprint(i), catalog)
 		}
-		p, err := catalog.Photo(plain)
-		value, _, _ := catalog.EditOf(plain, "")
-		if err != nil || p.Favorite || value != "null" {
-			t.Errorf("the other frame: heart %v, edit %s, %v; want neither", p.Favorite, value, err)
+		says := saidOf(t, root, catalog)["DSCF7200.JPG"]
+		if !strings.Contains(says, "heart true") || strings.Contains(says, "file gone") {
+			t.Errorf("order %d: %q, want it in, hearted", i, says)
 		}
-		if p, err := catalog.Photo(frame); err != nil || !p.Favorite {
-			t.Errorf("the frame Aperture knew: %v, heart %v; want it in, hearted", err, p.Favorite)
+		if want = cmp.Or(want, says); says != want {
+			t.Errorf("order %d\n is   %s\n want %s", i, says, want)
+		}
+	}
+}
+
+// An original in Aperture's own folders that it shows as it came is so here,
+// another version's picture beside it, whichever preview is met.
+func TestAnotherVersionDoesNotSpeakForAManagedOriginal(t *testing.T) {
+	_, libs := twiceKnown(t, false, said{look: edit.Whole})
+	lib := filepath.Join(libs[0], "aperture #2013 100%.aplibrary")
+	data := cameraPhoto(t, "2013:09:05 11:00:00", 7200)
+	write(t, lib, "Masters/2013/DSCF7200.JPG", data)
+	db, err := sql.Open("sqlite", aperture3DB(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`UPDATE RKMaster SET fileIsReference = 0, imagePath = '2013/DSCF7200.JPG' WHERE uuid = 'o7200'`,
+		`INSERT INTO RKVersion SELECT 901, 'b7200', masterUuid, projectUuid, imageDate, imageTimeZoneName, 0, 2, 0, 0, 0, 0, masterWidth, masterHeight, NULL, NULL FROM RKVersion WHERE modelId = 900`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, data) VALUES ('RKExposureOperation', 'b7200', 1, ?)`, adjusted(t, map[string]float64{"inputEV": 1})); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	write(t, lib, "Previews/2013/09/05/20130905-100000/b7200/DSCF7200 - Version 2.jpg", drawnPreview(t, 7200, exposedBy(1)))
+	root, catalog := openedAt(t)
+	importInto(t, libs[0], root, "0", catalog)
+	says := saidOf(t, root, catalog)
+	if !strings.Contains(says["DSCF7200.JPG"], "edit null") || says["DSCF7200 - Version 2 (Aperture).jpg"] == "" {
+		t.Errorf("the original %q, the other version %q; want it as it came, and its picture", says["DSCF7200.JPG"], says["DSCF7200 - Version 2 (Aperture).jpg"])
+	}
+}
+
+// The date of a photo whose camera wrote none is its app's, on one clock in
+// any order, when the app keeps no time zone too.
+func TestTheAppsDateIsOneInAnyOrder(t *testing.T) {
+	was := time.Local
+	time.Local = time.FixedZone("", 2*3600)
+	defer func() { time.Local = was }()
+	for _, zone := range []string{"GMT", ""} {
+		camera, libs := twiceKnown(t, false, said{look: edit.Whole})
+		file := jpegOf(t, scene(7200, 192, 128, 0, 0, 1, 1), 90) // no EXIF
+		write(t, camera, "fuji/DSCF7200.JPG", file)
+		db, err := sql.Open("sqlite", aperture3DB(filepath.Join(libs[0], "aperture #2013 100%.aplibrary")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{fmt.Sprintf(`UPDATE RKMaster SET fileSize = %d WHERE uuid = 'o7200'`, len(file)), `UPDATE RKVersion SET imageTimeZoneName = '` + zone + `' WHERE modelId = 900`} {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db.Close()
+		both := t.TempDir()
+		for i, dir := range []string{camera, libs[0]} {
+			if err := os.CopyFS(filepath.Join(both, fmt.Sprint(i)), os.DirFS(dir)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := ""
+		for i, steps := range [][]string{{both}, {libs[0], camera}, {camera, libs[0]}} {
+			root, catalog := openedAt(t)
+			for i, dir := range steps {
+				importInto(t, dir, root, fmt.Sprint(i), catalog)
+			}
+			says := saidOf(t, root, catalog)["DSCF7200.JPG"]
+			if want = cmp.Or(want, says); says != want || !strings.HasPrefix(says, "ron/2013/09/") {
+				t.Errorf("zone %q, order %d\n is   %s\n want %s", zone, i, says, want)
+			}
 		}
 	}
 }

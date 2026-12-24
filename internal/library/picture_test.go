@@ -71,7 +71,11 @@ func misthumbed(t *testing.T, when string, seed, thumbSeed int) []byte {
 			small.Set(x, y+7, pic.At(x, y))
 		}
 	}
-	thumb := jpegOf(t, small, 80)
+	return withExif(jpegOf(t, scene(seed, 192, 128, 0, 0, 1, 1), 90), when, jpegOf(t, small, 80))
+}
+
+// withExif is the JPEG whole with the date when and the small JPEG thumb in it.
+func withExif(whole []byte, when string, thumb []byte) []byte {
 	le := binary.LittleEndian
 	entry := func(tag, kind uint16, count, value uint32) []byte {
 		e := make([]byte, 12)
@@ -92,7 +96,6 @@ func misthumbed(t *testing.T, when string, seed, thumbSeed int) []byte {
 	tiff = le.AppendUint32(tiff, 0)
 	tiff = append(append(tiff, when+"\x00"...), thumb...)
 	app1 := append([]byte("Exif\x00\x00"), tiff...)
-	whole := jpegOf(t, scene(seed, 192, 128, 0, 0, 1, 1), 90)
 	out := []byte{0xff, 0xd8, 0xff, 0xe1}
 	out = binary.BigEndian.AppendUint16(out, uint16(len(app1)+2))
 	return append(append(out, app1...), whole[2:]...)
@@ -172,7 +175,7 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 		if c.taken != "" {
 			master.taken = at(c.taken)
 		}
-		pair := candidate{filepath.Join(dir, c.preview), c.original, master, c.look, false}
+		pair := candidate{filepath.Join(dir, c.preview), c.original, master, c.look, false, false}
 		if got := (Hashes{}).picturesOf(context.Background(), []candidate{pair}, new(int), nil)[pair]; got != c.same {
 			t.Errorf("%s of %s, look %+v, sized %v, taken %s: same %v, want %v", c.preview, c.original, c.look, c.sized, c.taken, got, c.same)
 		}

@@ -200,62 +200,73 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 		pair func(v showing, alike bool)
 	}
 	var matches []match
-	add := func(preview, original string, of previewOf, erased bool, pair func(v showing, alike bool)) {
-		matches = append(matches, match{candidate{preview, original, of.apertureMaster, lookOr(of.look), erased}, of, pair})
+	add := func(preview, original string, of previewOf, erased, renamed bool, pair func(v showing, alike bool)) {
+		matches = append(matches, match{candidate{preview, original, of.apertureMaster, lookOr(of.look), erased, renamed}, of, pair})
 	}
-	files, previews := originals{}, []int{}
+	files, previews := newOriginals(), []int{}
 	for i, item := range f.Items {
 		if item.preview != nil {
 			previews = append(previews, i)
 		} else {
-			files.add(i, filepath.Base(item.Path))
+			files.add(i, sizeOf(item.Path), filepath.Base(item.Path))
 		}
 	}
+	type inLibrary struct {
+		libraryPreview
+		file string
+	}
+	var here []inLibrary
 	if err := c.previews(profile, func(lp libraryPreview, file string) {
-		for _, i := range files[lp.of.name] {
-			path := f.Items[i].Path
-			if !lp.of.is(path) {
-				continue
-			}
-			add(filepath.Join(root, filepath.FromSlash(file)), path, lp.of, false, func(v showing, alike bool) {
+		here = append(here, inLibrary{lp, filepath.Join(root, filepath.FromSlash(file))})
+		files.knew(lp.of.apertureMaster)
+	}); err != nil {
+		return p, err
+	}
+	for _, m := range f.masters {
+		files.knew(m)
+	}
+	for _, lp := range here {
+		pathOf := func(i int) string { return f.Items[i].Path }
+		for _, i := range files.of(lp.of.apertureMaster,
+			func(i int) bool { return lp.of.is(pathOf(i)) },
+			func(i int) bool { return lp.of.dated(pathOf(i)) == sameSecond },
+			func(i int) string { hash, _ := hashOf(pathOf(i)); return hash }) {
+			path := pathOf(i)
+			add(lp.file, path, lp.of, false, lp.of.renamed(path), func(v showing, alike bool) {
 				a := p.arriving[path]
 				if a == nil {
 					a = &arriving{}
 					p.arriving[path] = a
 				}
-				lp := lp
+				lp := lp.libraryPreview
 				lp.of.look, lp.beside = v.look, lp.of.stands(v, alike)
 				a.add(lp)
 			})
 		}
-	}); err != nil {
-		return p, err
 	}
 	if len(previews) > 0 {
 		type original struct {
 			libraryOriginal
-			names []string
 			bytes int64
 		}
 		var photos []original
-		here := originals{}
+		known := newOriginals()
 		if err := c.knownPhotos(profile, func(k Key, names []string, file string, size int64, taken time.Time) {
-			for _, name := range names {
-				here.add(len(photos), name)
-			}
-			photos = append(photos, original{libraryOriginal{Key: k, path: filepath.Join(root, filepath.FromSlash(file)), taken: taken}, names, size})
+			known.add(len(photos), size, names...)
+			photos = append(photos, original{libraryOriginal{Key: k, path: filepath.Join(root, filepath.FromSlash(file)), taken: taken}, size})
 		}); err != nil {
 			return p, err
 		}
+		known.masters = files.masters
 		for _, n := range previews {
 			item := f.Items[n]
-			for _, i := range here[item.preview.name] {
+			for _, i := range known.of(item.preview.apertureMaster,
+				func(i int) bool { return item.preview.recorded(photos[i].path, photos[i].bytes, photos[i].taken) },
+				func(i int) bool { return photos[i].taken.Equal(item.preview.taken) },
+				func(i int) string { return photos[i].Hash }) {
 				o := photos[i]
-				is, both := item.preview.recorded(o.path, o.bytes, o.taken)
-				if !is {
-					continue
-				}
-				add(item.Path, o.path, *item.preview, both && !exists(o.path), func(v showing, alike bool) {
+				both := item.preview.sized(o.bytes) && o.taken.Equal(item.preview.taken)
+				add(item.Path, o.path, *item.preview, both && !exists(o.path), !slices.Contains(known.names[i], item.preview.name), func(v showing, alike bool) {
 					if _, there := p.original[item.Path]; there {
 						return
 					}
@@ -494,8 +505,8 @@ func (p pairs) here(catalog *Catalog, root, profile, path, hash string) (beside,
 		if err != nil {
 			return nil, nil, err
 		}
-		if !h.Known || h.Out() {
-			continue
+		if !h.Known || h.Out() || lp.Hash == hash {
+			continue // or it is the original's own file (settle)
 		}
 		look, err := catalog.lookOf(lp.Key)
 		if err != nil {
@@ -533,6 +544,19 @@ func (p pairs) here(catalog *Catalog, root, profile, path, hash string) (beside,
 // middle is finished by the next, which finds the original known. fresh: it
 // came now. It says whether previews went.
 func (p pairs) settle(root string, catalog *Catalog, into Key, path string, fresh bool, opt Options) (replaced bool, err error) {
+	if a := p.arriving[path]; a != nil && slices.ContainsFunc(a.previews, func(lp libraryPreview) bool { return lp.Key == into }) {
+		// Its preview is the original's very file: it is a photo as any.
+		if _, err := catalog.exec(`DELETE FROM previews WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`, into.Hash, into.Profile); err != nil {
+			return false, err
+		}
+		photo, err := catalog.Photo(into)
+		if err != nil {
+			return false, err
+		}
+		if err := recall(root, catalog, photo, filepath.Base(path), photo.capture(), opt); err != nil {
+			return false, err
+		}
+	}
 	beside, gone, err := p.here(catalog, root, opt.Profile, path, into.Hash)
 	if err != nil || len(beside)+len(gone) == 0 {
 		return false, err
@@ -569,11 +593,18 @@ func (p pairs) settle(root string, catalog *Catalog, into Key, path string, fres
 				return false, err
 			}
 		}
-		// A date the person gave the one is the other's too.
-		if preview, err := catalog.Photo(lp.Key); err != nil {
+		// A date the person gave the one is the other's too, and the app's is
+		// that of an original whose camera wrote none.
+		preview, err := catalog.Photo(lp.Key)
+		if err != nil {
 			return false, err
-		} else if preview.Source == FromGiven && its.Source != FromGiven {
+		}
+		app := Capture{When: preview.Taken, Source: FromApp, clock: true}
+		switch {
+		case preview.Source == FromGiven && its.Source != FromGiven:
 			its = preview.capture()
+		case (preview.Source == FromApp || preview.Source.certain()) && its.yields(app):
+			its = app
 		}
 	}
 	for _, lp := range beside {

@@ -194,6 +194,8 @@ type candidate struct {
 	// erased: the original was in the library, and only its record is, which
 	// is of master's size and second.
 	erased bool
+	// renamed: it has another name than the app's (originals.of).
+	renamed bool
 }
 
 // picturesOf are those of candidates that are of one photo: their pictures
@@ -201,7 +203,8 @@ type candidate struct {
 // have shown it. When the two can be seen, they decide, whatever else
 // agrees: raw files of one camera are all of a size, and its counter
 // repeats. When one cannot (no decoder), the original is the one of the very
-// size the app kept, unless its camera wrote another second. seenBefore and
+// size the app kept, unless its camera wrote another second; one renamed is
+// not, unless seen. seenBefore and
 // emit are compare's.
 func (h Hashes) picturesOf(ctx context.Context, candidates []candidate, seenBefore *int, emit progress.Func) map[candidate]bool {
 	alike := map[candidate]bool{}
@@ -233,7 +236,7 @@ func (h Hashes) picturesOf(ctx context.Context, candidates []candidate, seenBefo
 		left = unsure
 	}
 	for _, c := range left {
-		alike[c] = c.erased || c.master.sized(sizeOf(c.original)) && c.master.dated(c.original) != another
+		alike[c] = !c.renamed && (c.erased || c.master.sized(sizeOf(c.original)) && c.master.dated(c.original) != another)
 	}
 	return alike
 }
