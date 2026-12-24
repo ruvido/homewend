@@ -570,8 +570,9 @@ type said struct {
 }
 
 // twiceKnown are a camera's folder with one photo, DSCF7200.JPG, and for each
-// of says an Aperture library that knew it, their versions' ids in reverse.
-func twiceKnown(t *testing.T, says ...said) (camera string, libraries []string) {
+// of says an Aperture library that knew it, its version of an id of its own, or
+// all of one, as libraries made one from another have them (oneID).
+func twiceKnown(t *testing.T, oneID bool, says ...said) (camera string, libraries []string) {
 	t.Helper()
 	camera = t.TempDir()
 	file := cameraPhoto(t, "2013:09:05 11:00:00", 7200)
@@ -586,14 +587,17 @@ func twiceKnown(t *testing.T, says ...said) (camera string, libraries []string) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		id := fmt.Sprintf("%c7200", 'z'-i)
+		id := "v7200"
+		if !oneID {
+			id = fmt.Sprintf("%c7200", 'z'-i)
+		}
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.Exec(q, args...); err != nil {
 				t.Fatal(err)
 			}
 		}
-		exec(`UPDATE RKAdminData SET propertyValue = ?`, id)
+		exec(`UPDATE RKAdminData SET propertyValue = ?`, fmt.Sprint(i))
 		exec(`INSERT INTO RKMaster VALUES (7200, 'o7200', 'DSCF7200.JPG', 'x', 1, ?, ?)`, len(file), 400071600.0)
 		exec(`INSERT INTO RKVersion VALUES (900, ?, 'o7200', 'p', 400071600, 'GMT', 0, 1, 0, ?, 0, 0, 192, 128, NULL, NULL)`, id, s.stars)
 		for name, inputs := range s.adjustments {
@@ -623,16 +627,25 @@ func openedAt(t *testing.T) (string, *Catalog) {
 // either is the photo's, in any order; of two edits that differ the photo has
 // one, the same in any order, and a copy of it the other.
 func TestWhatTwoLibrariesSayOfAPhotoIsJoined(t *testing.T) {
+	for _, oneID := range []bool{false, true} {
+		t.Run(fmt.Sprintf("one id %v", oneID), func(t *testing.T) { whatTwoLibrariesSayIsJoined(t, oneID) })
+	}
+}
+
+func whatTwoLibrariesSayIsJoined(t *testing.T, oneID bool) {
 	brighter := map[string]map[string]float64{"RKExposureOperation": {"inputEV": 1}}
+	dodged := map[string]map[string]float64{"DGGNGDodgeOperation": {"inputExposure": 0.8}}
 	darker := map[string]map[string]float64{"RKExposureOperation": {"inputEV": -1}}
 	for name, v := range map[string]struct {
-		a, b   said
-		copies int
+		a, b           said
+		copies, beside int
 	}{
-		"plain and hearted":  {said{}, said{stars: 5}, 0},
-		"plain and edited":   {said{}, said{adjustments: brighter, look: exposedBy(1)}, 0},
-		"hearted and edited": {said{stars: 5}, said{adjustments: brighter, look: exposedBy(1)}, 0},
-		"both edited":        {said{adjustments: darker, look: exposedBy(-1)}, said{adjustments: brighter, look: exposedBy(1)}, 1},
+		"plain and hearted":  {said{}, said{stars: 5}, 0, 0},
+		"plain and edited":   {said{}, said{adjustments: brighter, look: exposedBy(1)}, 0, 0},
+		"hearted and edited": {said{stars: 5}, said{adjustments: brighter, look: exposedBy(1)}, 0, 0},
+		"both edited":        {said{adjustments: darker, look: exposedBy(-1)}, said{adjustments: brighter, look: exposedBy(1)}, 1, 0},
+		"plain and dodged":   {said{}, said{adjustments: dodged}, 0, 1},
+		"both dodged alike":  {said{adjustments: dodged}, said{stars: 5, adjustments: dodged}, 0, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if v.a.look == (edit.Look{}) {
@@ -641,7 +654,7 @@ func TestWhatTwoLibrariesSayOfAPhotoIsJoined(t *testing.T) {
 			if v.b.look == (edit.Look{}) {
 				v.b.look = edit.Whole
 			}
-			camera, libs := twiceKnown(t, v.a, v.b)
+			camera, libs := twiceKnown(t, oneID, v.a, v.b)
 			both := t.TempDir()
 			for i, dir := range append([]string{camera}, libs...) {
 				if err := os.CopyFS(filepath.Join(both, fmt.Sprint(i)), os.DirFS(dir)); err != nil {
@@ -669,7 +682,7 @@ func TestWhatTwoLibrariesSayOfAPhotoIsJoined(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				isEdited := v.a.adjustments != nil || v.b.adjustments != nil
+				isEdited := v.b.look != edit.Whole
 				if p.Favorite != (v.a.stars+v.b.stars > 0) || (value != "null") != isEdited || len(copies) != v.copies {
 					t.Errorf("heart %v, edit %s, copies %v", p.Favorite, value, copies)
 				}
@@ -680,8 +693,8 @@ func TestWhatTwoLibrariesSayOfAPhotoIsJoined(t *testing.T) {
 				}
 				var in int
 				catalog.db.QueryRow(`SELECT count(*) FROM library_photos WHERE name LIKE 'DSCF7200%' AND out = 0`).Scan(&in)
-				if in != 1 {
-					t.Errorf("%d photos, want one", in)
+				if in != 1+v.beside {
+					t.Errorf("%d photos, want one and %d pictures beside", in, v.beside)
 				}
 			}
 		})

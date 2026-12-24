@@ -147,8 +147,10 @@ type aperture3Preview struct {
 // item is p as a photo of its own. speaks: it is what its original is shown
 // as; another version's picture gives it no edit.
 func (p aperture3Preview) item(app string, speaks bool) Item {
-	of := previewOf{apertureMaster: p.of.apertureMaster, rotation: p.marks.rotation, look: p.marks.look, speaks: speaks, app: app, adjusted: p.marks.adjusted()}
-	return Item{Path: p.path, Capture: p.of.capture, Albums: p.of.albums, Marks: p.of.marks.marks(), preview: &of, described: p.marks.drawn(), version: p.marks.version, adjusted: of.adjusted}
+	m := p.marks
+	m.heart, m.rejected = p.of.marks.heart, p.of.marks.rejected
+	of := previewOf{apertureMaster: p.of.apertureMaster, rotation: p.marks.rotation, look: p.marks.look, speaks: speaks, app: app, adjusted: m.adjusted()}
+	return Item{Path: p.path, Capture: p.of.capture, Albums: p.of.albums, Marks: m.marks(), preview: &of, described: m.drawn(), version: m.saying(), adjusted: of.adjusted}
 }
 
 // film is a video an Aperture 3 library knew, of which it has a reference
@@ -351,7 +353,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			v, judged := drawn[[2]string{p.path, first.Path}]
 			g := versionSays{version: item.version, adjusted: item.adjusted}
 			beside = p.film == nil && item.preview.stands(v, p.original != "" || alike[candidateOf(p, first.Path)])
-			if beside && g.shownBy(standing[first.Path]) {
+			if beside && g.shownBy(standing[first.Path], true) {
 				beside, g.adjusted, judged, v = false, "", true, showing{}
 			}
 			if beside {

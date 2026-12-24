@@ -307,7 +307,7 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 			continue
 		}
 		g := versionSays{version: f.Items[n].version, adjusted: o.of.adjusted}
-		if g.shownBy(p.given[o.Hash]) || g.shownBy(standing[o.Hash]) {
+		if g.shownBy(p.given[o.Hash], true) || g.shownBy(standing[o.Hash], true) {
 			o.beside, o.of.adjusted, o.of.look = false, "", nil
 			p.original[f.Items[n].Path] = o
 			continue
@@ -317,10 +317,10 @@ func (c *Catalog) pairsOf(ctx context.Context, f Folder, root, profile string, h
 	return p, nil
 }
 
-// shownBy is whether another version of has, with the very adjustments of g,
-// is shown already.
-func (g versionSays) shownBy(has []versionSays) bool {
-	return g.adjusted != "" && slices.ContainsFunc(has, func(o versionSays) bool { return o.adjusted == g.adjusted && o.version != g.version })
+// shownBy is whether a version of has, with the very adjustments of g, is
+// shown already; itself: g's own is one, in another library.
+func (g versionSays) shownBy(has []versionSays, itself bool) bool {
+	return g.adjusted != "" && slices.ContainsFunc(has, func(o versionSays) bool { return o.adjusted == g.adjusted && (itself || o.version != g.version) })
 }
 
 // previews gives to each the photos of the library, of profile, any with
@@ -485,7 +485,7 @@ func (p pairs) here(catalog *Catalog, root, profile, path, hash string) (beside,
 	if a == nil {
 		return nil, nil, nil
 	}
-	standing := slices.Clone(p.given[hash])
+	var standing []versionSays
 	for _, lp := range a.previews {
 		if profile != "" && lp.Profile != profile {
 			continue
@@ -513,7 +513,8 @@ func (p pairs) here(catalog *Catalog, root, profile, path, hash string) (beside,
 		if of := p.given[lp.Hash]; len(of) > 0 {
 			g.version = of[0].version
 		}
-		if lp.beside && !own && g.shownBy(standing) {
+		// Its own may be said and it not yet beside, in a run that was killed.
+		if lp.beside && !own && (g.shownBy(p.given[hash], false) || g.shownBy(standing, true)) {
 			lp.beside, lp.of.adjusted, lp.of.look = false, "", nil
 		}
 		if lp.beside {

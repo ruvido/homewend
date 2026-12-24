@@ -6,6 +6,8 @@ package library
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"html"
 	"io/fs"
 	"os"
@@ -156,10 +158,24 @@ func (m apertureMarks) adjusted() string {
 	return adjustedOf(m.described.Adjustments)
 }
 
+// saying is the id of m's version with what it says: a library made from
+// another has the same ids, and since then its own hearts and edits; so has
+// one library brought in again after more work in its app.
+func (m apertureMarks) saying() string {
+	if m.version == "" {
+		return ""
+	}
+	rotation := 0
+	if m.rotation != nil {
+		rotation = *m.rotation
+	}
+	return fmt.Sprintf("%s#%.8x", m.version, sha256.Sum256(fmt.Append(nil, m.heart, m.rejected, rotation, m.adjusted())))
+}
+
 // give gives item, the photo's own file, its marks, what its version says
 // and its turn and adjustments, read when the file is.
 func (m apertureMarks) give(item *Item) {
-	item.Marks, item.version, item.adjusted = m.marks(), m.version, m.adjusted()
+	item.Marks, item.version, item.adjusted = m.marks(), m.saying(), m.adjusted()
 	if m.described != nil {
 		d := *m.described
 		item.described = &d

@@ -16,7 +16,8 @@ import (
 
 // What apps say of a photo is joined, whatever comes first: the same file may
 // be in two of their libraries, or twice in one, a heart on the one and an
-// edit on the other. Each version of an app speaks once (marks_given), and
+// edit on the other. Each version of an app speaks once (marks_given), again
+// only when it says something else (apertureMarks.saying), and
 // what the person changed since stays. A heart of any is a heart; an edit
 // beats none; of two that differ the photo has one and a copy of it the other
 // (joinLook).
@@ -250,6 +251,11 @@ func (c *Catalog) gives(k Key, item Item, has []versionSays) (j joining, err err
 		return j, err
 	}
 	if j.look = item.Marks.looks(); j.look == (AppMarks{}) {
+		return j, nil
+	}
+	// An id alone is of a program that did not keep what was given.
+	id, _, _ := strings.Cut(item.version, "#")
+	if slices.ContainsFunc(has, func(g versionSays) bool { return g.version == id }) {
 		return j, nil
 	}
 	if len(has) == 0 {

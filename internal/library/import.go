@@ -244,13 +244,20 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			continue
 		}
 		// A preview of an original in the library already: the original
-		// takes what the preview says, as it does coming in after it.
+		// takes what the preview says, as it does coming in after it; once
+		// the preview is beside it, when it comes too: a run killed between
+		// the two brings it at the next.
+		speak := func() error { return nil }
 		if o, paired := pairs.original[item.Path]; paired {
-			if err := catalog.giveKnown(o.Key, o.said(item), root, pairs.given, opt); err != nil {
-				return done, err
-			}
+			says := o.said(item)
+			speak = func() error { return catalog.giveKnown(o.Key, says, root, pairs.given, opt) }
 			if o.beside {
 				item = item.besideIts(f.appNamed(item.Path), "", o.taken)
+			}
+		}
+		if v != comesIn {
+			if err := speak(); err != nil {
+				return done, err
 			}
 		}
 		if v == inLibrary {
@@ -333,6 +340,9 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			}
 		}
 		if err != nil {
+			return done, err
+		}
+		if err := speak(); err != nil {
 			return done, err
 		}
 		if item.preview == nil && item.beside == "" {
