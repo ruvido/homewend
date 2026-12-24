@@ -141,8 +141,12 @@ type Item struct {
 	// described: what its app knew of it beyond its marks (describedSchema).
 	described *Described
 	// version is the app's id of the version that says its marks, its turn
-	// and its edit: given to a photo once (keepGiven).
-	version string
+	// and its edit: given to a photo once (keepGiven); adjusted, its
+	// adjustments (adjustedOf).
+	version, adjusted string
+	// more is what other versions say of the same photo: another of the
+	// app's, or of a second library that knew it (giveKnown).
+	more []Item
 	// beside: it is the preview the app here named drew of a photo in
 	// itself, a picture of its own next to it, as no edit draws the same;
 	// besides, that photo's path when it is in the folder too.
@@ -156,22 +160,46 @@ type Item struct {
 // whatever the app kept: the two are side by side.
 func (item Item) besideIts(app, original string, taken time.Time) Item {
 	item.beside, item.besides = app, original
-	item.preview, item.version, item.Marks = nil, "", AppMarks{Archived: item.Marks.Archived}
+	item.preview, item.version, item.adjusted, item.Marks = nil, "", "", AppMarks{Archived: item.Marks.Archived}
 	if !taken.IsZero() {
 		item.Capture.When, item.Capture.Source, item.Capture.clock = taken, FromApp, true
 	}
 	return item
 }
 
+// says adds to item, a photo's own file, what preview, of a version of it,
+// says: marks, its look as it is drawn on it, none when it does not speak
+// for the photo, and its albums. again: in the place of what its own library
+// said of it before the preview was looked at.
+func (item *Item) says(marks apertureMarks, preview Item, adjusted string, again bool) {
+	of := Item{Path: item.Path, Capture: preview.Capture, Albums: preview.Albums}
+	if preview.preview.speaks {
+		marks.give(&of)
+	} else {
+		of.Marks, of.described = marks.marks(), preview.described
+	}
+	of.version, of.adjusted = preview.version, adjusted
+	item.Albums = union(item.Albums, of.Albums)
+	if item.Capture.yields(of.Capture) {
+		item.Capture = of.Capture
+	}
+	if again || item.version == "" {
+		item.Marks, item.later, item.described, item.version, item.adjusted = of.Marks, of.later, of.described, of.version, of.adjusted
+		return
+	}
+	item.more = append(item.more, of)
+}
+
 // name is the name item's file takes in the library: its own, or, of an
-// app's preview beside its original, one that says so.
+// app's preview beside its original, one that says so; once.
 func (item Item) name() string {
 	base := filepath.Base(item.Path)
 	if item.beside == "" {
 		return base
 	}
 	ext := filepath.Ext(base)
-	return strings.TrimSuffix(base, ext) + " (" + item.beside + ")" + ext
+	says := " (" + item.beside + ")"
+	return strings.TrimSuffix(strings.TrimSuffix(base, ext), says) + says + ext
 }
 
 // AppMarks is what a person set on a photo in another app, as this library
@@ -383,7 +411,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 			if err := catalog.noteDescribed(key, item.described); err != nil {
 				return result, err
 			}
-			if err := catalog.keepGiven(key, item.version); err != nil {
+			if err := catalog.keepGiven(key, item.givenBy()); err != nil {
 				return result, err
 			}
 			result.Placed++

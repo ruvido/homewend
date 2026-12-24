@@ -63,42 +63,34 @@ type apertureMaster struct {
 	taken time.Time
 }
 
-// is whether the file at path may be that original: of its name, and of its
-// size, or taken at the same second when the size differs (a raw file
-// developed, a photo edited elsewhere); or, of another name, a copy renamed,
-// of both. A name alone is no proof: camera counters repeat, DSCF0001.JPG on
-// every card; and the picture has the last word (Hashes.picturesOf).
+// is whether the file at path, of its name (originals), may be that original:
+// of its size, or taken at the same second when the size differs (a raw file
+// developed, a photo edited elsewhere). A name alone is no proof: camera
+// counters repeat, DSCF0001.JPG on every card; and the picture has the last
+// word (Hashes.picturesOf). Nor are the size and the second of a file of
+// another name: the frames of a burst are all of one size and one second.
 func (m apertureMaster) is(path string) bool {
-	named, sized := strings.EqualFold(filepath.Base(path), m.name), m.sized(sizeOf(path))
-	return named && sized || (named || sized) && m.dated(path) == sameSecond
-}
-
-// originals are files, by number, to look an original up in: by the name it
-// has and by its size.
-type originals struct {
-	named map[string][]int
-	sized map[int64][]int
-}
-
-func newOriginals() originals {
-	return originals{named: map[string][]int{}, sized: map[int64][]int{}}
-}
-
-// add puts in the file i, of name and bytes.
-func (o originals) add(i int, name string, bytes int64) {
-	name = strings.ToLower(name)
-	o.named[name] = append(o.named[name], i)
-	o.sized[bytes] = append(o.sized[bytes], i)
-}
-
-// of are the files of m's name or of its size, in order: what may be it.
-func (o originals) of(m apertureMaster) []int {
-	list := slices.Clone(o.named[m.name])
-	if m.size > 0 {
-		list = append(list, o.sized[m.size]...)
+	switch m.dated(path) {
+	case sameSecond:
+		return true
+	case another:
+		return m.sized(sizeOf(path)) && !isRaw(path)
 	}
-	slices.Sort(list)
-	return slices.Compact(list)
+	return m.sized(sizeOf(path))
+}
+
+// isRaw is whether path is a raw file, whose size says nothing: a camera's
+// are all of one.
+func isRaw(path string) bool { return kindOf(path) == "raw" }
+
+// originals are files, by number, by the names (lower case) an app may know
+// them by.
+type originals map[string][]int
+
+// add puts in the file i, of name.
+func (o originals) add(i int, name string) {
+	name = strings.ToLower(name)
+	o[name] = append(o[name], i)
 }
 
 // moment is what the date of a file says beside the original's.
@@ -110,11 +102,12 @@ const (
 	another
 )
 
-// recorded is is of a photo of the library, as the catalog says it: its
-// name, its bytes and when it was taken; both: of the size and the second.
-func (m apertureMaster) recorded(name string, bytes int64, taken time.Time) (is, both bool) {
+// recorded is is of a photo of the library, of the original's name, as the
+// catalog says it: its file, its bytes and when it was taken; both: of the
+// size and the second.
+func (m apertureMaster) recorded(path string, bytes int64, taken time.Time) (is, both bool) {
 	sized, then := m.sized(bytes), !m.taken.IsZero() && taken.Equal(m.taken)
-	return sized && then || strings.EqualFold(name, m.name) && (sized || then), sized && then
+	return then || sized && !(isRaw(path) && m.dated(path) == another), sized && then
 }
 
 // dated is whether the file at path was taken when the original was, by what
@@ -152,15 +145,10 @@ type aperture3Preview struct {
 }
 
 // item is p as a photo of its own. speaks: it is what its original is shown
-// as, and gives it what its version says; another version's picture gives
-// nothing.
+// as; another version's picture gives it no edit.
 func (p aperture3Preview) item(app string, speaks bool) Item {
-	of := previewOf{apertureMaster: p.of.apertureMaster, rotation: p.marks.rotation, look: p.marks.look, speaks: speaks, app: app}
-	item := Item{Path: p.path, Capture: p.of.capture, Albums: p.of.albums, Marks: p.of.marks.marks(), preview: &of, described: p.marks.drawn()}
-	if speaks {
-		item.version = p.marks.version
-	}
-	return item
+	of := previewOf{apertureMaster: p.of.apertureMaster, rotation: p.marks.rotation, look: p.marks.look, speaks: speaks, app: app, adjusted: p.marks.adjusted()}
+	return Item{Path: p.path, Capture: p.of.capture, Albums: p.of.albums, Marks: p.of.marks.marks(), preview: &of, described: p.marks.drawn(), version: p.marks.version, adjusted: of.adjusted}
 }
 
 // film is a video an Aperture 3 library knew, of which it has a reference
@@ -244,9 +232,9 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 					original = ""
 				}
 			}
-			if v == nil || v.of.trashed || original != "" && (v.marks.look == nil || v.marks.version != v.of.marks.version) {
+			if v == nil || v.of.trashed || original != "" && v.marks.look == nil {
 				// A version unknown, or its original here and shown as it
-				// is, or as another: its preview is Aperture's own, kept.
+				// is: its preview is Aperture's own, kept.
 				f.Kept = append(f.Kept, kept)
 				return nil
 			}
@@ -272,8 +260,8 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 // original found takes what its version says, the marks and the albums, and
 // is shown as an edit draws it (Hashes.asDrawn); its preview is kept with
 // the library's files, or comes in beside it when no edit draws what the app
-// did. Of several versions' previews one speaks: the version the app showed,
-// or the first here. A reference movie is kept whatever is found: its
+// did (previewOf.stands). Of several versions' previews one speaks: the
+// version the app showed, or the first here. A reference movie is kept whatever is found: its
 // original is told by its frame and length (movieFacts.filmOf), having no
 // picture to compare, and one nowhere in the folder is f.films'.
 func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
@@ -286,9 +274,9 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 		files = append(files, item.Path)
 	}
 	files = append(files, f.Others...)
-	byWhat := newOriginals()
+	byName := originals{}
 	for i, path := range files {
-		byWhat.add(i, filepath.Base(path), sizeOf(path))
+		byName.add(i, filepath.Base(path))
 	}
 	speaker := map[*aperture3Original]int{}
 	for n, p := range f.aperture3 {
@@ -304,13 +292,14 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 		if p.original != "" || p.film != nil {
 			continue
 		}
-		for _, i := range byWhat.of(p.of.apertureMaster) {
+		for _, i := range byName[p.of.name] {
 			if p.of.is(files[i]) {
 				candidates = append(candidates, candidateOf(p, files[i]))
 			}
 		}
 	}
-	one := onePhoto(hashes.picturesOf(ctx, candidates, &f.compared, f.emit))
+	alike := hashes.picturesOf(ctx, candidates, &f.compared, f.emit)
+	one := onePhoto(alike)
 	// The items each preview's original is, and those to hold it against.
 	its := make([][]int, len(f.aperture3))
 	found := make([]bool, len(f.aperture3))
@@ -326,7 +315,7 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			return one[originalOf{path, p.of.apertureMaster}]
 		}
 		found[n] = p.original != ""
-		for _, i := range byWhat.of(p.of.apertureMaster) {
+		for _, i := range byName[p.of.name] {
 			if !is(files[i]) {
 				continue
 			}
@@ -340,6 +329,9 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 		}
 	}
 	drawn := hashes.asDrawn(ctx, drawings, &f.compared, f.emit)
+	// The pictures beside each photo, by its path: one of each version.
+	standing := map[string][]versionSays{}
+	var pictures []Item
 	for n, p := range f.aperture3 {
 		item := p.item(f.appNamed(p.path), speaker[p.of] == n)
 		switch {
@@ -354,33 +346,33 @@ func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 			continue
 		}
 		beside := false
-		if item.version != "" && len(its[n]) > 0 {
+		if len(its[n]) > 0 {
 			first := &f.Items[its[n][0]]
-			// Of two libraries that both had it, the first to say.
-			spoken := p.original == "" && first.version != ""
 			v, judged := drawn[[2]string{p.path, first.Path}]
+			g := versionSays{version: item.version, adjusted: item.adjusted}
+			beside = p.film == nil && item.preview.stands(v, p.original != "" || alike[candidateOf(p, first.Path)])
+			if beside && g.shownBy(standing[first.Path]) {
+				beside, g.adjusted, judged, v = false, "", true, showing{}
+			}
+			if beside {
+				standing[first.Path] = append(standing[first.Path], g)
+				taken, _, _ := cameraDate(first.Path)
+				pictures = append(pictures, item.besideIts(f.appNamed(p.path), first.Path, taken))
+			}
 			marks := p.marks
 			marks.heart, marks.rejected = p.of.marks.heart, p.of.marks.rejected
 			if judged {
 				marks = marks.shownAs(v)
 			}
 			for _, i := range its[n] {
-				if p.original != "" || f.Items[i].version == "" {
-					marks.give(&f.Items[i])
-				}
-				f.Items[i].Albums = union(f.Items[i].Albums, item.Albums)
-			}
-			if v.beside && !spoken {
-				beside = true
-				taken, _, _ := cameraDate(first.Path)
-				f.Items = append(f.Items, item.besideIts(f.appNamed(p.path), first.Path, taken))
+				f.Items[i].says(marks, item, g.adjusted, p.original != "" && speaker[p.of] == n)
 			}
 		}
 		if !beside {
 			f.Kept = append(f.Kept, p.kept)
 		}
 	}
-	f.aperture3 = nil
+	f.Items, f.aperture3 = append(f.Items, pictures...), nil
 }
 
 // lookOr is look, or the zero one for none.

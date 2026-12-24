@@ -117,14 +117,14 @@ func movieOf(path string) (movieFacts, bool) {
 const maxMovieBox = 64 << 20
 
 // filmOf is whether the video at path is the film the reference movie m of
-// master describes: of the size the app kept, or of its name and of m's
+// master describes: of its name, and of the size the app kept, or of m's
 // frame and length, within the second an app may round.
 func (m movieFacts) filmOf(path string, master apertureMaster) bool {
-	if master.sized(sizeOf(path)) {
-		return true
-	}
 	if !strings.EqualFold(filepath.Base(path), master.name) {
 		return false
+	}
+	if master.sized(sizeOf(path)) {
+		return true
 	}
 	film, ok := movieOf(path)
 	return ok && !film.elsewhere && m.width > 0 && film.width == m.width && film.height == m.height &&
@@ -157,11 +157,13 @@ func (p *pairs) findFilms(c *Catalog, f Folder, root, profile string) error {
 		bytes int64
 	}
 	var photos []recorded
-	here := newOriginals()
+	here := originals{}
 	if len(f.films) > 0 {
-		if err := c.knownPhotos(profile, func(k Key, name, file string, bytes int64, _ time.Time) {
-			if IsVideo(name) {
-				here.add(len(photos), name, bytes)
+		if err := c.knownPhotos(profile, func(k Key, names []string, file string, bytes int64, _ time.Time) {
+			if IsVideo(file) {
+				for _, name := range names {
+					here.add(len(photos), name)
+				}
 				photos = append(photos, recorded{k, filepath.Join(root, filepath.FromSlash(file)), bytes})
 			}
 		}); err != nil {
@@ -171,7 +173,7 @@ func (p *pairs) findFilms(c *Catalog, f Folder, root, profile string) error {
 	var gone []film
 	for _, film := range f.films {
 		found := false
-		for _, i := range here.of(film.master) {
+		for _, i := range here[film.master.name] {
 			if o := photos[i]; film.master.sized(o.bytes) || film.facts.filmOf(o.path, film.master) {
 				found = true
 				p.films = append(p.films, libraryFilm{o.Key, film.path, film.says})

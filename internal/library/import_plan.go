@@ -545,11 +545,11 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
 	l.missing, l.films = pairs.missing, map[string]map[string]AppMarks{}
 	for _, film := range pairs.films {
-		gives, err := catalog.gives(film.Key, film.says, pairs.given)
+		j, err := catalog.gives(film.Key, film.says, pairs.given[film.Hash])
 		if err != nil {
 			return nil, err
 		}
-		if gives != (AppMarks{}) {
+		if gives := j.any(); gives != (AppMarks{}) {
 			l.films[film.path] = map[string]AppMarks{film.Hash: gives}
 		}
 	}
@@ -559,7 +559,7 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	for i, item := range f.Items {
 		item = pairs.saying(item)
 		if a := pairs.arriving[item.Path]; a != nil && item.version == "" {
-			item = a.speaks.of.showOn(item)
+			item = a.previews[0].of.showOn(item)
 		}
 		f.Items[i], items[item.Path], only[item.Path] = item, item, f.onlyPreview(item)
 	}
@@ -583,7 +583,7 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 				if file.hash, file.held, err = pairs.held(catalog, opt.Root, opt.Profile, p, file.hash); err != nil {
 					return nil, err
 				}
-				_, replaced, err := pairs.here(catalog, opt.Root, opt.Profile, p)
+				_, replaced, err := pairs.here(catalog, opt.Root, opt.Profile, p, file.hash)
 				if err != nil {
 					return nil, err
 				}
@@ -600,8 +600,12 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 					return nil, err
 				}
 				if in.Known && !in.Out() {
-					if file.gives, err = catalog.gives(into, item, pairs.given); err != nil {
-						return nil, err
+					for _, says := range append([]Item{item}, item.more...) {
+						j, err := catalog.gives(into, says.dated(), pairs.given[into.Hash])
+						if err != nil {
+							return nil, err
+						}
+						file.gives = file.gives.with(j.any())
 					}
 				}
 			}
@@ -720,6 +724,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		}
 		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
 		chosen, undated := captures[item.Path]
+		undated = undated && !chosen.yields(item.Capture)
 		if undated {
 			filed = chosen
 		}
@@ -790,8 +795,12 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if dated {
 			plan.Redated++
 		}
+		marks := item.Marks
+		for _, says := range item.more {
+			marks = marks.with(says.dated().Marks)
+		}
 		if m, ok := carried[hash]; ok && v == twin {
-			carried[hash] = m.with(item.Marks)
+			carried[hash] = m.with(marks)
 		}
 		if v != comesIn {
 			continue
@@ -799,7 +808,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if facts.replaces {
 			plan.Replaced++
 		}
-		carried[hash] = item.Marks
+		carried[hash] = marks
 		unapplied[hash] = item.described != nil && item.described.Unapplied()
 		if item.beside != "" {
 			plan.Beside++

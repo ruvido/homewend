@@ -45,7 +45,7 @@ func adjusted(t *testing.T, inputs map[string]float64) []byte {
 // drawnPreview is Aperture's preview of the photo of seed, looking as l.
 func drawnPreview(t *testing.T, seed int, l edit.Look) []byte {
 	t.Helper()
-	img, err := drawnAs(scene(seed, 192, 128, 0, 0, 1, 1), l)
+	img, err := drawnAs(scene(seed, 192, 128, 0, 0, 1, 1), l, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func exposedBy(ev float64) edit.Look {
 //	DSCF7101  exposed, and dodged with a brush: it stays beside its original
 //	DSCF7102  as it came, and turned
 //	DSCF7103  two versions: the one shown exposed as DSCF7100, the other,
-//	          whose preview is met first, much more
+//	          whose preview is met first, much more: it stays beside
 //	DSCF7104  exposed, Aperture's preview much darker than that
 //	MVI_7105  a film, of which Aperture has a reference movie
 //	DSCF7106  a photo twice in the camera's folder, under two names, both of
@@ -74,8 +74,8 @@ func exposedBy(ev float64) edit.Look {
 //	          as it came
 //	DSCF7109  straightened by a hair, less than an edit tilts
 //	DSCF7110  turned, and with no keyword: Aperture said no word of it
-//	DSCF7111  which Aperture knew as f0178240.jpg alone, as a recovered card
-//	          names it
+//	DSCF7111  of the size and second of a photo Aperture knew as f0178240.jpg:
+//	          its own picture, or the next frame of a burst
 func originalsApart(t *testing.T) (library, camera string) {
 	t.Helper()
 	library, camera = t.TempDir(), t.TempDir()
@@ -262,8 +262,9 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 		"DSCF7108.JPG":            `heart true archived false turn 0 edit null`,
 		"DSCF7108 (Aperture).jpg": `heart false archived false turn 0 edit null`,
 		"DSCF7109.JPG":            `heart true archived false turn 0`,
-		"DSCF7111.JPG":            `heart true archived false turn 0 edit null`,
-		"MVI_7105.MOV":            `heart true archived false turn 0 edit null albums [2013 · Trip] keywords [Harbour]`,
+		"DSCF7103 (Aperture).jpg": `heart false archived false turn 0 edit null`,
+		"f0178240.jpg":            `heart true archived false turn 0 edit null`,
+		"MVI_7105.MOV":            `ron/2013/09/MVI_7105.MOV 2013-09-04 17:05:05 heart true archived false turn 0 edit null albums [2013 · Trip] keywords [Harbour]`,
 	} {
 		if !strings.Contains(want[name], says) || !strings.Contains(want[name], "albums [2013 · Trip] keywords [Harbour]") {
 			t.Errorf("%s is %q, want %s", name, want[name], says)
@@ -275,7 +276,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 			photos++
 		}
 	}
-	if photos != 16 { // the managed original, and one of the twins
+	if photos != 18 { // the managed original, and one of the twins
 		t.Errorf("%d photos: %v", photos, slices.Sorted(maps.Keys(want)))
 	}
 	for name, v := range map[string]struct {
@@ -557,6 +558,295 @@ func TestNoLookIsDrawnUnseen(t *testing.T) {
 			if got.look == nil || got.look.W != 0.5 || i != 1 && got.look.Tuned() != v.tuned || got.beside != v.beside {
 				t.Errorf("%s: %+v beside %v, want tools %v, beside %v", filepath.Base(want[i].original), got.look, got.beside, v.tuned, v.beside)
 			}
+		}
+	}
+}
+
+// said is what a library says of a photo, and how its preview looks.
+type said struct {
+	stars       int
+	adjustments map[string]map[string]float64
+	look        edit.Look
+}
+
+// twiceKnown are a camera's folder with one photo, DSCF7200.JPG, and for each
+// of says an Aperture library that knew it, their versions' ids in reverse.
+func twiceKnown(t *testing.T, says ...said) (camera string, libraries []string) {
+	t.Helper()
+	camera = t.TempDir()
+	file := cameraPhoto(t, "2013:09:05 11:00:00", 7200)
+	write(t, camera, "fuji/DSCF7200.JPG", file)
+	for i, s := range says {
+		dir := t.TempDir()
+		lib := aperture3Library(t, dir)
+		os.RemoveAll(filepath.Join(dir, "fuji-x100"))
+		os.RemoveAll(filepath.Join(lib, "Previews/2013"))
+		os.RemoveAll(filepath.Join(lib, "Masters"))
+		db, err := sql.Open("sqlite", aperture3DB(lib))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := fmt.Sprintf("%c7200", 'z'-i)
+		exec := func(q string, args ...any) {
+			t.Helper()
+			if _, err := db.Exec(q, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`UPDATE RKAdminData SET propertyValue = ?`, id)
+		exec(`INSERT INTO RKMaster VALUES (7200, 'o7200', 'DSCF7200.JPG', 'x', 1, ?, ?)`, len(file), 400071600.0)
+		exec(`INSERT INTO RKVersion VALUES (900, ?, 'o7200', 'p', 400071600, 'GMT', 0, 1, 0, ?, 0, 0, 192, 128, NULL, NULL)`, id, s.stars)
+		for name, inputs := range s.adjustments {
+			exec(`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, data) VALUES (?, ?, 1, ?)`, name, id, adjusted(t, inputs))
+		}
+		db.Close()
+		// Two libraries' previews are not one file, nor of one size.
+		write(t, lib, "Previews/2013/09/05/20130905-100000/"+id+"/DSCF7200.jpg", append(drawnPreview(t, 7200, s.look), make([]byte, i+1)...))
+		libraries = append(libraries, dir)
+	}
+	return camera, libraries
+}
+
+// openedAt is a new library and its catalog.
+func openedAt(t *testing.T) (string, *Catalog) {
+	t.Helper()
+	root := t.TempDir()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { catalog.Close() })
+	return root, catalog
+}
+
+// Of one photo that two of an app's libraries knew, a heart or an edit of
+// either is the photo's, in any order; of two edits that differ the photo has
+// one, the same in any order, and a copy of it the other.
+func TestWhatTwoLibrariesSayOfAPhotoIsJoined(t *testing.T) {
+	brighter := map[string]map[string]float64{"RKExposureOperation": {"inputEV": 1}}
+	darker := map[string]map[string]float64{"RKExposureOperation": {"inputEV": -1}}
+	for name, v := range map[string]struct {
+		a, b   said
+		copies int
+	}{
+		"plain and hearted":  {said{}, said{stars: 5}, 0},
+		"plain and edited":   {said{}, said{adjustments: brighter, look: exposedBy(1)}, 0},
+		"hearted and edited": {said{stars: 5}, said{adjustments: brighter, look: exposedBy(1)}, 0},
+		"both edited":        {said{adjustments: darker, look: exposedBy(-1)}, said{adjustments: brighter, look: exposedBy(1)}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if v.a.look == (edit.Look{}) {
+				v.a.look = edit.Whole
+			}
+			if v.b.look == (edit.Look{}) {
+				v.b.look = edit.Whole
+			}
+			camera, libs := twiceKnown(t, v.a, v.b)
+			both := t.TempDir()
+			for i, dir := range append([]string{camera}, libs...) {
+				if err := os.CopyFS(filepath.Join(both, fmt.Sprint(i)), os.DirFS(dir)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7200.JPG")), "ron"}
+			want := ""
+			for _, steps := range [][]string{{both}, {camera, libs[0], libs[1]}, {camera, libs[1], libs[0]}, {libs[0], camera, libs[1]}, {libs[1], camera, libs[0]}, {libs[0], libs[1], camera}, {libs[1], libs[0], camera}} {
+				root, catalog := openedAt(t)
+				hearts, edited := 0, 0
+				for i, dir := range append(steps, steps...) {
+					plan, done := importInto(t, dir, root, fmt.Sprint(i), catalog)
+					if plan.Photos != done.Placed || i >= len(steps) && plan.Photos+plan.Hearts+plan.Edited != 0 {
+						t.Errorf("%d: the look says %d photos, %d hearts, %d edited; %d came", i, plan.Photos, plan.Hearts, plan.Edited, done.Placed)
+					}
+					hearts, edited = hearts+plan.Hearts, edited+plan.Edited
+				}
+				p, err := catalog.Photo(original)
+				if err != nil {
+					t.Fatal(err)
+				}
+				value, _, _ := catalog.EditOf(original, "")
+				copies, err := catalog.CopyEdits(original)
+				if err != nil {
+					t.Fatal(err)
+				}
+				isEdited := v.a.adjustments != nil || v.b.adjustments != nil
+				if p.Favorite != (v.a.stars+v.b.stars > 0) || (value != "null") != isEdited || len(copies) != v.copies {
+					t.Errorf("heart %v, edit %s, copies %v", p.Favorite, value, copies)
+				}
+				if got := fmt.Sprint(p.Favorite, value, copies); want == "" {
+					want = got
+				} else if got != want {
+					t.Errorf("in another order\n is   %s\n want %s", got, want)
+				}
+				var in int
+				catalog.db.QueryRow(`SELECT count(*) FROM library_photos WHERE name LIKE 'DSCF7200%' AND out = 0`).Scan(&in)
+				if in != 1 {
+					t.Errorf("%d photos, want one", in)
+				}
+			}
+		})
+	}
+}
+
+// The frames of a burst are of one second and, raw, of one size: what an app
+// says of the one is not the other's, and one whose original is not here
+// comes in as its preview.
+func TestABurstsFramesAreTwoPhotos(t *testing.T) {
+	library, camera := originalsApart(t)
+	db, err := sql.Open("sqlite", aperture3DB(filepath.Join(library, "aperture #2013 100%.aplibrary")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Aperture knew a frame of the second, the size and the look of DSCF7100.
+	if _, err := db.Exec(`UPDATE RKMaster SET fileName = 'DSCF7099.JPG' WHERE uuid = 'o7100'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	plain := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7100.JPG")), "ron"}
+	frame := Key{hashAt(t, filepath.Join(library, "aperture #2013 100%.aplibrary/Previews/2013/09/05/20130905-100000/w7100/DSCF7100.jpg")), "ron"}
+	for _, steps := range [][]string{{library, camera}, {camera, library}} {
+		root, catalog := openedAt(t)
+		for i, dir := range steps {
+			importInto(t, dir, root, fmt.Sprint(i), catalog)
+		}
+		p, err := catalog.Photo(plain)
+		value, _, _ := catalog.EditOf(plain, "")
+		if err != nil || p.Favorite || value != "null" {
+			t.Errorf("the other frame: heart %v, edit %s, %v; want neither", p.Favorite, value, err)
+		}
+		if p, err := catalog.Photo(frame); err != nil || !p.Favorite {
+			t.Errorf("the frame Aperture knew: %v, heart %v; want it in, hearted", err, p.Favorite)
+		}
+	}
+}
+
+// An app's picture of another version, or one of which nothing is known,
+// stays when the original comes, and with it the edit a person made on it.
+func TestNoPictureGoesThatTheOriginalHasNot(t *testing.T) {
+	library, camera := originalsApart(t)
+	at := func(version, name string) Key {
+		return Key{hashAt(t, filepath.Join(library, "aperture #2013 100%.aplibrary/Previews/2013/09/05/20130905-100000", version, name)), "ron"}
+	}
+	const own = `{"adjust":{"Contrast":30},"tools":2}`
+	t.Run("another version", func(t *testing.T) {
+		root, catalog := openedAt(t)
+		importInto(t, library, root, "0", catalog)
+		other, original := at("a7103", "DSCF7103.jpg"), Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7103.JPG")), "ron"}
+		if _, err := catalog.SetEdits([]CopyKey{{Key: other}}, []string{own}); err != nil {
+			t.Fatal(err)
+		}
+		importInto(t, camera, root, "1", catalog)
+		if value, _, err := catalog.EditOf(other, ""); err != nil || value != own {
+			t.Errorf("the other version's picture: %s, %v; want it in, edited", value, err)
+		}
+		if value, _, err := catalog.EditOf(original, ""); err != nil || !strings.Contains(value, `"Exposure":25`) {
+			t.Errorf("the original's edit %s, %v; want its version's", value, err)
+		}
+	})
+	t.Run("before versions were kept", func(t *testing.T) {
+		root, catalog := openedAt(t)
+		importInto(t, library, root, "0", catalog)
+		for _, q := range []string{`DELETE FROM marks_given`, `DELETE FROM marks_said`, `UPDATE previews SET look = ''`} {
+			if _, err := catalog.db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// One dodged, as its app's words say; one with no words at all.
+		dodged, wordless := at("w7101", "DSCF7101.jpg"), at("w7110", "DSCF7110.jpg")
+		_, done := importInto(t, camera, root, "1", catalog)
+		for _, k := range []Key{dodged, wordless} {
+			if _, err := catalog.Photo(k); err != nil {
+				t.Errorf("a picture was taken away: %v", err)
+			}
+		}
+		if done.Placed != 12 {
+			t.Errorf("%d came in, want the 12 of the camera", done.Placed)
+		}
+	})
+}
+
+// A run killed at any step of an original's coming in is finished by the next:
+// one heart, each picture named for what it is, what the person did still
+// there.
+func TestAKillLosesNothingOfThePreviews(t *testing.T) {
+	library, camera := originalsApart(t)
+	lib := filepath.Join(library, "aperture #2013 100%.aplibrary/Previews/2013/09/05/20130905-100000")
+	run := func(kill string) map[string]string {
+		root, catalog := openedAt(t)
+		importInto(t, library, root, "0", catalog)
+		// The person's own, on a picture that goes and on one that stays.
+		for _, file := range []string{"w7102/DSCF7102.jpg", "w7101/DSCF7101.jpg"} {
+			if _, err := catalog.SetEdits([]CopyKey{{Key: Key{hashAt(t, filepath.Join(lib, file)), "ron"}}}, []string{`{"adjust":{"Contrast":30},"tools":2}`}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if kill != "" {
+			if _, err := catalog.db.Exec(kill); err != nil {
+				t.Fatal(err)
+			}
+			f, err := ReadFolder(context.Background(), camera, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Import(context.Background(), f, root, catalog, Options{Profile: "ron", Import: "killed", Account: LocalSource + "1"}, ImportOptions{Fits: func(int64) error { return nil }}, nil); err == nil {
+				t.Fatalf("not stopped by %s", kill)
+			}
+			if _, err := catalog.db.Exec(`DROP TRIGGER killed`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		importInto(t, camera, root, "1", catalog)
+		return saidOf(t, root, catalog)
+	}
+	want := run("")
+	if !strings.Contains(want["DSCF7102.JPG"], `"Contrast":30`) || !strings.Contains(want["DSCF7101 (Aperture).jpg"], `"Contrast":30`) {
+		t.Fatalf("the person's edits: %s, %s", want["DSCF7102.JPG"], want["DSCF7101 (Aperture).jpg"])
+	}
+	name := func(n int) string {
+		return fmt.Sprintf(`(SELECT hash FROM library_photos WHERE id = NEW.photo) = '%s'`, hashAt(t, filepath.Join(camera, fmt.Sprintf("fuji/DSCF%d.JPG", n))))
+	}
+	for at, on := range map[string]string{
+		"the first original in, before its preview speaks": `BEFORE INSERT ON marks_given WHEN ` + name(7101),
+		"before a preview that goes speaks":                `BEFORE INSERT ON marks_given WHEN ` + name(7102),
+		"the original in, before it has the person's edit": `BEFORE INSERT ON edits WHEN NEW.hash = '` + hashAt(t, filepath.Join(camera, "fuji/DSCF7102.JPG")) + `'`,
+		"before a preview goes":                            `BEFORE DELETE ON library_photos`,
+		"before a preview's heart is the original's":       `BEFORE UPDATE OF favorite ON library_photos WHEN NEW.favorite = 0`,
+		"before a picture beside is renamed":               `BEFORE UPDATE OF path ON library_photos WHEN NEW.name LIKE '%(Aperture)%'`,
+		"before a picture beside is no preview":            `BEFORE DELETE ON previews WHEN EXISTS (SELECT 1 FROM library_photos WHERE id = OLD.photo AND name LIKE '%(Aperture)%')`,
+	} {
+		t.Run(at, func(t *testing.T) {
+			got := run(`CREATE TRIGGER killed ` + on + ` BEGIN SELECT RAISE(ABORT, 'killed'); END`)
+			for name := range want {
+				if got[name] != want[name] {
+					t.Errorf("%s\n is   %s\n want %s", name, got[name], want[name])
+				}
+			}
+			for name := range got {
+				if want[name] == "" {
+					t.Errorf("%s is there: %s", name, got[name])
+				}
+			}
+		})
+	}
+}
+
+// A date the person gave a preview is its original's too, whether the preview
+// goes or stays beside it.
+func TestADateGivenToAPreviewIsItsOriginals(t *testing.T) {
+	library, camera := originalsApart(t)
+	root, catalog := openedAt(t)
+	importInto(t, library, root, "0", catalog)
+	day := time.Date(1999, 5, 4, 12, 0, 0, 0, time.UTC)
+	for _, n := range []int{7101, 7102} {
+		preview := Key{hashAt(t, filepath.Join(library, fmt.Sprintf("aperture #2013 100%%.aplibrary/Previews/2013/09/05/20130905-100000/w%d/DSCF%[1]d.jpg", n))), "ron"}
+		if err := refile(root, catalog, preview, "", Capture{When: day, Source: FromGiven, clock: true}, Options{Profile: "ron"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	importInto(t, camera, root, "1", catalog)
+	for name, says := range saidOf(t, root, catalog) {
+		if (strings.HasPrefix(name, "DSCF7101") || strings.HasPrefix(name, "DSCF7102")) && !strings.Contains(says, "ron/1999/05/"+name+" 1999-05-04 12:00:00") {
+			t.Errorf("%s: %s, want the day given", name, says)
 		}
 	}
 }

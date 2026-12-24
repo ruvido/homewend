@@ -287,16 +287,16 @@ func wholeGlance(ctx context.Context, s sight) (glance, bool) {
 		if !ok {
 			return glance{}, false
 		}
-		if img, err = drawnAs(img, *upright); err != nil {
+		if img, err = drawnAs(img, *upright, 0); err != nil {
 			return glance{}, false
 		}
 	}
 	return glanceOf(img, image.Rectangle{}), true
 }
 
-// drawnAs is img shown as l.
-func drawnAs(img image.Image, l edit.Look) (*image.NRGBA, error) {
-	data, err := edit.Onto("{}", l, 0)
+// drawnAs is img shown as l, turned quarters anticlockwise.
+func drawnAs(img image.Image, l edit.Look, quarters int) (*image.NRGBA, error) {
+	data, err := edit.Onto("{}", l, quarters)
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +366,7 @@ func originalGlance(path string, look edit.Look) (glance, bool) {
 	if !ok {
 		return glance{}, false
 	}
-	drawn, err := drawnAs(sub.SubImage(b), look)
+	drawn, err := drawnAs(sub.SubImage(b), look, 0)
 	if err != nil {
 		return glance{}, false
 	}
@@ -612,15 +612,11 @@ func (d drawing) apart(ctx context.Context) (whole, framed float64, err error) {
 		if !ok {
 			return 0, errNotDrawn
 		}
-		data, err := edit.Onto("{}", *upright, turn)
+		drawn, err := drawnAs(original, *upright, turn)
 		if err != nil {
 			return 0, errNotDrawn
 		}
-		e, err := edit.Parse([]byte(data))
-		if err != nil {
-			return 0, errNotDrawn
-		}
-		return apart(edit.Draw(original, e), preview), nil
+		return apart(drawn, preview), nil
 	}
 	if whole, err = far(*d.marks.look); err != nil {
 		return 0, 0, err

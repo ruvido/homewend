@@ -198,7 +198,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			return done, err
 		}
 		item = item.dated()
-		if c, ok := captures[item.Path]; ok {
+		if c, ok := captures[item.Path]; ok && !c.yields(item.Capture) {
 			item.Capture = c
 		}
 		// A file of a few GB is minutes on a card, read once to know it and
@@ -272,6 +272,11 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			for _, a := range item.Albums {
 				albums[a] = true
 			}
+			if item.preview == nil && item.beside == "" {
+				if err := catalog.keepName(key, filepath.Base(item.Path)); err != nil {
+					return done, err
+				}
+			}
 			if v == twin && came[hash] && item.version == "" {
 				if err := catalog.giveMarks(key, item.Marks); err != nil {
 					return done, err
@@ -281,8 +286,10 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			// started again still files the photos already in, and one in from
 			// a plain folder has its app's marks, albums and words after.
 			if _, paired := pairs.original[item.Path]; !paired || item.beside != "" {
-				if err := catalog.giveKnown(key, item, root, pairs.given, opt); err != nil {
-					return done, err
+				for _, says := range append([]Item{item}, item.more...) {
+					if err := catalog.giveKnown(key, says.dated(), root, pairs.given, opt); err != nil {
+						return done, err
+					}
 				}
 			}
 			if _, err := pairs.settle(root, catalog, key, item.Path, false, opt); err != nil {
@@ -293,12 +300,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		// Brought back, it is filed as new. The arrivals were emptied, so it
 		// is no move left halfway either. What its source knows comes with
 		// it: a date the camera did not write, its albums, its sidecar, its marks.
-		// The original of previews the library has takes their place, shown
-		// as the app showed it.
-		if a := pairs.arriving[item.Path]; a != nil && item.version == "" {
-			item = a.speaks.of.showOn(item)
-		}
-		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described, version: item.version}
+		arrival := Item{Capture: item.Capture, Albums: item.Albums, Sidecar: item.Sidecar, Shared: item.Shared, Marks: item.Marks, Again: held.Deleted, Arrival: true, preview: item.preview, described: item.described, version: item.version, adjusted: item.adjusted}
 		// The app the photo came through, as its source said, else its name.
 		name := item.name()
 		if arrival.Capture.Origin == "" {
@@ -333,6 +335,21 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 		if err != nil {
 			return done, err
 		}
+		if item.preview == nil && item.beside == "" {
+			if err := catalog.keepName(key, name); err != nil {
+				return done, err
+			}
+		}
+		if item.version != "" {
+			pairs.given[hash] = append(pairs.given[hash], item.givenBy())
+		}
+		for _, says := range item.more {
+			if err := catalog.giveKnown(key, says.dated(), root, pairs.given, opt); err != nil {
+				return done, err
+			}
+		}
+		// The original of previews the library has takes their place, or stands
+		// beside them, shown as the app showed it.
 		replaced, err := pairs.settle(root, catalog, key, item.Path, true, opt)
 		if err != nil {
 			return done, err
@@ -341,9 +358,6 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			done.Replaced++
 		}
 		came[hash] = true
-		if item.version != "" {
-			pairs.given[hash] = append(pairs.given[hash], item.version)
-		}
 		done.Placed += placed.Placed
 		done.Bytes += placed.Bytes
 		done.Undated += placed.Undated

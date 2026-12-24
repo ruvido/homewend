@@ -414,7 +414,7 @@ func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
 	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
 		t.Fatalf("no table of the marks given: %v", err)
 	}
-	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != looksSince {
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != saidSince {
 		t.Errorf("version %d %v", version, err)
 	}
 }
@@ -448,7 +448,7 @@ func previewsOfTheDraftGetTheirLook(t *testing.T, version int) {
 		t.Error(err)
 	}
 	// One whose links are still to be found keeps its version until they are.
-	want := looksSince
+	want := saidSince
 	if version == editsSince {
 		want = editsSince
 	}

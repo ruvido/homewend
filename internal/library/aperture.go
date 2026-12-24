@@ -148,10 +148,18 @@ func (m apertureMarks) marks() AppMarks {
 	return AppMarks{Favorite: m.heart, Archived: m.rejected && !m.heart}
 }
 
+// adjusted tells its version's adjustments (adjustedOf).
+func (m apertureMarks) adjusted() string {
+	if m.described == nil {
+		return ""
+	}
+	return adjustedOf(m.described.Adjustments)
+}
+
 // give gives item, the photo's own file, its marks, what its version says
 // and its turn and adjustments, read when the file is.
 func (m apertureMarks) give(item *Item) {
-	item.Marks, item.version = m.marks(), m.version
+	item.Marks, item.version, item.adjusted = m.marks(), m.version, m.adjusted()
 	if m.described != nil {
 		d := *m.described
 		item.described = &d

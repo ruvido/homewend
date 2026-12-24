@@ -5,8 +5,10 @@ package library
 
 import (
 	"bytes"
+	"cmp"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -131,11 +133,41 @@ func (d *Described) addIPTC(key string, v any) {
 // rawDecoding are the adjustments that only develop a raw file.
 var rawDecoding = map[string]bool{"RKRawDecodeOperation": true}
 
-// noteDescribed keeps d for the photo k, unless it has one already: the
-// first app's word stands.
+// joined is d with what more says that it does not: the first app's word
+// stands, and the keywords and fields of both.
+func (d Described) joined(more Described) Described {
+	for _, k := range more.Keywords {
+		if !slices.Contains(d.Keywords, k) {
+			d.Keywords = append(slices.Clip(d.Keywords), k)
+		}
+	}
+	slices.Sort(d.Keywords)
+	d.Title, d.Caption, d.Place = cmp.Or(d.Title, more.Title), cmp.Or(d.Caption, more.Caption), cmp.Or(d.Place, more.Place)
+	if d.Latitude == nil {
+		d.Latitude, d.Longitude = more.Latitude, more.Longitude
+	}
+	if len(more.Fields) > 0 {
+		fields := maps.Clone(more.Fields)
+		maps.Copy(fields, d.Fields)
+		d.Fields = fields
+	}
+	if adjustedOf(d.Adjustments) == "" && len(more.Adjustments) > 0 {
+		d.Adjustments = more.Adjustments
+	}
+	return d
+}
+
+// noteDescribed keeps d for the photo k, with what it has (joined).
 func (c *Catalog) noteDescribed(k Key, d *Described) error {
 	if d == nil || d.Empty() {
 		return nil
+	}
+	was, err := c.DescribedOf(k)
+	if err != nil {
+		return err
+	}
+	if !was.Empty() {
+		d = new(was.joined(*d))
 	}
 	text := func(v any, empty bool) (string, error) {
 		if empty {
@@ -156,7 +188,7 @@ func (c *Catalog) noteDescribed(k Key, d *Described) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.exec(`INSERT OR IGNORE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments)
+	_, err = c.exec(`INSERT OR REPLACE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments)
 		SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
 		d.Title, d.Caption, keywords, d.Place, d.Latitude, d.Longitude, fields, adjustments, k.Hash, k.Profile)
 	return err
@@ -194,16 +226,6 @@ func (c *Catalog) DescribedOf(k Key) (Described, error) {
 		}
 	}
 	return d, nil
-}
-
-// carryDescribed gives the photo into what the app knew of the preview
-// from, when it has nothing of its own.
-func carryDescribed(tx *sql.Tx, from, into Key) error {
-	_, err := tx.Exec(`INSERT OR IGNORE INTO described
-		SELECT (SELECT id FROM library_photos WHERE hash = ?1 AND profile = ?2), title, caption, keywords, place, latitude, longitude, fields, adjustments
-		FROM described WHERE photo = (SELECT id FROM library_photos WHERE hash = ?3 AND profile = ?4)`,
-		into.Hash, into.Profile, from.Hash, from.Profile)
-	return err
 }
 
 // archived is an object of an NSKeyedArchiver's archive, as Apple's apps
