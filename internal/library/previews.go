@@ -506,9 +506,15 @@ func (p pairs) settle(root string, catalog *Catalog, into Key, path string, fres
 	if err != nil || beside == nil && len(gone) == 0 {
 		return false, err
 	}
-	name := ""
-	if fresh {
-		name = filepath.Base(path) // free again once the previews leave it
+	original, err := catalog.Photo(into)
+	if err != nil {
+		return false, err
+	}
+	// Its name is free again once the previews leave it; a stop before that
+	// had left it the suffix.
+	name := filepath.Base(path)
+	if !fresh && unsuffixed(original.Name, name) != name {
+		name = ""
 	}
 	value, turn, err := catalog.EditOf(into, "")
 	if err != nil {

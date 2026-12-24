@@ -74,6 +74,8 @@ func exposedBy(ev float64) edit.Look {
 //	          as it came
 //	DSCF7109  straightened by a hair, less than an edit tilts
 //	DSCF7110  turned, and with no keyword: Aperture said no word of it
+//	DSCF7111  which Aperture knew as f0178240.jpg alone, as a recovered card
+//	          names it
 func originalsApart(t *testing.T) (library, camera string) {
 	t.Helper()
 	library, camera = t.TempDir(), t.TempDir()
@@ -142,6 +144,8 @@ func originalsApart(t *testing.T) (library, camera string) {
 	add(7109, "w7109", true, 0, drawnPreview(t, 7109, edit.Whole), "DSCF7109.jpg", map[string]map[string]float64{"RKStraightenCropOperation": {"inputRotation": 0.02}})
 	master(7110, "DSCF7110.JPG", len(photo(7110)))
 	add(7110, "w7110", true, 90, drawnPreview(t, 7110, edit.Whole), "DSCF7110.jpg", nil)
+	master(7111, "f0178240.jpg", len(photo(7111)))
+	add(7111, "w7111", true, 0, drawnPreview(t, 7111, edit.Whole), "f0178240.jpg", nil)
 	master(7105, "MVI_7105.MOV", 123456)
 	add(7105, "w7105", true, 0, filmFile(1920, 1080, 7, false, 100, past), "MVI_7105.MOV", nil)
 	write(t, camera, "canon/MVI_7105.MOV", filmFile(1920, 1080, 7, true, 100))
@@ -258,6 +262,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 		"DSCF7108.JPG":            `heart true archived false turn 0 edit null`,
 		"DSCF7108 (Aperture).jpg": `heart false archived false turn 0 edit null`,
 		"DSCF7109.JPG":            `heart true archived false turn 0`,
+		"DSCF7111.JPG":            `heart true archived false turn 0 edit null`,
 		"MVI_7105.MOV":            `heart true archived false turn 0 edit null albums [2013 · Trip] keywords [Harbour]`,
 	} {
 		if !strings.Contains(want[name], says) || !strings.Contains(want[name], "albums [2013 · Trip] keywords [Harbour]") {
@@ -270,7 +275,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 			photos++
 		}
 	}
-	if photos != 15 { // the managed original, and one of the twins
+	if photos != 16 { // the managed original, and one of the twins
 		t.Errorf("%d photos: %v", photos, slices.Sorted(maps.Keys(want)))
 	}
 	for name, v := range map[string]struct {
@@ -407,6 +412,47 @@ func TestAnAppGivesOnce(t *testing.T) {
 		}
 		if p, _ := catalog.Photo(key("fuji/DSCF7104.JPG")); steps[0] == camera && p.Favorite {
 			t.Error("a heart taken away before the app's library came was given back")
+		}
+	}
+}
+
+// An import killed once an original was in, before its preview there made way
+// for it, is put right by the next one, which finds the original known.
+func TestAnOriginalKilledBeforeItsPreviewWent(t *testing.T) {
+	library, camera := originalsApart(t)
+	run := func(killed bool) map[string]string {
+		root := t.TempDir()
+		catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer catalog.Close()
+		exec := func(q string) {
+			t.Helper()
+			if _, err := catalog.db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		importInto(t, library, root, "0", catalog)
+		if killed {
+			exec(`CREATE TABLE kept AS SELECT * FROM previews`)
+			exec(`DELETE FROM previews`)
+			importInto(t, camera, root, "1", catalog)
+			exec(`INSERT INTO previews SELECT * FROM kept`)
+			exec(`DROP TABLE kept`)
+		}
+		importInto(t, camera, root, "2", catalog)
+		return saidOf(t, root, catalog)
+	}
+	want, got := run(false), run(true)
+	for name := range want {
+		if got[name] != want[name] {
+			t.Errorf("%s\n is   %s\n want %s", name, got[name], want[name])
+		}
+	}
+	for name := range got {
+		if want[name] == "" {
+			t.Errorf("%s is there: %s", name, got[name])
 		}
 	}
 }
