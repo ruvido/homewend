@@ -780,31 +780,45 @@ func TestTheVideos(t *testing.T) {
 	}
 }
 
-// A write that finds another process holding the catalog past its whole
-// wait waits again, and is done once it is let go (#28).
-func TestAWriteWaitsOutAnotherPastItsWait(t *testing.T) {
-	was := waiting
-	waiting = "_pragma=busy_timeout(50)"
-	t.Cleanup(func() { waiting = was })
+// Every way the catalog is opened, a read, a write and a commit that find
+// another process at it wait as long as an opening does, never turned away
+// before (#28, #105): SQLite gives no turn to the longest waiter.
+func TestWhoFindsTheCatalogTakenWaitsAsAnOpening(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.db")
+	for _, open := range []func(string) (*Catalog, error){OpenCatalog, OpenCatalogReadOnly} {
+		c, err := open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		var ms int64
+		if err := c.db.QueryRow(`PRAGMA busy_timeout`).Scan(&ms); err != nil || ms != busyWait.Milliseconds() {
+			t.Errorf("waits %d ms, %v, want %v", ms, err, busyWait)
+		}
+	}
 	c, err := OpenCatalog(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	// Another process's write: its own connection, the lock held 300 ms.
-	other, err := sql.Open("sqlite", catalogDSN(path, "_txlock=immediate"))
+	// Another process's lock: its own connection, held 300 ms.
+	other, err := sql.Open("sqlite", catalogDSN(path, "_txlock=exclusive"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	tx, err := other.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { time.Sleep(300 * time.Millisecond); tx.Rollback() }()
-	if err := c.Put(Photo{Hash: "a", Path: "a", Name: "a"}); err != nil {
-		t.Fatalf("turned away: %v", err)
+	for what, do := range map[string]func() error{
+		"write": func() error { return c.Put(Photo{Hash: "a", Path: "a", Name: "a"}) },
+		"read":  func() error { _, err := c.Page(Filter{}); return err },
+	} {
+		tx, err := other.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { time.Sleep(300 * time.Millisecond); tx.Rollback() }()
+		if err := do(); err != nil {
+			t.Errorf("%s turned away: %v", what, err)
+		}
 	}
 }
 

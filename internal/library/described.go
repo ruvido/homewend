@@ -176,7 +176,7 @@ func (c *Catalog) noteDescribed(k Key, d *Described) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.exec(`INSERT OR IGNORE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments)
+	_, err = c.db.Exec(`INSERT OR IGNORE INTO described (photo, title, caption, keywords, place, latitude, longitude, fields, adjustments)
 		SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
 		d.Title, d.Caption, keywords, d.Place, d.Latitude, d.Longitude, fields, adjustments, k.Hash, k.Profile)
 	return err

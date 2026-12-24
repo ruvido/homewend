@@ -80,7 +80,7 @@ func (c *Catalog) notePreview(k Key, p previewOf) error {
 		}
 		look = string(data)
 	}
-	if _, err := c.exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
+	if _, err := c.db.Exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
 		SELECT id, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
 		p.name, p.size, taken, rotation, look, k.Hash, k.Profile); err != nil {
 		return err
@@ -95,7 +95,7 @@ func (c *Catalog) keepGiven(k Key, version string) error {
 	if version == "" {
 		return nil
 	}
-	_, err := c.exec(`INSERT OR IGNORE INTO marks_given (photo, version) SELECT id, ? FROM library_photos WHERE hash = ? AND profile = ?`,
+	_, err := c.db.Exec(`INSERT OR IGNORE INTO marks_given (photo, version) SELECT id, ? FROM library_photos WHERE hash = ? AND profile = ?`,
 		version, k.Hash, k.Profile)
 	return err
 }
