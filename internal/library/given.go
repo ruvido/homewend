@@ -138,7 +138,7 @@ func (c *Catalog) keepGiven(k Key, g versionSays) error {
 
 // keepName keeps that the photo k came under name too, when its own is another.
 func (c *Catalog) keepName(k Key, name string) error {
-	_, err := c.exec(`INSERT OR IGNORE INTO other_names (photo, name)
+	_, err := c.db.Exec(`INSERT OR IGNORE INTO other_names (photo, name)
 		SELECT id, ?1 FROM library_photos WHERE hash = ?2 AND profile = ?3 AND lower(name) <> ?1`, strings.ToLower(name), k.Hash, k.Profile)
 	return err
 }

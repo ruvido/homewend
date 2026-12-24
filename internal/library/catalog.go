@@ -278,19 +278,19 @@ func catalogDSN(path, options string) string {
 	return dsn
 }
 
-// waiting is how long a connection waits for others to let go of the catalog.
-// They take turns by chance, not in order: between two that write without
-// pause, one was seen to wait more than 5 seconds on Windows.
-var waiting = "_pragma=busy_timeout(30000)"
+// busyWait is how long whoever comes to the catalog waits for others to let go
+// of it: an opening for another that is bringing it up to date, seconds for
+// each hundred thousand photos, and a read or a commit for those that write.
+// They take turns by chance, not in order: on a slow, busy disk a read was
+// seen to wait 48 seconds between two that write without pause.
+const busyWait = 10 * time.Minute
 
-// upgradeWait is how long an opening waits for another that is bringing the
-// catalog up to date, seconds for each hundred thousand photos: past waiting,
-// it asks again.
-const upgradeWait = 10 * time.Minute
+// waiting has a connection wait as long.
+var waiting = fmt.Sprintf("_pragma=busy_timeout(%d)", busyWait.Milliseconds())
 
 // patient is do, asked again while another has the catalog.
 func patient(do func() error) error {
-	until := time.Now().Add(upgradeWait)
+	until := time.Now().Add(busyWait)
 	for {
 		err := do()
 		if sqliteCode(err) != sqlite3.SQLITE_BUSY || time.Now().After(until) {
@@ -697,10 +697,10 @@ func (c *Catalog) PathTaken(path string, k Key) (bool, error) {
 // account it came from. Separate from Put because a photo is placed once and
 // may join several albums afterwards.
 func (c *Catalog) addAlbum(album string, k Key, account string) error {
-	_, err := c.exec(
+	_, err := c.db.Exec(
 		`INSERT OR IGNORE INTO album_members (album, photo) SELECT ?, id FROM library_photos WHERE hash = ? AND profile = ?`, album, k.Hash, k.Profile)
 	if err == nil && account != "" {
-		_, err = c.exec(
+		_, err = c.db.Exec(
 			`INSERT OR IGNORE INTO album_owners (account, album, profile) VALUES (?, ?, ?)`, account, album, k.Profile)
 	}
 	if err != nil {
@@ -715,7 +715,7 @@ func (c *Catalog) addOwner(k Key, account string) error {
 	if account == "" {
 		return nil
 	}
-	_, err := c.exec(`INSERT OR IGNORE INTO owners (account, photo) SELECT ?, id FROM library_photos WHERE hash = ? AND profile = ?`, account, k.Hash, k.Profile)
+	_, err := c.db.Exec(`INSERT OR IGNORE INTO owners (account, photo) SELECT ?, id FROM library_photos WHERE hash = ? AND profile = ?`, account, k.Hash, k.Profile)
 	return err
 }
 
@@ -1331,7 +1331,7 @@ func Missing(catalog, root string) ([]Gone, error) {
 			}
 		}
 		for _, k := range back {
-			if _, err := c.exec(`UPDATE library_photos SET out = 0 WHERE hash = ? AND profile = ?`, k.Hash, k.Profile); err != nil {
+			if _, err := c.db.Exec(`UPDATE library_photos SET out = 0 WHERE hash = ? AND profile = ?`, k.Hash, k.Profile); err != nil {
 				return err
 			}
 		}
@@ -1382,27 +1382,10 @@ func takeOut(tx *sql.Tx, k Key, keepOut bool) error {
 	return nil
 }
 
-// exec is one statement written outside a transaction, waiting out another
-// process's write as inTx does.
-func (c *Catalog) exec(query string, args ...any) (r sql.Result, err error) {
-	err = patient(func() (err error) {
-		r, err = c.db.Exec(query, args...)
-		return err
-	})
-	return r, err
-}
-
 // inTx is do in one write: all of it, or nothing.
 func (c *Catalog) inTx(do func(*sql.Tx) error) error {
 	// The write lock is taken as it begins (_txlock=immediate), before do.
-	// Two processes writing without pause can keep taking it in turn past
-	// one's whole wait, SQLite giving no turn to the longest waiter (#28):
-	// the one turned away waits again, as an opening does.
-	var tx *sql.Tx
-	err := patient(func() (err error) {
-		tx, err = c.db.Begin()
-		return err
-	})
+	tx, err := c.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -1419,14 +1402,14 @@ func (c *Catalog) setDate(k Key, capture Capture) error {
 	if !capture.When.IsZero() {
 		taken = capture.When.Unix()
 	}
-	_, err := c.exec(`UPDATE library_photos SET taken = ?, source = ?, kind = ? WHERE hash = ? AND profile = ?`,
+	_, err := c.db.Exec(`UPDATE library_photos SET taken = ?, source = ?, kind = ? WHERE hash = ? AND profile = ?`,
 		taken, string(capture.Source), string(capture.Kind()), k.Hash, k.Profile)
 	return err
 }
 
 // setPath records that a photo is now at path, under name.
 func (c *Catalog) setPath(k Key, path, name string) error {
-	_, err := c.exec(`UPDATE library_photos SET path = ?, name = ? WHERE hash = ? AND profile = ?`, path, name, k.Hash, k.Profile)
+	_, err := c.db.Exec(`UPDATE library_photos SET path = ?, name = ? WHERE hash = ? AND profile = ?`, path, name, k.Hash, k.Profile)
 	return err
 }
 

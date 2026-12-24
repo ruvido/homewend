@@ -480,6 +480,9 @@ type lookedAt struct {
 	original *libraryOriginal
 }
 
+// has is whether the library has the file's photo, not deleted from it.
+func (f lookedAt) has() bool { return f.held.Known && !f.held.Deleted }
+
 // PlanImport reads every photo and video of f through once, to know its
 // content, and tells what would come in. The catalog, when there is one,
 // says what the library already holds; nil is an empty library.
@@ -695,7 +698,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	plan.Groups = make([]ImportGroup, len(l.groups))
 	for i, g := range l.groups {
 		plan.Groups[i] = ImportGroup{Group: g, In: a.Choice.GroupIn(g)}
-		plan.Groups[i].Dating = l.datings[g.Folder].said(g.Folder, a.Dating)
+		plan.Groups[i].Dating = l.datings[g.Folder].said(g.Folder, a.Dating, func(path string) bool { return l.files[path].has() })
 		for _, p := range g.Paths {
 			byPath[p] = &plan.Groups[i]
 		}
@@ -724,8 +727,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		}
 		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
 		chosen, undated := captures[item.Path]
-		undated = undated && !chosen.yields(item.Capture)
-		if undated {
+		if undated = undated && !facts.has() && !chosen.yields(item.Capture); undated {
 			filed = chosen
 		}
 		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), !filed.Source.Undated()
@@ -759,7 +761,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 			}
 		}
 		held := facts.held
-		if held.Known && !held.Deleted {
+		if facts.has() {
 			group.InLibrary++
 		}
 		if !in[item.Path] {

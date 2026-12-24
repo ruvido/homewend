@@ -783,6 +783,8 @@
 	.selbar {
 		display: flex;
 		align-items: center;
+		/* A narrow window takes a second row, never a word on two lines. */
+		flex-wrap: wrap;
 		gap: var(--space-12);
 		padding: var(--space-16) var(--space-40) var(--space-16) var(--space-24);
 		border-bottom: 1px solid var(--line);
@@ -790,6 +792,7 @@
 	}
 	.selbar b {
 		flex: 1;
+		white-space: nowrap;
 		font-size: var(--text-title-2);
 		font-weight: var(--weight-bold);
 		color: var(--fg);

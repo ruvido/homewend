@@ -345,7 +345,7 @@ func GiveDueDates(root, catalog string, turn Turn) error {
 			return err
 		}
 		const due = `(profile, hash) IN (SELECT profile, hash FROM extra_marks WHERE due = 1 AND copy = '' AND state = '` + string(Date) + `')`
-		if _, err := c.exec(`UPDATE extra_marks SET due = 0 WHERE due = 1 AND (profile, hash) IN
+		if _, err := c.db.Exec(`UPDATE extra_marks SET due = 0 WHERE due = 1 AND (profile, hash) IN
 			(SELECT profile, hash FROM library_photos WHERE ` + deletedForGood + `)`); err != nil {
 			return err
 		}
@@ -406,7 +406,7 @@ func giveDueDate(root string, c *Catalog, k Key) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.exec(`UPDATE extra_marks SET due = 0 WHERE profile = ? AND hash = ? AND copy = '' AND state = ? AND value IS ?`,
+	_, err = c.db.Exec(`UPDATE extra_marks SET due = 0 WHERE profile = ? AND hash = ? AND copy = '' AND state = ? AND value IS ?`,
 		k.Profile, k.Hash, string(Date), sql.NullString{String: value, Valid: value != "null"})
 	return err
 }

@@ -97,7 +97,7 @@ func (c *Catalog) notePreview(k Key, p previewOf) error {
 	if err != nil {
 		return err
 	}
-	if _, err := c.exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
+	if _, err := c.db.Exec(`INSERT OR REPLACE INTO previews (photo, name, bytes, taken, rotation, look)
 		SELECT id, ?, ?, ?, ?, ? FROM library_photos WHERE hash = ? AND profile = ?`,
 		p.name, p.size, taken, rotation, string(look), k.Hash, k.Profile); err != nil {
 		return err
@@ -733,7 +733,7 @@ func standBeside(root string, catalog *Catalog, into Key, lp libraryPreview, its
 	if err := recall(root, catalog, preview, item.name(), its, opt); err != nil {
 		return err
 	}
-	_, err = catalog.exec(`DELETE FROM previews WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`, lp.Hash, lp.Profile)
+	_, err = catalog.db.Exec(`DELETE FROM previews WHERE photo = (SELECT id FROM library_photos WHERE hash = ? AND profile = ?)`, lp.Hash, lp.Profile)
 	return err
 }
 
