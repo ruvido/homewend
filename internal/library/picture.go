@@ -204,7 +204,7 @@ type candidate struct {
 // agrees: raw files of one camera are all of a size, and its counter
 // repeats. When one cannot (no decoder), the original is the one of the very
 // size the app kept, unless its camera wrote another second; one renamed is
-// not, unless seen. seenBefore and
+// not, unless seen, or deleted: what was stays out. seenBefore and
 // emit are compare's.
 func (h Hashes) picturesOf(ctx context.Context, candidates []candidate, seenBefore *int, emit progress.Func) map[candidate]bool {
 	alike := map[candidate]bool{}
@@ -236,7 +236,7 @@ func (h Hashes) picturesOf(ctx context.Context, candidates []candidate, seenBefo
 		left = unsure
 	}
 	for _, c := range left {
-		alike[c] = !c.renamed && (c.erased || c.master.sized(sizeOf(c.original)) && c.master.dated(c.original) != another)
+		alike[c] = c.erased || !c.renamed && c.master.sized(sizeOf(c.original)) && c.master.dated(c.original) != another
 	}
 	return alike
 }
