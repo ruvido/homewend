@@ -334,17 +334,19 @@ export const text = {
 	importLeftOut: 'other files, left out',
 	importCarried: 'with them',
 	/** What the photos bring from the app they were kept in: "1,204 hearts · 37 archived", each kept on one line. */
-	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited' | 'unapplied'>) =>
+	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited' | 'beside' | 'unapplied'>) =>
 		[
 			p.hearts && count(p.hearts, 'heart'),
 			p.archived && count(p.archived, 'archived', 'archived'),
 			p.turned && count(p.turned, 'rotated', 'rotated'),
 			p.edited && count(p.edited, 'edited', 'edited'),
+			p.beside && count(p.beside, 'with its app’s own picture beside it', 'with their app’s own picture beside them'),
 			p.unapplied && count(p.unapplied, 'with edits kept for later', 'with edits kept for later')
 		]
 			.filter((part): part is string => !!part)
 			.map((part) => part.replaceAll(' ', '\u00a0'))
 			.join(' · '),
+	importMissingVideos: (n: number) => (n === 1 ? 'video whose file is not here' : 'videos whose file is not here'),
 	importUnreadable: 'could not be read',
 	importFree: 'free on the library\'s disk',
 	importNoRoom: 'There is not enough room on the library\'s disk.',
@@ -510,7 +512,14 @@ export const text = {
 	resetIt: (name: string) => `Reset ${name}`,
 	resetAll: 'Reset all adjustments',
 	/** The editor's sections of tools. */
-	sections: { light: 'Light', color: 'Color', effects: 'Effects' },
+	sections: { light: 'Light', curves: 'Curves', color: 'Color', effects: 'Effects' },
+	channels: { all: 'All', red: 'Red', green: 'Green', blue: 'Blue' },
+	/** The curves' names for a reader of the screen. */
+	curveOf: 'Curve of',
+	curveIn: (channel: string) => `${channel} curve. Arrows move a point, Enter adds one after it, Delete removes it.`,
+	pointOf: (i: number, n: number) => `Point ${i} of ${n}`,
+	lightIn: (v: number) => `In ${v}`,
+	lightOut: (v: number) => `Out ${v}`,
 	/** A folded section: how many of its tools are set. */
 	setCount: (n: number) => `${n} set`,
 	unsaved: 'not saved',

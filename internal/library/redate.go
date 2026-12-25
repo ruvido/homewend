@@ -174,13 +174,21 @@ func Below(path, root string) (string, bool) {
 // guessed one is not. The file is not written. The same photo in another
 // library keeps its own place and date.
 func redateInLibrary(root string, catalog *Catalog, k Key, capture Capture, opt Options) error {
+	return refile(root, catalog, k, "", capture, opt)
+}
+
+// refile is redateInLibrary, the photo's file named name too, "" as it is.
+func refile(root string, catalog *Catalog, k Key, name string, capture Capture, opt Options) error {
 	record, err := catalog.Photo(k)
 	if err != nil {
 		return err
 	}
+	if name == "" {
+		name = filepath.Base(record.Path)
+	}
 	from := filepath.Join(root, filepath.FromSlash(record.Path))
 	capture.Origin = record.Origin
-	to, err := destination(from, k, root, capture, opt, catalog)
+	to, err := destination(from, name, k, root, capture, opt, catalog)
 	if err != nil {
 		return err
 	}
@@ -337,7 +345,7 @@ func GiveDueDates(root, catalog string, turn Turn) error {
 			return err
 		}
 		const due = `(profile, hash) IN (SELECT profile, hash FROM extra_marks WHERE due = 1 AND copy = '' AND state = '` + string(Date) + `')`
-		if _, err := c.exec(`UPDATE extra_marks SET due = 0 WHERE due = 1 AND (profile, hash) IN
+		if _, err := c.db.Exec(`UPDATE extra_marks SET due = 0 WHERE due = 1 AND (profile, hash) IN
 			(SELECT profile, hash FROM library_photos WHERE ` + deletedForGood + `)`); err != nil {
 			return err
 		}
@@ -398,7 +406,7 @@ func giveDueDate(root string, c *Catalog, k Key) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.exec(`UPDATE extra_marks SET due = 0 WHERE profile = ? AND hash = ? AND copy = '' AND state = ? AND value IS ?`,
+	_, err = c.db.Exec(`UPDATE extra_marks SET due = 0 WHERE profile = ? AND hash = ? AND copy = '' AND state = ? AND value IS ?`,
 		k.Profile, k.Hash, string(Date), sql.NullString{String: value, Valid: value != "null"})
 	return err
 }

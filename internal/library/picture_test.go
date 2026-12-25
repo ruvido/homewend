@@ -12,7 +12,9 @@ import (
 	"image/jpeg"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
@@ -51,19 +53,29 @@ func jpegOf(t *testing.T, img image.Image, quality int) []byte {
 // black bars.
 func cameraPhoto(t *testing.T, when string, seed int) []byte {
 	t.Helper()
+	return misthumbed(t, when, seed, seed)
+}
+
+// misthumbed is cameraPhoto, the small JPEG in it of another scene, thumb.
+func misthumbed(t *testing.T, when string, seed, thumbSeed int) []byte {
+	t.Helper()
 	small := image.NewRGBA(image.Rect(0, 0, 160, 120))
 	for y := range 120 {
 		for x := range 160 {
 			small.Set(x, y, color.Black)
 		}
 	}
-	pic := scene(seed, 160, 106, 0, 0, 1, 1)
+	pic := scene(thumbSeed, 160, 106, 0, 0, 1, 1)
 	for y := range 106 {
 		for x := range 160 {
 			small.Set(x, y+7, pic.At(x, y))
 		}
 	}
-	thumb := jpegOf(t, small, 80)
+	return withExif(jpegOf(t, scene(seed, 192, 128, 0, 0, 1, 1), 90), when, jpegOf(t, small, 80))
+}
+
+// withExif is the JPEG whole with the date when and the small JPEG thumb in it.
+func withExif(whole []byte, when string, thumb []byte) []byte {
 	le := binary.LittleEndian
 	entry := func(tag, kind uint16, count, value uint32) []byte {
 		e := make([]byte, 12)
@@ -84,7 +96,6 @@ func cameraPhoto(t *testing.T, when string, seed int) []byte {
 	tiff = le.AppendUint32(tiff, 0)
 	tiff = append(append(tiff, when+"\x00"...), thumb...)
 	app1 := append([]byte("Exif\x00\x00"), tiff...)
-	whole := jpegOf(t, scene(seed, 192, 128, 0, 0, 1, 1), 90)
 	out := []byte{0xff, 0xd8, 0xff, 0xe1}
 	out = binary.BigEndian.AppendUint16(out, uint16(len(app1)+2))
 	return append(append(out, app1...), whole[2:]...)
@@ -127,29 +138,59 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 	write(t, dir, "tilted.jpg", jpegOf(t, edit.Draw(upright, e), 60))
 	level := tilt
 	level.Angle = 0
-	// A screenshot has no small picture in it: its size alone decides.
+	// What cannot be seen is told by its size and its second: a raw of a
+	// kind not read here, 900 bytes each, as uncompressed ones are.
+	noPicture := append(exifPhoto("2013:08:15 12:00:00", "no picture"), make([]byte, 400)...)
+	write(t, dir, "DSCF0009.JPG", noPicture)
 	write(t, dir, "IMG_0001.PNG", []byte("a screenshot"))
-	original, other, png := filepath.Join(dir, "DSCF0001.JPG"), filepath.Join(dir, "other/DSCF0001.JPG"), filepath.Join(dir, "IMG_0001.PNG")
+	at := func(when string) time.Time { w, _ := time.Parse(time.DateTime, when); return w }
+	original, other := filepath.Join(dir, "DSCF0001.JPG"), filepath.Join(dir, "other/DSCF0001.JPG")
+	unseen, png := filepath.Join(dir, "DSCF0009.JPG"), filepath.Join(dir, "IMG_0001.PNG")
 	for _, c := range []struct {
 		preview, original string
-		look              *edit.Look
-		sized, same       bool
+		look              edit.Look
+		sized             bool
+		taken             string
+		same              bool
 	}{
-		{"preview.jpg", original, nil, false, true},
-		// Not alike: of the very size or not, kept apart.
-		{"preview.jpg", other, nil, true, false},
-		{"turned.jpg", original, nil, false, true},
-		{"cropped.jpg", original, &edit.Look{X: -0.1, Y: 0, W: 0.4, H: 0.4}, false, true},
-		{"cropped.jpg", original, nil, false, false},
-		{"tilted.jpg", original, &tilt, false, true},
-		{"tilted.jpg", original, &level, false, false},
-		{"preview.jpg", png, nil, true, true},
-		{"preview.jpg", png, nil, false, false},
+		{"preview.jpg", original, edit.Look{}, false, "", true},
+		// Not alike: of the very size, look and all, kept apart.
+		{"preview.jpg", other, edit.Look{}, true, "2013-08-15 12:00:00", false},
+		{"preview.jpg", other, edit.Look{W: 1, H: 1, Vignette: 40, Partly: true}, true, "2013-08-15 12:00:00", false},
+		{"turned.jpg", original, edit.Look{}, false, "", true},
+		{"cropped.jpg", original, edit.Look{X: -0.1, Y: 0, W: 0.4, H: 0.4}, false, "", true},
+		{"cropped.jpg", original, edit.Look{}, false, "", false},
+		{"tilted.jpg", original, tilt, false, "", true},
+		{"tilted.jpg", original, level, false, "", false},
+		{"preview.jpg", unseen, edit.Look{}, true, "2013-08-15 12:00:00", true},
+		{"preview.jpg", unseen, edit.Look{}, true, "2009-08-15 12:00:00", false},
+		{"preview.jpg", unseen, edit.Look{}, false, "2013-08-15 12:00:00", false},
+		{"preview.jpg", png, edit.Look{}, true, "2013-08-15 12:00:00", true},
+		{"preview.jpg", png, edit.Look{}, false, "", false},
 	} {
-		preview, original := sight{path: filepath.Join(dir, c.preview)}, sightOf(c.original, c.look)
-		if got := (Hashes{}).glance(context.Background(), []sight{preview, original}, new(int), nil).same(preview, original, c.sized); got != c.same {
-			t.Errorf("%s of %s, look %v, sized %v: same %v, want %v", c.preview, c.original, c.look, c.sized, got, c.same)
+		master := apertureMaster{name: strings.ToLower(filepath.Base(c.original))}
+		if c.sized {
+			master.size = sizeOf(c.original)
 		}
+		if c.taken != "" {
+			master.taken = at(c.taken)
+		}
+		pair := candidate{filepath.Join(dir, c.preview), c.original, master, c.look, false, false}
+		if got := (Hashes{}).picturesOf(context.Background(), []candidate{pair}, new(int), nil)[pair]; got != c.same {
+			t.Errorf("%s of %s, look %+v, sized %v, taken %s: same %v, want %v", c.preview, c.original, c.look, c.sized, c.taken, got, c.same)
+		}
+	}
+}
+
+// A camera's small picture that is not the photo (cut short, or dark at its
+// bars) does not decide: the pictures themselves do.
+func TestAPoorThumbnailIsNotTheLastWord(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "DSCF0001.JPG", misthumbed(t, "2013:08:15 12:00:00", 1, 2))
+	write(t, dir, "preview.jpg", appPreview(t, 1, 0, 0, 1, 1))
+	pair := candidate{preview: filepath.Join(dir, "preview.jpg"), original: filepath.Join(dir, "DSCF0001.JPG"), master: apertureMaster{name: "dscf0001.jpg"}}
+	if !(Hashes{}).picturesOf(context.Background(), []candidate{pair}, new(int), nil)[pair] {
+		t.Error("the photo of a preview is not known by its own picture")
 	}
 }
 
@@ -160,8 +201,8 @@ func TestAPictureIsSeenOnce(t *testing.T) {
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 1))
 	path := filepath.Join(dir, "DSCF0001.JPG")
 	h := Hashes{}
-	s := sightOf(path, nil)
-	cropped := sightOf(path, &edit.Look{X: -0.1, W: 0.5, H: 0.5, Aspect: 1.5, Angle: 8})
+	s := sight{path: path, original: true}
+	cropped := sight{path: path, original: true, look: edit.Look{X: -0.1, W: 0.5, H: 0.5, Aspect: 1.5, Angle: 8}}
 	var told []progress.Event
 	// The look's count runs on from the pictures it compared before.
 	seen := 3
@@ -170,13 +211,13 @@ func TestAPictureIsSeenOnce(t *testing.T) {
 		t.Errorf("its progress %+v, %d seen; want 5 of 5 compared", told, seen)
 	}
 	for _, s := range []sight{s, cropped} {
-		kept, ok := h[path].glances[s.look]
+		kept, ok := h[path].glances[s]
 		if !ok || !kept.ok {
 			t.Fatalf("its glance with %v not kept", s.look)
 		}
 		// Seen from what was kept: a changed glance there is what is used.
 		kept.g[0] = 9
-		h[path].glances[s.look] = kept
+		h[path].glances[s] = kept
 		if g := h.glance(context.Background(), []sight{s}, new(int), func(e progress.Event) { t.Errorf("seen again: %+v", e) })[s]; g[0] != 9 {
 			t.Errorf("seen again with %v", s.look)
 		}

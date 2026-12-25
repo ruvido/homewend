@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ruvido/homewend/internal/edit"
 )
 
 // An edit made in the window is kept, read back and shown; removed, the
@@ -75,7 +77,7 @@ func TestAPresetOnASelection(t *testing.T) {
 	if _, _, err := c.Turn(b.Key, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	shown, changed, before, err := c.Adjust([]CopyKey{a, b, v}, map[string]int{"Warmth": 30})
+	shown, changed, before, err := c.Adjust([]CopyKey{a, b, v}, edit.Preset{Adjust: map[string]int{"Warmth": 30}})
 	if err != nil || len(changed) != 2 || before[0] != cropped || before[1] != "null" || shown[2] != (Shown{}) {
 		t.Fatalf("changed %v before %v shown %+v %v", changed, before, shown, err)
 	}
@@ -97,20 +99,20 @@ func TestAPresetOnASelection(t *testing.T) {
 		t.Errorf("a back to %s", got)
 	}
 	// A preset of nothing on a photo with no crop leaves no edit.
-	if _, _, _, err := c.Adjust([]CopyKey{v, a}, map[string]int{}); err != nil {
+	if _, _, _, err := c.Adjust([]CopyKey{v, a}, edit.Preset{Adjust: map[string]int{}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.SetEdits([]CopyKey{a}, []string{"null"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, changed, _, _ := c.Adjust([]CopyKey{a}, map[string]int{"Warmth": 0}); len(changed) != 1 {
+	if _, changed, _, _ := c.Adjust([]CopyKey{a}, edit.Preset{Adjust: map[string]int{"Warmth": 0}}); len(changed) != 1 {
 		t.Errorf("changed %v", changed)
 	}
 	if got, _, _ := c.EditOf(a.Key, ""); got != "null" {
 		t.Errorf("a preset of nothing left %s", got)
 	}
 	// On a photo the computer turned, with no edit, it leaves the turn as it is.
-	if shown, changed, _, _ := c.Adjust([]CopyKey{b}, map[string]int{"Warmth": 0}); len(changed) != 0 || shown[0] != (Shown{Turn: 1}) {
+	if shown, changed, _, _ := c.Adjust([]CopyKey{b}, edit.Preset{Adjust: map[string]int{"Warmth": 0}}); len(changed) != 0 || shown[0] != (Shown{Turn: 1}) {
 		t.Errorf("a preset of nothing on a turned photo: %v %+v", changed, shown)
 	}
 }
@@ -133,7 +135,7 @@ func TestVersions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, _, err := c.Adjust([]CopyKey{a, {Key: a.Key, Copy: "c1"}}, map[string]int{"Exposure": 10}); err != nil {
+	if _, _, _, err := c.Adjust([]CopyKey{a, {Key: a.Key, Copy: "c1"}}, edit.Preset{Adjust: map[string]int{"Exposure": 10}}); err != nil {
 		t.Fatal(err)
 	}
 	values := func(c *Catalog, copy string) (out []string) {

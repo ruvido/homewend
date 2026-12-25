@@ -104,19 +104,49 @@ func turnsOf(quarters int) int { return ((-quarters)%4 + 4) % 4 }
 
 // Look is how another app showed a file's picture, as far as an edit draws
 // it: the part kept, its centre from the middle and its size in shares of
-// the picture, tilted Angle half degrees clockwise about that centre, and
-// its Exposure as the tool's; in black and white when Mix, the shares of
-// R, G and B in its light, is not zero. Aspect is the picture's width over
-// its height, which a tilt needs.
+// the picture, tilted Angle half degrees clockwise about that centre; its
+// tools, as an edit's; its curves; and in black and white when Mix, the
+// shares of R, G and B in its light, is not zero. Aspect is the picture's
+// width over its height, which a tilt needs.
 type Look struct {
-	X        float64    `json:"x"`
-	Y        float64    `json:"y"`
-	W        float64    `json:"w"`
-	H        float64    `json:"h"`
-	Aspect   float64    `json:"aspect,omitempty"`
-	Angle    int        `json:"angle,omitempty"`
-	Exposure int        `json:"exposure,omitempty"`
-	Mix      [3]float64 `json:"mix,omitzero"`
+	X          float64    `json:"x"`
+	Y          float64    `json:"y"`
+	W          float64    `json:"w"`
+	H          float64    `json:"h"`
+	Aspect     float64    `json:"aspect,omitempty"`
+	Angle      int        `json:"angle,omitempty"`
+	Exposure   int        `json:"exposure,omitempty"`
+	Highlights int        `json:"highlights,omitempty"`
+	Shadows    int        `json:"shadows,omitempty"`
+	Warmth     int        `json:"warmth,omitempty"`
+	Tint       int        `json:"tint,omitempty"`
+	Vibrance   int        `json:"vibrance,omitempty"`
+	BlackWhite int        `json:"blackWhite,omitempty"`
+	Clarity    int        `json:"clarity,omitempty"`
+	Sharpen    int        `json:"sharpen,omitempty"`
+	Vignette   int        `json:"vignette,omitempty"`
+	Curves     Curves     `json:"curves,omitzero"`
+	Mix        [3]float64 `json:"mix,omitzero"`
+	// Partly: the app did more to the picture than the rest of l says.
+	Partly bool `json:"partly,omitempty"`
+}
+
+// adjust are l's tools, as an edit has them.
+func (l Look) adjust() [toolCount]int {
+	return [toolCount]int{exposure: l.Exposure, highlights: l.Highlights, shadows: l.Shadows, warmth: l.Warmth, tint: l.Tint,
+		vibrance: l.Vibrance, blackWhite: l.BlackWhite, clarity: l.Clarity, sharpen: l.Sharpen, vignette: l.Vignette}
+}
+
+// Framed is l's frame and tilt alone.
+func (l Look) Framed() Look {
+	return Look{X: l.X, Y: l.Y, W: l.W, H: l.H, Aspect: l.Aspect, Angle: l.Angle}
+}
+
+// Tuned is whether l has more to draw than its frame.
+func (l Look) Tuned() bool {
+	framed := l.Framed()
+	framed.Partly = l.Partly
+	return l != framed
 }
 
 // Whole is the picture as it is.
@@ -136,8 +166,8 @@ func (l Look) Turned(quarters int) Look {
 // did to a preview another app drew, given to its original, or "{}" for
 // none, the app's look itself. Its crop is of the picture shown, so it
 // keeps its place inside the look's frame and tilts with it; the frame
-// turns with the file, mirrored first when the crop mirrors. The two
-// exposures add up, as stops do.
+// turns with the file, mirrored first when the crop mirrors. The tools add
+// up, as an exposure's stops do, and its curves are drawn after the look's.
 func Onto(data string, l Look, quarters int) (string, error) {
 	var fields map[string]json.RawMessage
 	if data == "{}" {
@@ -190,14 +220,18 @@ func Onto(data string, l Look, quarters int) (string, error) {
 	if fields["crop"], err = json.Marshal(frame); err != nil {
 		return "", err
 	}
-	if l.Exposure != 0 || l.Mix != ([3]float64{}) {
+	if tools := l.adjust(); tools != [toolCount]int{} || l.Mix != ([3]float64{}) {
 		adjust := map[string]json.RawMessage{}
 		if err := json.Unmarshal(fields["adjust"], &adjust); err != nil {
 			return "", err
 		}
-		if l.Exposure != 0 {
-			v, _ := integer(adjust["Exposure"])
-			if adjust["Exposure"], err = json.Marshal(min(max(v+l.Exposure, lowest(exposure)), 100)); err != nil {
+		for tool, its := range tools {
+			if its == 0 {
+				continue
+			}
+			name := toolNames[tool]
+			v, _ := integer(adjust[name])
+			if adjust[name], err = json.Marshal(min(max(v+its, lowest(tool)), 100)); err != nil {
 				return "", err
 			}
 		}
@@ -214,6 +248,17 @@ func Onto(data string, l Look, quarters int) (string, error) {
 			}
 		}
 		if fields["adjust"], err = json.Marshal(adjust); err != nil {
+			return "", err
+		}
+	}
+	if l.Curves != (Curves{}) {
+		var own Curves
+		if raw, there := fields["curves"]; there {
+			if own, err = parseCurves(raw); err != nil {
+				return "", err
+			}
+		}
+		if fields["curves"], err = json.Marshal(l.Curves.then(own)); err != nil {
 			return "", err
 		}
 	}

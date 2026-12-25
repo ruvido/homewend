@@ -89,19 +89,19 @@ func (c *Catalog) SetEdits(photos []CopyKey, values []string) ([]Shown, error) {
 	return shown, err
 }
 
-// Adjust gives photos, or their copies, the tools of a preset, each keeping
-// its crop; a photo the computer turned keeps its turn in its edit. It says
-// how each is shown now, and, to put back with SetEdits, those it changed and
-// what their edits were. A video, or an edit this program cannot read, is
-// left as it was.
-func (c *Catalog) Adjust(photos []CopyKey, adjust map[string]int) (shown []Shown, changed []CopyKey, before []string, err error) {
+// Adjust gives photos, or their copies, the tools and curves of a preset,
+// each keeping its crop; a photo the computer turned keeps its turn in its
+// edit. It says how each is shown now, and, to put back with SetEdits, those
+// it changed and what their edits were. A video, or an edit this program
+// cannot read, is left as it was.
+func (c *Catalog) Adjust(photos []CopyKey, preset edit.Preset) (shown []Shown, changed []CopyKey, before []string, err error) {
 	shown = make([]Shown, len(photos))
 	err = c.inTx(func(tx *sql.Tx) error {
 		ed, now := newEditor(tx), time.Now().UnixMilli()
 		for i, p := range photos {
 			row, err := ed.change(p, now, func(was string, turn int) (string, bool) {
 				if was == "null" && turn != 0 {
-					if edit.Removes(presetAlone(adjust)) {
+					if edit.Removes(presetAlone(preset)) {
 						return was, false // nothing to give: the turn is drawn as it is
 					}
 					var err error
@@ -109,7 +109,7 @@ func (c *Catalog) Adjust(photos []CopyKey, adjust map[string]int) (shown []Shown
 						return "", false
 					}
 				}
-				out, err := edit.Adjusted([]byte(was), adjust)
+				out, err := edit.Adjusted([]byte(was), preset)
 				return string(out), err == nil
 			})
 			if err != nil {
@@ -193,8 +193,8 @@ func (e *editor) change(p CopyKey, now int64, to func(was string, turn int) (val
 }
 
 // presetAlone is the preset as an edit of its own; nil when it is not one.
-func presetAlone(adjust map[string]int) []byte {
-	out, _ := edit.Adjusted(nil, adjust)
+func presetAlone(preset edit.Preset) []byte {
+	out, _ := edit.Adjusted(nil, preset)
 	return out
 }
 

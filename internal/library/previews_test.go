@@ -31,13 +31,12 @@ func yearsApart(t *testing.T) (library, camera, preview string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// Its version has a keyword, and curves no edit draws: in the
-	// preview, not on the original.
+	// Its version has a keyword, and an exposure opened and not moved.
 	for _, s := range []string{
 		fmt.Sprintf(`UPDATE RKMaster SET fileSize = %d WHERE uuid = 'm5'`, len(original)),
 		`INSERT INTO RKKeyword VALUES (4, 'k4', 'Harbour', NULL)`,
 		`INSERT INTO RKKeywordForVersion VALUES (3, 6, 4)`,
-		`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, adjIndex) VALUES ('RKCurvesOperation', 'v6', 1, 1)`,
+		`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, adjIndex) VALUES ('RKExposureOperation', 'v6', 1, 1)`,
 	} {
 		if _, err := db.Exec(s); err != nil {
 			t.Fatal(err)
@@ -109,7 +108,7 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 				t.Fatalf("the preview %+v, %v: want it in, archived", p, err)
 			}
 			if d, err := catalog.DescribedOf(preview); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || len(d.Adjustments) != 1 {
-				t.Errorf("the preview says %+v, %v: want its keyword and its curves", d, err)
+				t.Errorf("the preview says %+v, %v: want its keyword and its exposure", d, err)
 			}
 			if _, err := catalog.Mark(Favorite, []Key{preview}, true); err != nil {
 				t.Fatal(err)
@@ -137,8 +136,8 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 			}
 
 			plan, done := importInto(t, camera, root, "2014", catalog)
-			if plan.Replaced != 1 || plan.Photos != 1 || plan.Unapplied != 1 {
-				t.Errorf("the look says %d replace their previews, %d photos, %d with edits not drawn; want 1, 1, 1", plan.Replaced, plan.Photos, plan.Unapplied)
+			if plan.Replaced != 1 || plan.Photos != 1 || plan.Unapplied != 0 || plan.Beside != 0 {
+				t.Errorf("the look says %d replace their previews, %d photos, %d with edits not drawn; want 1, 1, 0", plan.Replaced, plan.Photos, plan.Unapplied)
 			}
 			if done.Placed != 1 || done.Replaced != 1 {
 				t.Errorf("the copy placed %d, replaced %d; want 1, 1", done.Placed, done.Replaced)
@@ -160,7 +159,7 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 				t.Fatalf("the original %+v, %v: want its preview's heart and archive", o, err)
 			}
 			if d, err := catalog.DescribedOf(original); err != nil || !slices.Equal(d.Keywords, []string{"Harbour"}) || len(d.Adjustments) != 1 {
-				t.Errorf("the original says %+v, %v: want the preview's keyword and its curves", d, err)
+				t.Errorf("the original says %+v, %v: want the preview's keyword and its exposure", d, err)
 			}
 			albums, err := catalog.AlbumsOf(original)
 			if err != nil || !slices.Contains(albums, "2013 · Trip · Best") {
@@ -310,6 +309,93 @@ func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
 	})
 }
 
+// A preview its app drew with a brush no edit has is no copy of its original,
+// nor the other way round: together, or one after the other in either order,
+// both are in the library, the original as an edit shows it, the preview named
+// for its app, of the same moment, with one heart for the two. Any of it
+// imported again adds nothing.
+func TestAPreviewNoEditDrawsIsBesideItsOriginal(t *testing.T) {
+	for _, order := range []string{"together", "library first", "camera first"} {
+		t.Run(order, func(t *testing.T) {
+			library, camera, previewFile := yearsApart(t)
+			db, err := sql.Open("sqlite", aperture3DB(filepath.Join(library, "aperture #2013 100%.aplibrary")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{
+				`UPDATE RKVersion SET mainRating = 5, imageDate = 399801600, imageTimeZoneName = 'GMT' WHERE uuid = 'v6'`,
+				`INSERT INTO RKImageAdjustment (name, versionUuid, isEnabled, adjIndex) VALUES ('DGGNGDodgeOperation', 'v6', 1, 2)`,
+			} {
+				if _, err := db.Exec(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			db.Close()
+			var steps []string
+			switch order {
+			case "together":
+				if err := os.Rename(filepath.Join(camera, "fuji"), filepath.Join(library, "fuji")); err != nil {
+					t.Fatal(err)
+				}
+				camera, steps = library, []string{library}
+			case "library first":
+				steps = []string{library, camera}
+			default:
+				steps = []string{camera, library}
+			}
+			root := t.TempDir()
+			catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer catalog.Close()
+			// The others of the fixture have hearts too: only these two count.
+			beside, replaced, unapplied := 0, 0, 0
+			for i, dir := range steps {
+				plan, done := importInto(t, dir, root, fmt.Sprint(i), catalog)
+				beside, replaced, unapplied = beside+plan.Beside, replaced+done.Replaced, unapplied+plan.Unapplied
+				if plan.Photos != done.Placed {
+					t.Errorf("the look brings %d, the copy %d", plan.Photos, done.Placed)
+				}
+			}
+			original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7001.JPG")), "ron"}
+			preview := Key{hashAt(t, previewFile), "ron"}
+			check := func(when string) {
+				t.Helper()
+				o, err := catalog.Photo(original)
+				p, err2 := catalog.Photo(preview)
+				if err != nil || err2 != nil {
+					t.Fatalf("%s: the original %v, the preview %v: want both in", when, err, err2)
+				}
+				if o.Favorite == p.Favorite {
+					t.Errorf("%s: hearts %v and %v, want one", when, o.Favorite, p.Favorite)
+				}
+				// Aperture turned it: the original is shown so, the preview is.
+				_, turn, _ := catalog.EditOf(original, "")
+				if _, its, _ := catalog.EditOf(preview, ""); turn != 1 || its != 0 {
+					t.Errorf("%s: turned %d and %d, want 1 and 0", when, turn, its)
+				}
+				if order != "library first" && (p.Name != "DSCF7001 (Aperture).jpg" || p.Favorite) {
+					t.Errorf("%s: the preview is %s, heart %v", when, p.Name, p.Favorite)
+				}
+				if order != "library first" && !o.Taken.Equal(p.Taken) {
+					t.Errorf("%s: taken %v and %v", when, o.Taken, p.Taken)
+				}
+			}
+			check(order)
+			if want := map[bool]int{false: 1, true: 0}[order == "library first"]; beside != want || replaced != 0 || unapplied != 0 {
+				t.Errorf("%d beside, %d replaced, %d for later; want %d, 0, 0", beside, replaced, unapplied, want)
+			}
+			for i, dir := range steps {
+				if plan, done := importInto(t, dir, root, fmt.Sprint("again ", i), catalog); plan.Photos != 0 || done.Placed != 0 || plan.Hearts != 0 {
+					t.Errorf("again, %d and %d come in, %d hearts", plan.Photos, done.Placed, plan.Hearts)
+				}
+			}
+			check("again")
+		})
+	}
+}
+
 // A catalog from before the marks given are kept gets their table, once.
 func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.db")
@@ -328,7 +414,7 @@ func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
 	if kept, err := hasTable(c.db, "marks_given"); err != nil || !kept {
 		t.Fatalf("no table of the marks given: %v", err)
 	}
-	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != looksSince {
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != saidSince {
 		t.Errorf("version %d %v", version, err)
 	}
 }
@@ -362,7 +448,7 @@ func previewsOfTheDraftGetTheirLook(t *testing.T, version int) {
 		t.Error(err)
 	}
 	// One whose links are still to be found keeps its version until they are.
-	want := looksSince
+	want := saidSince
 	if version == editsSince {
 		want = editsSince
 	}

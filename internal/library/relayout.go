@@ -123,7 +123,7 @@ func relayout(root string, catalog *Catalog, p Photo, profileOf func(source stri
 	for i := len(profiles) - 1; i > 0; i-- {
 		o := opt
 		o.Profile = profiles[i]
-		home, err := destination(old, Key{p.Hash, o.Profile}, root, p.capture(), o, catalog)
+		home, err := destination(old, filepath.Base(old), Key{p.Hash, o.Profile}, root, p.capture(), o, catalog)
 		if err != nil {
 			return err
 		}
@@ -140,7 +140,7 @@ func relayout(root string, catalog *Catalog, p Photo, profileOf func(source stri
 			return err
 		}
 	}
-	home, err := destination(old, Key{p.Hash, opt.Profile}, root, p.capture(), opt, catalog)
+	home, err := destination(old, filepath.Base(old), Key{p.Hash, opt.Profile}, root, p.capture(), opt, catalog)
 	if err != nil {
 		return err
 	}

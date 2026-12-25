@@ -179,11 +179,11 @@ func TestTheWindowSavesAnEdit(t *testing.T) {
 		Shown []library.Shown
 		Undo  json.RawMessage
 	}
-	send("/api/adjust", `{"photos":[`+photo+`],"adjust":{"Warmth":30}}`, &preset)
+	send("/api/adjust", `{"photos":[`+photo+`],"adjust":{"Warmth":30},"curves":{"red":[[0,9],[255,255]]}}`, &preset)
 	if len(preset.Shown) != 1 || preset.Shown[0].Edit == saved.Shown[0].Edit {
 		t.Fatalf("%+v", preset)
 	}
-	editIs(`{"adjust":{"Warmth":30},"tools":2}`)
+	editIs(`{"adjust":{"Warmth":30},"curves":{"red":[[0,9],[255,255]]},"tools":2}`)
 	// Undo sends back what it was given.
 	send("/api/edits", string(preset.Undo), &saved)
 	editIs(value)

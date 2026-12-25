@@ -29,8 +29,8 @@ func Draw(img image.Image, e Edit) *image.NRGBA {
 	}
 	f := newFrame(e.crop, src.Rect.Dx(), src.Rect.Dy())
 	var dev *developer
-	if e.adjust != [toolCount]int{} {
-		dev = newDeveloper(src, e.adjust, e.mix, f)
+	if (e != Edit{crop: e.crop}) {
+		dev = newDeveloper(src, e, f)
 	}
 	dst := image.NewNRGBA(image.Rect(0, 0, f.w, f.h))
 	// Sharpen reads each px's neighbours as they came: the whole picture is

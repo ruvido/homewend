@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
 	"maps"
 	"math"
 	"os"
@@ -859,8 +861,8 @@ func TestAperturePhotosComeInWithTheirMarks(t *testing.T) {
 	}
 }
 
-// Aperture's adjustments are drawn by an edit when every one on is one an
-// edit draws as Aperture did (apertureLook), on a picture of 100 by 50 px.
+// Aperture's adjustments are an edit's tools (apertureLook), on a picture of
+// 100 by 50 px, Partly when one on is none an edit has.
 func TestApertureAdjustmentsAreDrawnWhenAnEditCan(t *testing.T) {
 	crop := func(x, y, w, h float64) Adjustment {
 		return Adjustment{Name: "RKCropOperation", On: true, Inputs: map[string]any{"inputXOrigin": x, "inputYOrigin": y, "inputWidth": w, "inputHeight": h}}
@@ -880,40 +882,129 @@ func TestApertureAdjustmentsAreDrawnWhenAnEditCan(t *testing.T) {
 	bw, bh := 100*cos+50*sin, 100*sin+50*cos
 	dx, dy := 30+10-bw/2, bh/2-20-10
 	s5, c5 := math.Sincos(math.Pi / 360 * -5)
+	cropped := edit.Look{X: -0.2, Y: 0.2, W: 0.4, H: 0.4, Aspect: 2}
+	whole := edit.Look{W: 1, H: 1, Aspect: 2}
+	// with is a look, changed.
+	with := func(l edit.Look, change func(l *edit.Look)) *edit.Look { change(&l); return &l }
+	partly := func(l *edit.Look) { l.Partly = true }
+	on := func(name string, inputs map[string]any) Adjustment {
+		return Adjustment{Name: name, On: true, Inputs: inputs}
+	}
 	for _, c := range []struct {
 		name        string
 		adjustments []Adjustment
 		want        *edit.Look
-		ok          bool
 	}{
-		{"none", nil, nil, true},
-		{"only the raw decoded", []Adjustment{raw}, nil, true},
-		{"a crop, from the bottom left", []Adjustment{raw, crop(10, 5, 40, 20)}, &edit.Look{X: -0.2, Y: 0.2, W: 0.4, H: 0.4, Aspect: 2}, true},
-		{"a crop past the picture's edge", []Adjustment{crop(70, 5, 40, 20)}, nil, false},
-		{"a crop turned off", []Adjustment{{Name: "RKCropOperation", Inputs: map[string]any{"inputWidth": 10.0}}}, nil, true},
-		{"straightened", []Adjustment{tilt}, &edit.Look{W: k, H: k, Aspect: 2, Angle: -5}, true},
+		{"none", nil, nil},
+		{"only the raw decoded", []Adjustment{raw}, nil},
+		{"a crop, from the bottom left", []Adjustment{raw, crop(10, 5, 40, 20)}, &cropped},
+		{"a crop past the picture's edge", []Adjustment{crop(70, 5, 40, 20)}, with(whole, partly)},
+		{"a crop turned off", []Adjustment{{Name: "RKCropOperation", Inputs: map[string]any{"inputWidth": 10.0}}}, nil},
+		{"straightened", []Adjustment{tilt}, &edit.Look{W: k, H: k, Aspect: 2, Angle: -5}},
 		{"straightened, then cropped", []Adjustment{tilt, crop(30, 20, 20, 20)},
-			&edit.Look{X: (c5*dx + s5*dy) / 100, Y: (-s5*dx + c5*dy) / 50, W: 0.2, H: 0.4, Aspect: 2, Angle: -5}, true},
-		{"cropped, then straightened", []Adjustment{crop(10, 5, 40, 20), tilt}, nil, false},
-		{"a stop brighter", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.0, "inputBrightness": 0.0})}, &edit.Look{W: 1, H: 1, Aspect: 2, Exposure: 25}, true},
-		{"brighter and recovered", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.5})}, nil, false},
-		{"another adjustment", []Adjustment{crop(10, 5, 40, 20), {Name: "RKCurvesOperation", On: true}}, nil, false},
+			&edit.Look{X: (c5*dx + s5*dy) / 100, Y: (-s5*dx + c5*dy) / 50, W: 0.2, H: 0.4, Aspect: 2, Angle: -5}},
+		{"cropped, then straightened", []Adjustment{crop(10, 5, 40, 20), tilt}, with(cropped, partly)},
+		{"a stop brighter", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.0, "inputBrightness": 0.0})}, with(whole, func(l *edit.Look) { l.Exposure = 25 })},
+		{"brighter and recovered", []Adjustment{exposure(map[string]any{"inputEV": 1.0, "inputRecoveryEV": 0.5})}, with(whole, func(l *edit.Look) { l.Exposure = 19 })},
+		{"a brush, and a crop", []Adjustment{crop(10, 5, 40, 20), on("DGGNGDodgeOperation", map[string]any{"inputExposure": 0.8})}, with(cropped, partly)},
+		{"curves that do not read", []Adjustment{on("RKCurvesOperation", nil)}, with(whole, partly)},
+		{"tones that are no numbers", []Adjustment{exposure(map[string]any{"inputBias": "dark", "inputBrightness": true}), on("RKEnhanceOperation", map[string]any{"inputContrast": math.Inf(1)}),
+			on("RKShadowHighlightOperation", map[string]any{"inputMidtoneContrast": math.NaN()})}, with(whole, partly)},
+		{"a setting that is no number", []Adjustment{exposure(map[string]any{"inputEV": "bright"})}, with(whole, partly)},
+		{"more vivid, sharper", []Adjustment{on("RKEnhanceOperation", map[string]any{"inputSaturation": 1.0, "inputVibrancy": 0.2, "inputDefinition": 0.1}), on("RKProSharpenOperation", map[string]any{"inputSharpness": 0.5})},
+			with(whole, func(l *edit.Look) { l.Vibrance, l.Clarity, l.Sharpen = 20, 20, 20 })},
+		{"less saturated", []Adjustment{on("RKEnhanceOperation", map[string]any{"inputSaturation": 0.5})}, with(whole, func(l *edit.Look) { l.BlackWhite = 45 })},
+		{"a tint wheel", []Adjustment{on("RKEnhanceOperation", map[string]any{"inputSaturation": 1.0, "inputGrayUOffset": 0.1})}, with(whole, partly)},
+		{"shadows and a vignette", []Adjustment{on("RKShadowHighlightOperation", map[string]any{"inputShadowAmount": 20.0}), on("RKVignetteOperation", map[string]any{"inputIntensity": 0.5, "inputRadius": 1.0})},
+			with(whole, func(l *edit.Look) { l.Shadows, l.Vignette, l.Exposure = 15, 30, -2 })},
+		{"cooler, by its temperature", []Adjustment{on("RKWhiteBalanceOperation", map[string]any{"inputTemperature": 4000.0, "inputTint": 10.0})}, with(whole, func(l *edit.Look) { l.Warmth, l.Tint = -51, 15 })},
+		{"a white balance of its own", []Adjustment{on("RKWhiteBalanceOperation", map[string]any{"inputTemperature": 5000.0, "inputIsDefaults": true, "inputColorType": uint64(2)})}, nil},
 		// As Aperture keeps them, in single precision.
-		{"0 EV alone", []Adjustment{exposure(map[string]any{"inputEV": float32(0), "inputRecoveryEV": float32(0), "inputBrightness": float32(0), "inputBias": float32(0)})}, nil, true},
-		{"black and white", []Adjustment{mixer(6, 29.9, 58.7, 11.4)}, &edit.Look{W: 1, H: 1, Aspect: 2, Mix: [3]float64{0.299, 0.587, 0.114}}, true},
-		{"another mix", []Adjustment{mixer(5, 29.9, 58.7, 11.4)}, nil, false},
-		{"black and white of nothing", []Adjustment{mixer(6, 0, 0, 0)}, nil, false},
+		{"0 EV alone", []Adjustment{exposure(map[string]any{"inputEV": float32(0), "inputRecoveryEV": float32(0), "inputBrightness": float32(0), "inputBias": float32(0)})}, nil},
+		{"opened and not moved", []Adjustment{on("RKShadowHighlightOperation", map[string]any{"inputShadowAmount": 0.0}), on("RKCurvesOperation", curvesOf(nil)),
+			on("RKColorOperation", map[string]any{"inputRedsHueShift": 0.0, "inputRedsHueBase": 120.0}), on("RKRetouchOperation", map[string]any{"inputStrokes": []any{}})}, nil},
+		{"black and white, its white balance gone with the colours", []Adjustment{mixer(6, 29.9, 58.7, 11.4), on("RKWhiteBalanceOperation", map[string]any{"inputTemperature": 4000.0})},
+			with(whole, func(l *edit.Look) { l.Mix = [3]float64{0.299, 0.587, 0.114} })},
+		{"another mix", []Adjustment{mixer(5, 29.9, 58.7, 11.4)}, with(whole, partly)},
+		{"black and white of nothing", []Adjustment{mixer(6, 0, 0, 0)}, with(whole, partly)},
 	} {
-		got, ok := apertureLook(c.adjustments, 100, 50)
-		// On a master of no size known, only nothing is drawn.
-		if look, sizeless := apertureLook(c.adjustments, 0, 0); look != nil || sizeless != (c.want == nil && c.ok) {
-			t.Errorf("%s, no size: %+v, %v", c.name, look, sizeless)
+		got := apertureLook(c.adjustments, 100, 50)
+		if got == nil || c.want == nil {
+			if got != c.want {
+				t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+			}
+			continue
 		}
-		near := got == nil && c.want == nil || got != nil && c.want != nil && got.Angle == c.want.Angle && got.Exposure == c.want.Exposure &&
-			math.Abs(got.Mix[0]-c.want.Mix[0])+math.Abs(got.Mix[1]-c.want.Mix[1])+math.Abs(got.Mix[2]-c.want.Mix[2]) < 1e-6 &&
-			math.Abs(got.X-c.want.X)+math.Abs(got.Y-c.want.Y)+math.Abs(got.W-c.want.W)+math.Abs(got.H-c.want.H)+math.Abs(got.Aspect-c.want.Aspect) < 1e-9
-		if ok != c.ok || !near {
-			t.Errorf("%s: %+v, %v; want %+v, %v", c.name, got, ok, c.want, c.ok)
+		// The frame and the mix near, the rest the same.
+		g, w := *got, *c.want
+		if math.Abs(g.X-w.X)+math.Abs(g.Y-w.Y)+math.Abs(g.W-w.W)+math.Abs(g.H-w.H)+math.Abs(g.Mix[0]-w.Mix[0])+math.Abs(g.Mix[1]-w.Mix[1])+math.Abs(g.Mix[2]-w.Mix[2]) < 1e-6 {
+			g.X, g.Y, g.W, g.H, g.Mix = w.X, w.Y, w.W, w.H, w.Mix
+		}
+		if g != w {
+			t.Errorf("%s: %+v, want %+v", c.name, *got, w)
+		}
+	}
+	// On a master of no size known nothing is framed.
+	if got := apertureLook([]Adjustment{crop(10, 5, 40, 20)}, 0, 0); got == nil || *got != (edit.Look{W: 1, H: 1, Partly: true}) {
+		t.Errorf("no size: %+v", got)
+	}
+}
+
+// curvesOf is a curves' inputs, straight but for the points given by channel.
+func curvesOf(points map[string][][2]float64) map[string]any {
+	inputs := map[string]any{"gamma": 1 / 2.2}
+	for _, channel := range []string{"RGB", "red", "green", "blue"} {
+		list := []any{}
+		at := points[channel]
+		if at == nil {
+			at = [][2]float64{{0, 0}, {1, 1}}
+		}
+		// Its last point is past the picture's white.
+		for _, p := range append(at, [2]float64{5, 5}) {
+			list = append(list, map[string]any{"x": p[0], "y": p[1], "editable": false})
+		}
+		inputs[channel+"CurvePoints"] = list
+	}
+	return inputs
+}
+
+// What Aperture did to each channel alone is one edit's curves, in its order:
+// its curves, each channel's before that of all, then its levels, of light
+// encoded by 1/2.2; the first point of an even stretch is no end.
+func TestApertureTonesAreCurves(t *testing.T) {
+	levels := map[string]any{}
+	for _, channel := range []string{"RGB", "Red", "Green", "Blue"} {
+		for i, at := range []string{"Black", "Shadow", "Mid", "Hilight", "White"} {
+			levels["input"+at+"Src"+channel], levels["input"+at+"Dst"+channel] = float64(i)/4, float64(i)/4
+		}
+	}
+	levels["inputWhiteSrcRGB"], levels["inputHilightSrcRGB"], levels["inputMidSrcRGB"], levels["inputShadowSrcRGB"] = 0.8, 0.6, 0.4, 0.2
+	curves := curvesOf(map[string][][2]float64{"RGB": {{0, 0}, {0.1, 0}, {0.9, 1}}, "blue": {{0, 0.2}, {1, 1}}})
+	look := apertureLook([]Adjustment{{Name: "RKCurvesOperation", On: true, Inputs: curves}, {Name: "RKLevelsOperation", On: true, Inputs: levels}}, 100, 50)
+	if look == nil || look.Partly {
+		t.Fatalf("%+v", look)
+	}
+	data, err := edit.Onto("{}", *look, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := edit.Parse([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 256, 1))
+	for x := range 256 {
+		img.SetNRGBA(x, 0, color.NRGBA{uint8(x), uint8(x), uint8(x), 255})
+	}
+	got := edit.Draw(img, e)
+	to := func(x float64) float64 { return math.Pow(edit.Linear(x), 1/2.2) }
+	from := func(y float64) float64 { return 255 * edit.Encoded(math.Pow(min(max(y, 0), 1), 2.2)) }
+	for x := range 256 {
+		all := min(max((to(float64(x)/255)-0.1)/0.8, 0), 1)
+		grey, blue := from(all/0.8), from((0.2+0.8*to(float64(x)/255)-0.1)/0.8/0.8)
+		c := got.NRGBAAt(x, 0)
+		if math.Abs(float64(c.R)-grey) > 3 || c.R != c.G || math.Abs(float64(c.B)-blue) > 4 {
+			t.Fatalf("%d is %v, want %.0f and blue %.0f", x, c, grey, blue)
 		}
 	}
 }

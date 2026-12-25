@@ -59,6 +59,8 @@
 				onclick={() => set(shown.y, shown.m, d, parts.h, parts.min)}>{d}</button
 			>
 		{/each}
+		<!-- Six weeks always: the arrows stay under the pointer from month to month. -->
+		{#each { length: 42 - start - days } as _, i (i)}<i></i>{/each}
 	</div>
 	{#if withTime}
 		<div class="time">
@@ -110,8 +112,11 @@
 		font-size: var(--text-callout);
 		color: var(--faint);
 	}
+	.days i,
 	.days button {
 		aspect-ratio: 1;
+	}
+	.days button {
 		border-radius: var(--radius-full);
 		font-size: var(--text-body);
 		color: var(--text);

@@ -105,7 +105,7 @@ func (c *Catalog) Record(r ImportRecord, had map[string]bool) error {
 
 // EndImport says the import id came to its end.
 func (c *Catalog) EndImport(id string) error {
-	_, err := c.exec(`UPDATE imports SET ended = 1 WHERE id = ?`, id)
+	_, err := c.db.Exec(`UPDATE imports SET ended = 1 WHERE id = ?`, id)
 	return err
 }
 

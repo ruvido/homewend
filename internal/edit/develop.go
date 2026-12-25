@@ -20,7 +20,8 @@ func Linear(c float64) float64 {
 	return math.Pow((c+0.055)/1.055, 2.4)
 }
 
-func enc(l float64) float64 {
+// Encoded is the sRGB value of the linear light l, past 1 too.
+func Encoded(l float64) float64 {
 	if l <= 0.0031308 {
 		return 12.92 * l
 	}
@@ -44,7 +45,7 @@ func newTones(v [toolCount]float64) tones {
 		contrast: v[contrast], highlights: v[highlights], shadows: v[shadows],
 		whites: v[whites], blacks: v[blacks],
 	}
-	t.white = enc(t.stops)
+	t.white = Encoded(t.stops)
 	const m0 = 1000000.0 / 6504
 	from, to := daylight(m0), daylight(m0+75*v[warmth])
 	for i := range to {
@@ -77,7 +78,7 @@ func daylight(m float64) [3]float64 {
 
 // exposed is a byte of a channel after Exposure and Warmth.
 func (t *tones) exposed(channel, c int) float64 {
-	return enc(Linear(float64(c)/255) * t.gain[channel])
+	return Encoded(Linear(float64(c)/255) * t.gain[channel])
 }
 
 // lift is what Shadows and Highlights multiply a px by, its brightest channel
@@ -108,7 +109,7 @@ func (t *tones) lift(m float64) float64 {
 func (t *tones) curve(e float64) float64 {
 	if l := Linear(e); t.stops > 1 && l > 0.5 {
 		p, u := (t.stops-0.5)/0.5, (l-0.5)/0.5
-		e = enc(0.5 + 0.5*u*(1+u/(p*p))/(1+u))
+		e = Encoded(0.5 + 0.5*u*(1+u/(p*p))/(1+u))
 	}
 	e = min(max(e, 0), 1)
 	if t.contrast != 0 {
@@ -159,7 +160,7 @@ func (t *table) between(x float32) float32 {
 // enc is by the square root of light.
 var (
 	linTable = sync.OnceValue(func() *table { return newTable(Linear) })
-	encTable = sync.OnceValue(func() *table { return newTable(func(x float64) float64 { return enc(x * x) }) })
+	encTable = sync.OnceValue(func() *table { return newTable(func(x float64) float64 { return Encoded(x * x) }) })
 )
 
 // developer is the adjustments, ready for a picture. Rows are developed in
@@ -171,7 +172,7 @@ type developer struct {
 
 	exposed [3][256]float32
 	lifted  [3][256]float32 // by the brightest channel
-	curve   *table          // after the lift; without one it is in exposed
+	curve   [3]*table       // each channel's after the lift; without one it is in exposed
 	perUnit float32         // the curve's steps in 1
 
 	lin, enc *table     // for BlackWhite
@@ -194,7 +195,8 @@ type developer struct {
 	perX, perY   float64 // base px in a px
 }
 
-func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f frame) *developer {
+func newDeveloper(src *image.NRGBA, e Edit, f frame) *developer {
+	adjust, mix := e.adjust, e.mix
 	d := &developer{f: f, mix: [3]float32{wr, wg, wb}}
 	if mix != ([3]float32{}) {
 		d.mix, d.greyFirst = mix, true
@@ -205,6 +207,16 @@ func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f fra
 		d.v[i] = float32(v[i])
 	}
 	t := newTones(v)
+	// The shoulder to Blacks, and the curves after them.
+	tone := [3]func(float64) float64{t.curve, t.curve, t.curve}
+	curved := e.curves != Curves{}
+	if curved {
+		all := e.curves[0].table()
+		for ch := range tone {
+			own := e.curves[1+ch].table()
+			tone[ch] = func(x float64) float64 { return all.at(own.at(t.curve(x))) }
+		}
+	}
 	lifts := adjust[shadows] != 0 || adjust[highlights] != 0
 	for ch := range 3 {
 		for c := range 256 {
@@ -212,7 +224,7 @@ func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f fra
 			if lifts {
 				d.lifted[ch][c] = float32(t.lift(e))
 			} else {
-				e = t.curve(e)
+				e = tone[ch](e)
 			}
 			d.exposed[ch][c] = float32(e)
 		}
@@ -220,7 +232,11 @@ func newDeveloper(src *image.NRGBA, adjust [toolCount]int, mix [3]float32, f fra
 	if lifts {
 		// The curve does not move past the photo's white.
 		top := max(t.white, 1)
-		d.curve = newTable(func(x float64) float64 { return t.curve(x * top) })
+		for ch, f := range tone {
+			if d.curve[ch] = d.curve[0]; ch == 0 || curved {
+				d.curve[ch] = newTable(func(x float64) float64 { return f(x * top) })
+			}
+		}
 		d.perUnit = steps / float32(top)
 	}
 	if adjust[blackWhite] != 0 {
@@ -360,7 +376,7 @@ func (d *developer) develop(row []byte, y int) {
 		return
 	}
 	vVibrance, colour := d.v[vibrance], 1-d.v[blackWhite]
-	curve, base, stands, dims := d.curve, d.base, d.stands, d.dim
+	curveR, curveG, curveB, base, stands, dims := d.curve[0], d.curve[1], d.curve[2], d.base, d.stands, d.dim
 	blacken := d.enc != nil && !d.greyFirst
 	lit := base != nil || vVibrance != 0
 	across := d.baseW + 1
@@ -388,7 +404,7 @@ func (d *developer) develop(row []byte, y int) {
 	for i := 0; i+4 <= len(row); i += 4 {
 		p := row[i : i+3 : i+3]
 		r, g, b := d.exposed[0][p[0]], d.exposed[1][p[1]], d.exposed[2][p[2]]
-		if curve != nil {
+		if curveR != nil {
 			lift := d.lifted[0][p[0]]
 			if g > r && g >= b {
 				lift = d.lifted[1][p[1]]
@@ -396,7 +412,7 @@ func (d *developer) develop(row []byte, y int) {
 				lift = d.lifted[2][p[2]]
 			}
 			lift *= d.perUnit
-			r, g, b = curve.between(r*lift), curve.between(g*lift), curve.between(b*lift)
+			r, g, b = curveR.between(r*lift), curveG.between(g*lift), curveB.between(b*lift)
 		}
 		var l float32 // the light of r, g, b
 		if lit {

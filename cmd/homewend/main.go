@@ -1170,7 +1170,7 @@ func carried(plan library.ImportPlan) string {
 	for _, c := range []struct {
 		n   int
 		key string
-	}{{plan.Hearts, "hearts"}, {plan.Archived, "marked archived"}, {plan.Turned, "marked turned"}, {plan.Edited, "marked edited"}, {plan.Unapplied, "unapplied"}} {
+	}{{plan.Hearts, "hearts"}, {plan.Archived, "marked archived"}, {plan.Turned, "marked turned"}, {plan.Edited, "marked edited"}, {plan.Beside, "beside"}, {plan.Unapplied, "unapplied"}} {
 		if c.n > 0 {
 			parts = append(parts, counted(c.n, c.key))
 		}
@@ -1233,6 +1233,9 @@ func sayImport(out *printer, w importWords, s summary) {
 	}
 	if s.Replaced > 0 {
 		note(fmt.Sprintf(w.words("row replaced"), s.Replaced))
+	}
+	if n := len(s.MissingVideos); n > 0 {
+		note(counted(n, "row missing"))
 	}
 	row("date", s.Redated, w.words("row redated"), nil)
 	row("keep", s.Kept, fmt.Sprintf(text["row kept"], size(s.KeptBytes)), nil)

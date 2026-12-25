@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -58,8 +57,11 @@ type ImportPlan struct {
 	Archived int `json:"archived,omitempty"`
 	Turned   int `json:"turned,omitempty"`
 	Edited   int `json:"edited,omitempty"`
-	// Unapplied: of those, the photos the app changed in a way no edit
-	// here draws, which come in as their files are, its adjustments kept
+	// Beside: of those to copy, the app's own pictures of photos it changed
+	// in a way no edit here draws, each beside its photo.
+	Beside int `json:"beside,omitempty"`
+	// Unapplied: of those, the photos the app changed so with no picture of
+	// its own to come in beside them: its adjustments are kept
 	// (Described.Unapplied).
 	Unapplied int `json:"unapplied,omitempty"`
 	// Dated: of those to copy, the photos with no camera's date, by where
@@ -189,9 +191,12 @@ type readHash struct {
 	// width and height, once asked (sized): an image's, in pixels.
 	width, height int
 	sized         bool
-	// glances: its picture seen, once a name matched it, by the look it
-	// was seen with (Hashes.glance).
-	glances map[edit.Look]keptGlance
+	// glances: its picture seen, once a name matched it, as it was
+	// looked at (Hashes.glance).
+	glances map[sight]keptGlance
+	// drawn: of a preview, what was found of its original drawn as it
+	// (Hashes.asDrawn).
+	drawn map[drawnKey]showing
 }
 
 // fileFacts are what a look reads of a file: its content, and the date its
@@ -260,7 +265,7 @@ func (h Hashes) facts(path string, same func(name string, size int64) (string, r
 	if h != nil {
 		k := readHash{size: info.Size(), mod: info.ModTime(), read: true, fileFacts: facts}
 		if was := h[path]; was.size == k.size && was.mod.Equal(k.mod) {
-			k.glances = was.glances
+			k.glances, k.drawn = was.glances, was.drawn
 		}
 		h[path] = k
 	}
@@ -453,6 +458,11 @@ type Look struct {
 	// What stays out at the folder's top, every file of it counted.
 	others     []ImportOther
 	otherFiles int
+	// films: what the app's libraries give films in the library already, by
+	// the path of their reference movie and the film's content; missing, the
+	// films nowhere, by name.
+	films   map[string]map[string]AppMarks
+	missing []string
 }
 
 // lookedAt is what a look knows of a file of the folder.
@@ -461,17 +471,17 @@ type lookedAt struct {
 	size          int64
 	width, height int
 	held          Held
-	// replaces: it is the original of previews the library has, in it,
-	// shown as the first of them (previewOf.showOn); paired, a preview
-	// whose original the library has, and gives it the marks gives
-	// (Catalog.previewGives).
-	replaces *previewOf
-	paired   bool
+	// replaces: it is the original of previews the library has, which go;
+	// gives, the marks it, or the original that a preview is of in the
+	// library, takes there (Catalog.gives).
+	replaces bool
 	gives    AppMarks
-	// unapplied: an original that comes in as its file is, the app's
-	// adjustments its previews had drawn kept but not drawn.
-	unapplied bool
+	// original: of a preview, its original in the library.
+	original *libraryOriginal
 }
+
+// has is whether the library has the file's photo, not deleted from it.
+func (f lookedAt) has() bool { return f.held.Known && !f.held.Deleted }
 
 // PlanImport reads every photo and video of f through once, to know its
 // content, and tells what would come in. The catalog, when there is one,
@@ -536,15 +546,29 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 	// A file of another person's library comes in as a second name of it,
 	// where the library's disk has them; else as a copy, which takes room.
 	links := sync.OnceValue(func() bool { return linksWithin(opt.Root) })
-	paired := map[string]Item{}
-	for _, item := range f.Items {
-		if _, ok := pairs.original[item.Path]; ok && item.preview != nil {
-			paired[item.Path] = item
+	l.missing, l.films = pairs.missing, map[string]map[string]AppMarks{}
+	for _, film := range pairs.films {
+		j, err := catalog.gives(film.Key, film.says, pairs.given[film.Hash])
+		if err != nil {
+			return nil, err
 		}
+		if gives := j.any(); gives != (AppMarks{}) {
+			l.films[film.path] = map[string]AppMarks{film.Hash: gives}
+		}
+	}
+	// Each item as its source and the library's pairs say, before what is
+	// shown is worked out.
+	only, items := map[string]bool{}, map[string]Item{}
+	for i, item := range f.Items {
+		item = pairs.saying(item)
+		if a := pairs.arriving[item.Path]; a != nil && item.version == "" {
+			item = a.previews[0].of.showOn(item)
+		}
+		f.Items[i], items[item.Path], only[item.Path] = item, item, f.onlyPreview(item)
 	}
 	for _, g := range l.groups {
 		// The size of an image only where the person picks among them.
-		sized := g.Kind == Project || g.Kind == Unsure || g.Mark == Aperture && slices.ContainsFunc(g.Paths, f.onlyPreview)
+		sized := g.Kind == Project || g.Kind == Unsure || g.Mark == Aperture && slices.ContainsFunc(g.Paths, func(p string) bool { return only[p] })
 		for _, p := range g.Paths {
 			file, ok := l.files[p]
 			if !ok {
@@ -553,27 +577,38 @@ func LookAt(ctx context.Context, dir string, f Folder, catalog *Catalog, opt Pla
 			if sized {
 				file.width, file.height = hashes.imageSize(p)
 			}
-			_, file.paired = pairs.original[p]
-			if catalog != nil && (file.hash != "" || file.paired || len(pairs.replaces[p]) > 0) {
+			item := items[p]
+			if o, is := pairs.original[p]; is {
+				file.original = &o
+				item = o.said(item)
+			}
+			if catalog != nil && (file.hash != "" || file.original != nil || pairs.arriving[p] != nil) {
 				if file.hash, file.held, err = pairs.held(catalog, opt.Root, opt.Profile, p, file.hash); err != nil {
 					return nil, err
 				}
-				previews, err := pairs.replacing(catalog, opt.Root, opt.Profile, p)
+				_, replaced, err := pairs.here(catalog, opt.Root, opt.Profile, p, file.hash)
 				if err != nil {
 					return nil, err
 				}
-				if len(previews) > 0 {
-					file.replaces = &previews[0].of
-				}
-				if file.unapplied, err = catalog.unappliedOn(previews, p); err != nil {
-					return nil, err
-				}
+				file.replaces = len(replaced) > 0
 				if file.held.Elsewhere != "" && !links() {
 					file.held.Elsewhere = ""
 				}
-				if item, ok := paired[p]; ok {
-					if file.gives, err = catalog.previewGives(Key{file.hash, opt.Profile}, opt.Root, item.preview, item.Marks, pairs.given); err != nil {
-						return nil, err
+				into := Key{file.hash, opt.Profile}
+				if file.original != nil {
+					into = file.original.Key
+				}
+				in, err := Holds(catalog, opt.Root, into)
+				if err != nil {
+					return nil, err
+				}
+				if in.Known && !in.Out() {
+					for _, says := range append([]Item{item}, item.more...) {
+						j, err := catalog.gives(into, says.dated(), pairs.given[into.Hash])
+						if err != nil {
+							return nil, err
+						}
+						file.gives = file.gives.with(j.any())
 					}
 				}
 			}
@@ -657,13 +692,13 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	if err := a.Choice.check(l.groups); err != nil {
 		return ImportPlan{}, err
 	}
-	plan := ImportPlan{Counts: Counts{Unreadable: l.f.Unreadable}, Years: []ImportYear{}, Files: []ImportFile{}, Others: []ImportOther{}}
+	plan := ImportPlan{Counts: Counts{Unreadable: l.f.Unreadable, MissingVideos: l.missing}, Years: []ImportYear{}, Files: []ImportFile{}, Others: []ImportOther{}}
 	in := chosen(l.f, l.groups, a.Choice)
 	byPath := map[string]*ImportGroup{}
 	plan.Groups = make([]ImportGroup, len(l.groups))
 	for i, g := range l.groups {
 		plan.Groups[i] = ImportGroup{Group: g, In: a.Choice.GroupIn(g)}
-		plan.Groups[i].Dating = l.datings[g.Folder].said(g.Folder, a.Dating)
+		plan.Groups[i].Dating = l.datings[g.Folder].said(g.Folder, a.Dating, func(path string) bool { return l.files[path].has() })
 		for _, p := range g.Paths {
 			byPath[p] = &plan.Groups[i]
 		}
@@ -673,6 +708,15 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	carried := map[string]AppMarks{}
 	unapplied := map[string]bool{}
 	years := map[string]*ImportYear{}
+	for path, gives := range l.films {
+		if l.f.comesFrom(path, in) {
+			for hash, marks := range gives {
+				carried[hash] = carried[hash].with(marks)
+			}
+		}
+	}
+	// Those that stay out as deleted, as Import has them.
+	out := map[string]Held{}
 	for _, item := range l.f.Items {
 		facts, ok := l.files[item.Path]
 		if !ok {
@@ -683,7 +727,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		}
 		filed := filedBy(item.Capture, facts.taken, facts.source, facts.source != "")
 		chosen, undated := captures[item.Path]
-		if undated {
+		if undated = undated && !facts.has() && !chosen.yields(item.Capture); undated {
 			filed = chosen
 		}
 		hash, taken, hasDate := facts.hash, filed.Local(Options{}.location()), !filed.Source.Undated()
@@ -695,7 +739,10 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if hasDay {
 			file.Taken = taken
 		}
-		if l.f.onlyPreview(item.Path) && !facts.paired {
+		if o := facts.original; o != nil && o.beside {
+			item = item.besideIts(l.f.appNamed(item.Path), "", o.taken)
+		}
+		if l.f.onlyPreview(item) && facts.original == nil {
 			file.Only = true
 			group.OnlyHere++
 		}
@@ -714,7 +761,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 			}
 		}
 		held := facts.held
-		if held.Known && !held.Deleted {
+		if facts.has() {
 			group.InLibrary++
 		}
 		if !in[item.Path] {
@@ -725,35 +772,49 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		if hash == "" {
 			hash = item.Path
 		}
+		if was, is := out[item.besides]; is && !held.Known {
+			held = was
+		}
 		v := plan.judge(seen, hash, l.f.Root, item.Path, held, back(item.Path))
 		// Left out by a content not read: the copy may yet bring it.
 		if facts.guessed && v != comesIn {
 			plan.Estimated++
 		}
 		if v == staysOut {
+			out[item.Path] = held
 			continue
+		}
+		// What it gives a photo in the library, the original of a preview or
+		// itself, whatever becomes of it.
+		if facts.gives != (AppMarks{}) {
+			to := hash
+			if facts.original != nil {
+				to = facts.original.Hash
+			}
+			carried[to] = carried[to].with(facts.gives)
 		}
 		// A date given moves it, a twin too.
 		if dated {
 			plan.Redated++
 		}
+		marks := item.Marks
+		for _, says := range item.more {
+			marks = marks.with(says.dated().Marks)
+		}
 		if m, ok := carried[hash]; ok && v == twin {
-			carried[hash] = m.with(item.Marks)
+			carried[hash] = m.with(marks)
 		}
 		if v != comesIn {
-			// A preview gives its original in already what it has not.
-			if facts.gives != (AppMarks{}) {
-				carried[hash] = carried[hash].with(facts.gives)
-			}
 			continue
 		}
-		marks := item.Marks
-		if facts.replaces != nil {
+		if facts.replaces {
 			plan.Replaced++
-			marks = facts.replaces.showOn(item).Marks
 		}
 		carried[hash] = marks
-		unapplied[hash] = item.described != nil && item.described.Unapplied() || facts.unapplied
+		unapplied[hash] = item.described != nil && item.described.Unapplied()
+		if item.beside != "" {
+			plan.Beside++
+		}
 		// In another library, it adds a name and no bytes.
 		if held.Elsewhere == "" {
 			plan.Bytes += facts.size

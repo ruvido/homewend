@@ -598,6 +598,7 @@
 					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
 					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
+					{#if plan.missing_videos}<div title={plan.missing_videos.join(', ')}><dt>{text.importMissingVideos(plan.missing_videos.length)}</dt><dd>{plan.missing_videos.length.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
 					{#if free}<div class:warn={!fits}><dt>{text.importFree}</dt><dd>{bytes(free)}</dd></div>{/if}
 				</dl>
@@ -1139,6 +1140,7 @@
 	}
 	.dates {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-12);
 	}
@@ -1152,6 +1154,7 @@
 		background: var(--surface);
 		color: var(--fg);
 		font-size: var(--text-callout);
+		white-space: nowrap;
 	}
 	.from span {
 		color: var(--muted);

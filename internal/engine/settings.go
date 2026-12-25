@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ruvido/homewend/internal/edit"
 	"github.com/ruvido/homewend/internal/library"
 )
 
@@ -39,12 +40,11 @@ type Settings struct {
 	Presets []Preset `json:"presets,omitempty"`
 }
 
-// Preset is a saved way to edit a photo: every tool, by its name in an edit,
-// and never the crop.
+// Preset is a saved way to edit a photo.
 type Preset struct {
-	ID     string         `json:"id"`
-	Name   string         `json:"name"`
-	Adjust map[string]int `json:"adjust"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	edit.Preset
 }
 
 // ProfileFor is the profile of the account id: the one chosen, or the

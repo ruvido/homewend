@@ -27,9 +27,23 @@ export interface Crop {
 	h: number;
 	shape: Shape;
 }
+/** The curves: that of the three channels, and each channel's, drawn before it (edit.md, "Curves"). */
+export const channels = ['all', 'red', 'green', 'blue'] as const;
+export type Channel = (typeof channels)[number];
+/** A curve's points: light in and out, 0 to 255, ever farther to the right. */
+export type Points = [number, number][];
+export type Curves = Partial<Record<Channel, Points>>;
+/** The curve that changes nothing. */
+export const straight: Points = [[0, 0], [255, 255]];
+const isStraight = (p: Points) => p[0][0] === 0 && p[p.length - 1][0] === 255 && p.every(([x, y]) => x === y);
+/** The most points a curve has. */
+export const mostPoints = 16;
+
 export interface Edit {
 	adjust: Partial<Record<Tool, number>>;
 	crop: Crop;
+	/** Straight ones, a point being placed on them, are not written. */
+	curves?: Curves;
 	/** The shares of R, G and B in BlackWhite's light, when not W's (edit.md, "mix"). */
 	mix?: [number, number, number];
 }
@@ -40,10 +54,16 @@ const least = 0.05;
 /** A crop that leaves the photo as it came: it is dropped (edit.md, "Reading"). */
 const none = (c: Crop) => c.turns === 0 && !c.flip && c.angle === 0 && c.w > 0.999 && c.h > 0.999;
 
+/** The curves that change something, none when no one does. */
+export function bent(curves: Curves | undefined): Curves | undefined {
+	const kept = channels.filter((c) => curves?.[c] && !isStraight(curves[c]));
+	return kept.length ? Object.fromEntries(kept.map((c) => [c, curves![c]])) : undefined;
+}
+
 /** The edit of a photo from its JSON, null for none; a photo with none and a
  *  computer's turn (anticlockwise) starts turned as it is shown. */
 export function readEdit(value: unknown, turn = 0): Edit {
-	const v = (value ?? {}) as { adjust?: Record<string, number>; crop?: Partial<Crop>; mix?: unknown };
+	const v = (value ?? {}) as { adjust?: Record<string, number>; crop?: Partial<Crop>; mix?: unknown; curves?: Curves };
 	// As edit.md reads them: whole numbers, cut towards 0, a value past a range its end.
 	const int = (x: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.trunc(Number(x)) || 0));
 	const adjust: Edit['adjust'] = {};
@@ -58,7 +78,9 @@ export function readEdit(value: unknown, turn = 0): Edit {
 	const m = v.mix;
 	// As the engine reads it: only with BlackWhite, and three zeros are W's light.
 	const mix = adjust.BlackWhite && Array.isArray(m) && m.length === 3 && m.every((n) => typeof n === 'number') && m.some((n) => n) ? (m.map((n) => Math.max(-2, Math.min(2, n))) as Edit['mix']) : undefined;
-	return mix ? { adjust, crop, mix } : { adjust, crop };
+	// The engine refused any not as edit.md says.
+	const curves = bent(v.curves);
+	return { adjust, crop, ...(mix && { mix }), ...(curves && { curves }) };
 }
 
 /** The edit's JSON, or null when it is the photo as it came, or only turned
@@ -67,17 +89,19 @@ export function readEdit(value: unknown, turn = 0): Edit {
  *  photo is (edit.md, "The computer's turn"). */
 export function writeEdit(e: Edit, turn = 0): string | null {
 	const adjust = Object.fromEntries(tools.filter((t) => e.adjust[t]).map((t) => [t, Math.round(e.adjust[t]!)]));
-	const out: { adjust: object; tools: 2; crop?: Crop; mix?: number[] } = { adjust, tools: 2 };
+	const out: { adjust: object; tools: 2; crop?: Crop; mix?: number[]; curves?: Curves } = { adjust, tools: 2 };
+	const curves = bent(e.curves);
 	// Only the computer's turn, and nothing else: no edit, and that turn drawn.
 	const turnOnly = none({ ...e.crop, turns: (e.crop.turns + turn) % 4 });
-	if (!(turnOnly && !Object.keys(adjust).length) && (!none(e.crop) || turn % 4 !== 0)) {
+	if (!(turnOnly && !Object.keys(adjust).length && !curves) && (!none(e.crop) || turn % 4 !== 0)) {
 		// In 32 bits, as the phone keeps them.
 		const c = e.crop;
 		out.crop = { turns: c.turns, flip: c.flip, angle: c.angle, x: Math.fround(c.x), y: Math.fround(c.y), w: Math.fround(c.w), h: Math.fround(c.h), shape: c.shape };
 	}
 	// Only with BlackWhite, which alone it changes.
 	if (e.mix && adjust.BlackWhite) out.mix = e.mix.map(Math.fround);
-	return Object.keys(adjust).length || out.crop ? JSON.stringify(out) : null;
+	if (curves) out.curves = curves;
+	return Object.keys(adjust).length || out.crop || curves ? JSON.stringify(out) : null;
 }
 
 /** Two edits that draw the same picture. */
@@ -212,18 +236,58 @@ export function dragged(c: Crop, W: number, H: number, hx: number, hy: number, d
 	return towards(c, framed(c, f, [cx, cy], fw, fh), W, H);
 }
 
+/** The curve through points, its light out (0 to 255) at each light in: its
+ *  definition, the engine's points.table (edit.md, "Curves"). */
+export function curveTable(points: Points): Float32Array {
+	const last = points.length - 1;
+	const x = points.map((p) => p[0]), y = points.map((p) => p[1]);
+	const rise = Array.from({ length: last }, (_, i) => (y[i + 1] - y[i]) / (x[i + 1] - x[i]));
+	const slope = x.map((_, i) => {
+		if (!i || i === last) return rise[0];
+		const a = x[i] - x[i - 1], b = x[i + 1] - x[i];
+		const mean = (rise[i - 1] * b + rise[i] * a) / (a + b);
+		return (Math.sign(rise[i - 1]) + Math.sign(rise[i])) * Math.min(Math.abs(rise[i - 1]), Math.abs(rise[i]), Math.abs(mean) / 2);
+	});
+	if (last > 1) {
+		slope[0] = (3 * rise[0] - slope[1]) / 2;
+		slope[last] = (3 * rise[last - 1] - slope[last - 1]) / 2;
+	}
+	let k = 0;
+	return Float32Array.from({ length: 256 }, (_, i) => {
+		const at = Math.min(Math.max(i, x[0]), x[last]);
+		while (k < last - 1 && at > x[k + 1]) k++;
+		const h = x[k + 1] - x[k], u = (at - x[k]) / h, v = 1 - u;
+		return v * v * (1 + 2 * u) * y[k] + u * u * (3 - 2 * u) * y[k + 1] + h * u * v * (v * slope[k] - u * slope[k + 1]);
+	});
+}
+
+/** The curves on their way from one set to another, share 0 to 1: a preset at less than its full strength. */
+export function curvesBetween(from: Curves | undefined, to: Curves | undefined, share: number): Curves | undefined {
+	if (share === 0 || share === 1) return share ? to : from;
+	const out: Curves = {};
+	for (const c of channels) {
+		const a = from?.[c] ?? straight, b = to?.[c] ?? straight;
+		const all = [...new Set([...a, ...b].map((p) => p[0]))].sort((m, n) => m - n);
+		// shortcut: two curves of more points together than one may have keep those of the one gone to.
+		const xs = all.length > mostPoints ? b.map((p) => p[0]) : all;
+		const [ta, tb] = [curveTable(a), curveTable(b)];
+		out[c] = xs.map((x) => [x, Math.round(ta[x] + (tb[x] - ta[x]) * share)]);
+	}
+	return bent(out);
+}
+
 // The shader: docs/edit.md, "The order", a to h, each px of what is drawn.
 /** The weights of light in R, G, B: the shader's W. */
 const light: [number, number, number] = [0.2126, 0.7152, 0.0722];
 const fragment = `#version 300 es
 precision highp float;
-uniform sampler2D photo, base;
+uniform sampler2D photo, base, curves;
 uniform vec2 size, frameSize;
 uniform mat3 toPhoto, toFrame;
 uniform float v[13];
 uniform vec3 gain, mix;
 uniform float stops, white, height, steep, sharpen;
-uniform bool cropping, greyFirst;
+uniform bool cropping, greyFirst, curved;
 out vec4 color;
 const vec3 W = vec3(${light.join(', ')});
 float lin(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
@@ -258,6 +322,13 @@ float curve(float e) {
 	}
 	return end(1.0 - end(1.0 - e, -v[4], 0.54), v[5], 0.46);
 }
+// The curve in a row of curves, all's the first, at e: straight between its 256 values.
+float bend(int row, float e) {
+	float t = 255.0 * clamp(e, 0.0, 1.0);
+	int i = min(int(t), 254);
+	float a = texelFetch(curves, ivec2(i, row), 0).r, b = texelFetch(curves, ivec2(i + 1, row), 0).r;
+	return (a + (b - a) * (t - float(i))) / 255.0;
+}
 float lift(float m) {
 	m = max(m, 4.0 / 2049.0);
 	if (m >= white) return 1.0;
@@ -282,6 +353,7 @@ void main() {
 	for (int i = 0; i < 3; i++) e[i] = enc(lin(c[i]) * gain[i]);
 	if (v[2] != 0.0 || v[3] != 0.0) e *= lift(max(max(e.r, e.g), e.b));
 	e = vec3(curve(e.r), curve(e.g), curve(e.b));
+	if (curved) for (int i = 0; i < 3; i++) e[i] = bend(0, bend(i + 1, e[i]));
 	if (v[10] != 0.0) {
 		vec2 b = texture(base, uv).rg;
 		float d = dot(W, c) - (greyFirst ? b.r + (b.g - b.r) * v[9] : b.r), m = dot(W, e);
@@ -393,10 +465,13 @@ export class Developer {
 	private program: WebGLProgram;
 	private photo: WebGLTexture;
 	private base: WebGLTexture;
+	private curves: WebGLTexture;
 	private where = new Map<string, WebGLUniformLocation | null>();
 	private img?: CanvasImageSource;
 	/** What Clarity's base was made for: the photo's mix, null for none yet. */
 	private baseFor: string | null = null;
+	/** The curves in their texture. */
+	private curvesOf?: Curves;
 	W = 0;
 	H = 0;
 
@@ -424,8 +499,10 @@ export class Developer {
 		gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
 		this.photo = gl.createTexture()!;
 		this.base = gl.createTexture()!;
+		this.curves = gl.createTexture()!;
 		gl.uniform1i(this.at('photo'), 0);
 		gl.uniform1i(this.at('base'), 1);
+		gl.uniform1i(this.at('curves'), 2);
 	}
 
 	/** The GPU's memory given back: the browser keeps only a few contexts. */
@@ -482,6 +559,41 @@ export class Developer {
 		this.baseFor = key;
 	}
 
+	/** The curves' tables, one a row, given to the shader when they are others. */
+	private setCurves(curves: Curves) {
+		if (this.curvesOf === curves) return;
+		const gl = this.gl;
+		const rows = new Float32Array(channels.length * 256);
+		channels.forEach((c, i) => rows.set(curveTable(curves[c] ?? straight), i * 256));
+		gl.activeTexture(gl.TEXTURE2);
+		gl.bindTexture(gl.TEXTURE_2D, this.curves);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 256, channels.length, 0, gl.RED, gl.FLOAT, rows);
+		for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+		gl.activeTexture(gl.TEXTURE0);
+		this.curvesOf = curves;
+	}
+
+	/** How many px of the edit's picture are of each value, by curve (all's by their light): what its curves work
+	 *  on, the photo as Exposure to Blacks leave it, within the crop; read off this canvas. */
+	histograms(e: Edit): Record<Channel, number[]> {
+		const adjust = { ...e.adjust };
+		for (const t of ['Clarity', 'Vibrance', 'Sharpen', 'Vignette'] as const) delete adjust[t];
+		// With a mix BlackWhite is drawn first; without, after the curves.
+		if (!e.mix) delete adjust.BlackWhite;
+		this.draw({ ...e, adjust, curves: undefined }, false);
+		const gl = this.gl, { width, height } = this.canvas;
+		const px = new Uint8Array(4 * width * height);
+		gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+		const out = Object.fromEntries(channels.map((c) => [c, Array<number>(256).fill(0)])) as Record<Channel, number[]>;
+		for (let i = 0; i < px.length; i += 4) {
+			out.all[Math.round(light[0] * px[i] + light[1] * px[i + 1] + light[2] * px[i + 2])]++;
+			out.red[px[i]]++;
+			out.green[px[i + 1]]++;
+			out.blue[px[i + 2]]++;
+		}
+		return out;
+	}
+
 	/** Where S is on a canvas cw × ch while cropping: S units a canvas px, and the S of its top left. */
 	cropView(e: Edit, cw: number, ch: number) {
 		const f = frameOf(e.crop, this.W, this.H);
@@ -536,6 +648,8 @@ export class Developer {
 		gl.uniform1f(this.at('white'), enc(stops));
 		// Its mix's, kept while BlackWhite moves, through 0 too.
 		if (v[10]) this.ensureBase(e.mix);
+		gl.uniform1i(this.at('curved'), e.curves ? 1 : 0);
+		if (e.curves) this.setCurves(e.curves);
 		gl.viewport(0, 0, cw, ch);
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT);

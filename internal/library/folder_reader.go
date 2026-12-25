@@ -72,8 +72,13 @@ type Folder struct {
 	// Kept are the files those apps kept beside their photos, copied into
 	// the library's metadata folder with them.
 	Kept []KeptFile
+	// films are the videos those apps kept only a reference movie of: the
+	// film itself is nowhere in the folder.
+	films []film
 	// emit is told how far an app's library is read (progress.Catalog).
 	emit progress.Func
+	// masters are the originals those libraries know, here or not.
+	masters []apertureMaster
 	// aperture3 are the previews of Aperture 3 libraries whose original is
 	// outside them, until the whole folder is read (resolveAperture3).
 	aperture3 []aperture3Preview
@@ -173,6 +178,28 @@ func (f *Folder) appReader(path, root string) func(context.Context, string) erro
 		return func(_ context.Context, dir string) error { return f.readTakeout(dir) }
 	}
 	return nil
+}
+
+// comesFrom is whether the app library that path is in comes in: one of its
+// photos does (in), or it has none.
+func (f Folder) comesFrom(path string, in map[string]bool) bool {
+	lib, _ := f.appOf(path)
+	has := false
+	for _, item := range f.Items {
+		if its, ok := f.appOf(item.Path); ok && its == lib {
+			if in[item.Path] {
+				return true
+			}
+			has = true
+		}
+	}
+	return !has
+}
+
+// appNamed is the app in whose library path is, "" for none.
+func (f Folder) appNamed(path string) string {
+	lib, _ := f.appOf(path)
+	return lib.App
 }
 
 // appOf is the app library of the folder that path is in, none when it is

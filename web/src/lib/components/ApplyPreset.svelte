@@ -22,7 +22,7 @@
 		if (!picked) return;
 		busy = true;
 		try {
-			const { undo, shown } = await adjustPhotos(photos, picked.adjust);
+			const { undo, shown } = await adjustPhotos(photos, picked);
 			onclose({ name: picked.name, undo, shown });
 		} catch {
 			failed = text.notSaved;

@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -64,34 +64,174 @@ type apertureMaster struct {
 	taken time.Time
 }
 
-// is whether the file at path is that original: of its name, and of its
-// size, or taken at the same second when the size differs (a raw file
+// is whether the file at path, of its name (originals), may be that original:
+// of its size, or taken at the same second when the size differs (a raw file
 // developed, a photo edited elsewhere). A name alone is no proof: camera
-// counters repeat, DSCF0001.JPG on every card.
-//
-// sized: it is of the very size.
-func (m apertureMaster) is(path string) (is, sized bool) {
-	if !strings.EqualFold(filepath.Base(path), m.name) {
-		return false, false
+// counters repeat, DSCF0001.JPG on every card; and the picture has the last
+// word (Hashes.picturesOf). For a file of another name see originals.of.
+func (m apertureMaster) is(path string) bool {
+	switch m.dated(path) {
+	case sameSecond:
+		return true
+	case another:
+		return m.sized(sizeOf(path)) && !isRaw(path)
 	}
-	if m.sized(sizeOf(path)) {
-		return true, true
+	return m.sized(sizeOf(path))
+}
+
+// renamed is whether the file at path has another name.
+func (m apertureMaster) renamed(path string) bool {
+	return !strings.EqualFold(filepath.Base(path), m.name)
+}
+
+// isRaw is whether path is a raw file, whose size says nothing: a camera's
+// are all of one.
+func isRaw(path string) bool { return kindOf(path) == "raw" }
+
+// originals are files, by number, that may be an app's originals: by the
+// names (lower case) it may know them by, and by size; with the masters the
+// app knew (knew), by size.
+type originals struct {
+	named   map[string][]int
+	sized   map[int64][]int
+	names   map[int][]string
+	masters map[int64][]apertureMaster
+}
+
+func newOriginals() originals {
+	return originals{map[string][]int{}, map[int64][]int{}, map[int][]string{}, map[int64][]apertureMaster{}}
+}
+
+// add puts in the file i, of names and bytes.
+func (o originals) add(i int, bytes int64, names ...string) {
+	for _, name := range names {
+		name = strings.ToLower(name)
+		o.named[name], o.names[i] = append(o.named[name], i), append(o.names[i], name)
 	}
+	o.sized[bytes] = append(o.sized[bytes], i)
+}
+
+// knew has the app know m.
+func (o originals) knew(m apertureMaster) { o.masters[m.size] = append(o.masters[m.size], m) }
+
+// of are the files that may be m: those of its name that are (apertureMaster.is
+// or recorded). With none, the one renamed, an original an app knew twice, by
+// its name and by one a recovered card gave it: then is of its very size and
+// second, a JPEG, whose size tells it from any other, and nothing else is or
+// may be: no file of another content (content), no other of the app's of that
+// size and second that is not here. Never a name of the same series, which is
+// a burst's next frame (series).
+func (o originals) of(m apertureMaster, is, sameTime func(i int) bool, content func(i int) string) []int {
+	var out []int
+	for _, i := range o.named[m.name] {
+		if is(i) {
+			out = append(out, i)
+		}
+	}
+	if len(out) > 0 || m.size <= 0 || m.taken.IsZero() {
+		return out
+	}
+	for _, other := range o.masters[m.size] {
+		if other.name != m.name && len(o.named[other.name]) == 0 && (other.taken.IsZero() || other.taken.Equal(m.taken)) {
+			return nil
+		}
+	}
+	for _, i := range o.sized[m.size] {
+		if !sameTime(i) {
+			continue
+		}
+		for _, name := range o.names[i] {
+			if !isJPEG(name) || series(name) == series(m.name) {
+				return nil
+			}
+		}
+		out = append(out, i)
+	}
+	if len(out) > 1 {
+		first := content(out[0])
+		if first == "" || slices.ContainsFunc(out[1:], func(i int) bool { return content(i) != first }) {
+			return nil
+		}
+	}
+	return out
+}
+
+func isJPEG(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".jpg" || ext == ".jpeg"
+}
+
+// series is name with its numbers taken out: a camera's names differ by them
+// alone.
+func series(name string) string { return digits.ReplaceAllString(strings.ToLower(name), "#") }
+
+var digits = regexp.MustCompile(`[0-9]+`)
+
+// moment is what the date of a file says beside the original's.
+type moment int
+
+const (
+	notSaid moment = iota // one of the two is not known
+	sameSecond
+	another
+)
+
+// recorded is is of a photo of the library, of the original's name, as the
+// catalog says it: its file, its bytes and when it was taken.
+func (m apertureMaster) recorded(path string, bytes int64, taken time.Time) bool {
+	return !m.taken.IsZero() && taken.Equal(m.taken) || m.sized(bytes) && !(isRaw(path) && m.dated(path) == another)
+}
+
+// dated is whether the file at path was taken when the original was, by what
+// its camera wrote.
+func (m apertureMaster) dated(path string) moment {
 	when, _, ok := cameraDate(path)
-	return ok && !m.taken.IsZero() && when.Equal(m.taken), false
+	switch {
+	case !ok || m.taken.IsZero():
+		return notSaid
+	case when.Equal(m.taken):
+		return sameSecond
+	}
+	return another
 }
 
 // sized is whether a file of bytes is of the original's very size.
-func (m apertureMaster) sized(bytes int64) bool { return bytes == m.size }
+func (m apertureMaster) sized(bytes int64) bool { return m.size > 0 && bytes == m.size }
 
 // aperture3Preview is a preview read in an Aperture 3 library whose
-// original is not in it: it comes in when the original is nowhere in the
-// folder read (resolveAperture3), as the only copy.
+// original is not in it, or is shown there otherwise than as its file:
+// resolveAperture3 says whether it comes in.
 type aperture3Preview struct {
-	item   Item
+	path string
+	kept KeptFile
+	of   *aperture3Original
+	// marks are what its own version says, of the photo's versions the one
+	// this is the picture of.
+	marks apertureMarks
+	// original: the path of its original in the library's own Masters; ""
+	// when that is elsewhere, to be found.
+	original string
+	// film: it is a reference movie, which holds no pictures of its own: it
+	// never comes in, with its original or without (Folder.films).
+	film *movieFacts
+}
+
+// item is p as a photo of its own. speaks: it is what its original is shown
+// as; another version's picture gives it no edit.
+func (p aperture3Preview) item(app string, speaks bool) Item {
+	m := p.marks
+	m.heart, m.rejected = p.of.marks.heart, p.of.marks.rejected
+	of := previewOf{apertureMaster: p.of.apertureMaster, rotation: p.marks.rotation, look: p.marks.look, speaks: speaks, app: app, adjusted: m.adjusted()}
+	return Item{Path: p.path, Capture: p.of.capture, Albums: p.of.albums, Marks: m.marks(), preview: &of, described: m.drawn(), version: m.saying(), adjusted: of.adjusted}
+}
+
+// film is a video an Aperture 3 library knew, of which it has a reference
+// movie: how it is known, and what its version says of it.
+type film struct {
+	facts  movieFacts
 	master apertureMaster
-	kept   KeptFile
-	marks  apertureMarks
+	path   string // of the reference movie
+	says   Item
 }
 
 // readAperture3 adds to f the photos of the Aperture 3 library at dir: the
@@ -113,6 +253,7 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 	into := strings.ReplaceAll(strings.ToLower(app), " ", "-") + "/" + filepath.Base(dir) + "-" + versions.id
 	byPath := map[string]*aperture3Original{}
 	for _, o := range originals {
+		f.masters = append(f.masters, o.apertureMaster)
 		if o.managed != "" {
 			byPath[o.managed] = o
 		}
@@ -120,8 +261,8 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 	// What is counted is what is read: the originals here and the
 	// previews of those elsewhere.
 	of := len(byPath)
-	for _, o := range versions.originals {
-		if o.managed == "" {
+	for _, v := range versions.known {
+		if v.of.managed == "" {
 			of++
 		}
 	}
@@ -155,22 +296,28 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 					return nil
 				}
 				item.Capture, item.Albums = o.capture, o.albums
-				o.marks.give(&item)
+				o.marks.unjudged().give(&item)
 			}
 			f.Items = append(f.Items, item)
 		case part == "Previews" && !strings.HasPrefix(entry.Name(), "thumb_"):
-			o := versions.originals[filepath.Base(filepath.Dir(path))]
-			if o == nil || o.trashed || o.managed != "" && exists(filepath.Join(dir, "Masters", filepath.FromSlash(o.managed))) {
-				// A version unknown, or its original here: its preview is
-				// Aperture's own, kept.
+			v := versions.known[filepath.Base(filepath.Dir(path))]
+			original := ""
+			if v != nil && v.of.managed != "" {
+				if original = filepath.Join(dir, "Masters", filepath.FromSlash(v.of.managed)); !exists(original) {
+					original = ""
+				}
+			}
+			if v == nil || v.of.trashed || original != "" && v.marks.look == nil {
+				// A version unknown, or its original here and shown as it
+				// is: its preview is Aperture's own, kept.
 				f.Kept = append(f.Kept, kept)
 				return nil
 			}
-			f.aperture3 = append(f.aperture3, aperture3Preview{
-				item: Item{Path: path, Capture: o.capture, Albums: o.albums, Marks: o.marks.marks(),
-					preview: &previewOf{o.apertureMaster, o.marks.rotation, o.marks.look, o.marks.version}, described: o.marks.drawn()},
-				master: o.apertureMaster, kept: kept, marks: o.marks,
-			})
+			p := aperture3Preview{path: path, kept: kept, of: v.of, marks: v.marks, original: original}
+			if m, ok := movieOf(path); ok && m.elsewhere {
+				p.film = &m
+			}
+			f.aperture3 = append(f.aperture3, p)
 		default:
 			f.Kept = append(f.Kept, kept)
 			return nil
@@ -184,77 +331,177 @@ func (f *Folder) readAperture3(ctx context.Context, dir string) error {
 // resolveAperture3 takes in, of the previews of the folder's Aperture 3
 // libraries, those whose original is nowhere in the folder: in their
 // library's Masters or anywhere outside the libraries, by its name and its
-// size or date (apertureMaster.is), and its picture (glances.same). The
-// others are kept with the library's files; an original found, given no
-// marks, takes those of its version.
+// size or date (apertureMaster.is), and its picture (Hashes.picturesOf). An
+// original found takes what its version says, the marks and the albums, and
+// is shown as an edit draws it (Hashes.asDrawn); its preview is kept with
+// the library's files, or comes in beside it when no edit draws what the app
+// did (previewOf.stands). Of several versions' previews one speaks: the
+// version the app showed, or the first here. A reference movie is kept whatever is found: its
+// original is told by its frame and length (movieFacts.filmOf), having no
+// picture to compare, and one nowhere in the folder is f.films'.
 func (f *Folder) resolveAperture3(ctx context.Context, hashes Hashes) {
 	if len(f.aperture3) == 0 {
 		return
 	}
-	items, others := map[string][]int{}, map[string][]string{}
-	for i, item := range f.Items {
-		name := strings.ToLower(filepath.Base(item.Path))
-		items[name] = append(items[name], i)
+	// The items, and after them the files that are none.
+	files := make([]string, 0, len(f.Items)+len(f.Others))
+	for _, item := range f.Items {
+		files = append(files, item.Path)
 	}
-	for _, path := range f.Others {
-		name := strings.ToLower(filepath.Base(path))
-		others[name] = append(others[name], path)
+	files = append(files, f.Others...)
+	known := newOriginals()
+	for i, path := range files {
+		known.add(i, sizeOf(path), filepath.Base(path))
 	}
-	// Those of its name and size or date, whether of the size, then their
-	// pictures, seen at once.
-	candidates := make([]map[string]bool, len(f.aperture3))
-	var want []sight
+	for _, m := range f.masters {
+		known.knew(m)
+	}
+	speaker := map[*aperture3Original]int{}
 	for n, p := range f.aperture3 {
-		candidates[n] = map[string]bool{}
-		paths := slices.Clone(others[p.master.name])
-		for _, i := range items[p.master.name] {
-			paths = append(paths, f.Items[i].Path)
-		}
-		for _, path := range paths {
-			if is, sized := p.master.is(path); is {
-				candidates[n][path] = sized
-				want = append(want, sight{path: p.item.Path}, sightOf(path, p.marks.look))
-			}
+		shown := p.marks.version == p.of.marks.version
+		// Of an original that is here with nothing to draw, no preview came
+		// this far but another version's: it speaks for itself.
+		if _, there := speaker[p.of]; shown || !there && p.original == "" {
+			speaker[p.of] = n
 		}
 	}
-	seen := hashes.glance(ctx, want, &f.compared, f.emit)
+	speaks := func(n int) bool {
+		first, there := speaker[f.aperture3[n].of]
+		return there && first == n
+	}
+	var candidates []candidate
+	candidateOf := func(p aperture3Preview, path string) candidate {
+		return candidate{preview: p.path, original: path, master: p.of.apertureMaster, look: lookOr(p.marks.look), renamed: p.of.renamed(path)}
+	}
+	may := make([][]int, len(f.aperture3)) // the files each one's original may be
+	for n, p := range f.aperture3 {
+		if p.original != "" || p.film != nil {
+			may[n] = known.named[p.of.name]
+			continue
+		}
+		may[n] = known.of(p.of.apertureMaster,
+			func(i int) bool { return p.of.is(files[i]) },
+			func(i int) bool { return p.of.dated(files[i]) == sameSecond },
+			func(i int) string { hash, _ := hashOf(files[i]); return hash })
+		for _, i := range may[n] {
+			candidates = append(candidates, candidateOf(p, files[i]))
+		}
+	}
+	alike := hashes.picturesOf(ctx, candidates, &f.compared, f.emit)
+	one := onePhoto(alike)
+	// The items each preview's original is, and those to hold it against.
+	its := make([][]int, len(f.aperture3))
+	found := make([]bool, len(f.aperture3))
+	var drawings []drawing
 	for n, p := range f.aperture3 {
 		is := func(path string) bool {
-			sized, matched := candidates[n][path]
-			return matched && seen.same(sight{path: p.item.Path}, sightOf(path, p.marks.look), sized)
+			switch {
+			case p.original != "":
+				return path == p.original
+			case p.film != nil:
+				return p.film.filmOf(path, p.of.apertureMaster)
+			}
+			return one[originalOf{path, p.of.apertureMaster}]
 		}
-		found := slices.ContainsFunc(others[p.master.name], is)
-		for _, i := range items[p.master.name] {
-			if !is(f.Items[i].Path) {
+		found[n] = p.original != ""
+		for _, i := range may[n] {
+			if !is(files[i]) {
 				continue
 			}
-			found = true
-			if f.Items[i].Marks == (AppMarks{}) && f.Items[i].later == nil {
-				p.marks.give(&f.Items[i])
+			found[n] = true
+			if i < len(files)-len(f.Others) {
+				its[n] = append(its[n], i)
 			}
 		}
-		if found {
-			f.Kept = append(f.Kept, p.kept)
-		} else {
-			f.Items = append(f.Items, p.item)
+		if len(its[n]) > 0 && speaks(n) && p.film == nil {
+			drawings = append(drawings, drawing{p.path, f.Items[its[n][0]].Path, p.marks})
 		}
 	}
-	f.aperture3 = nil
+	drawn := hashes.asDrawn(ctx, drawings, &f.compared, f.emit)
+	// The pictures beside each photo, by its path: one of each version.
+	standing := map[string][]versionSays{}
+	var pictures []Item
+	for n, p := range f.aperture3 {
+		item := p.item(f.appNamed(p.path), speaks(n))
+		switch {
+		case p.film != nil && !found[n]:
+			f.Kept = append(f.Kept, p.kept)
+			if item.version != "" {
+				f.films = append(f.films, film{facts: *p.film, master: p.of.apertureMaster, path: p.path, says: item})
+			}
+			continue
+		case !found[n]:
+			f.Items = append(f.Items, item)
+			continue
+		}
+		beside := false
+		if len(its[n]) > 0 {
+			first := &f.Items[its[n][0]]
+			v, judged := drawn[[2]string{p.path, first.Path}]
+			g := versionSays{version: item.version, adjusted: item.adjusted}
+			beside = p.film == nil && item.preview.stands(v, p.original != "" || alike[candidateOf(p, first.Path)])
+			if beside && g.shownBy(standing[first.Path], true) {
+				beside, g.adjusted, judged, v = false, "", true, showing{}
+			}
+			if beside {
+				standing[first.Path] = append(standing[first.Path], g)
+				taken, _, _ := cameraDate(first.Path)
+				pictures = append(pictures, item.besideIts(f.appNamed(p.path), first.Path, taken))
+			}
+			marks := p.marks
+			marks.heart, marks.rejected = p.of.marks.heart, p.of.marks.rejected
+			if judged {
+				marks = marks.shownAs(v)
+			}
+			for _, i := range its[n] {
+				f.Items[i].says(marks, item, g.adjusted, p.original != "" && speaks(n))
+			}
+		}
+		if !beside {
+			f.Kept = append(f.Kept, p.kept)
+		}
+	}
+	f.Items, f.aperture3 = append(f.Items, pictures...), nil
 }
 
-// onlyPreview is whether path, an item of f, is the preview of an
-// Apple app's library: the only copy of a photo.
-func (f Folder) onlyPreview(path string) bool {
-	lib, ok := f.appOf(path)
-	part, _, _ := strings.Cut(relativeTo(lib.Root, path), "/")
-	return ok && lib.App != GoogleTakeout && part == "Previews"
+// lookOr is look, or the zero one for none.
+func lookOr(look *edit.Look) edit.Look {
+	if look == nil {
+		return edit.Look{}
+	}
+	return *look
 }
 
-// aperture3Versions are an Aperture 3 library's originals by its versions'
-// ids, and the database's own id.
+// union is list with those of more it has not.
+func union(list, more []string) []string {
+	for _, s := range more {
+		if !slices.Contains(list, s) {
+			list = append(slices.Clip(list), s)
+		}
+	}
+	return list
+}
+
+// onlyPreview is whether item, one of f's, is the preview of an Apple app's
+// library with no original beside it: the only copy of a photo.
+func (f Folder) onlyPreview(item Item) bool {
+	lib, ok := f.appOf(item.Path)
+	part, _, _ := strings.Cut(relativeTo(lib.Root, item.Path), "/")
+	return ok && item.beside == "" && lib.App != GoogleTakeout && part == "Previews"
+}
+
+// aperture3Versions are an Aperture 3 library's versions by their ids, and
+// the database's own id.
 type aperture3Versions struct {
-	originals map[string]*aperture3Original
-	id        string
+	known map[string]*aperture3Version
+	id    string
+}
+
+// aperture3Version is a version of an original: its own turn, look and
+// words, whatever version the app showed the photo as.
+type aperture3Version struct {
+	of    *aperture3Original
+	marks apertureMarks
 }
 
 // readAperture3DB reads the database of the Aperture 3 library at dir,
@@ -263,7 +510,7 @@ type aperture3Versions struct {
 // own albums and folders (Last Import, Trash) are its "magic" ones; a
 // version in its Trash is none.
 func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error) {
-	v := aperture3Versions{originals: map[string]*aperture3Original{}}
+	v := aperture3Versions{known: map[string]*aperture3Version{}}
 	db, err := sql.Open("sqlite", catalogDSN(aperture3DB(dir), "mode=ro&immutable=1"))
 	if err != nil {
 		return nil, v, err
@@ -362,20 +609,21 @@ func readAperture3DB(dir string) ([]*aperture3Original, aperture3Versions, error
 			continue
 		}
 		o.trashed = false
-		v.originals[version.String] = o
 		given := apertureVersion{UUID: version.String, Rating: int(rating.Int64), Flagged: flagged.Bool, Original: original.Bool}
 		if rotation.Valid {
 			given.Rotation = new(int(rotation.Int64))
 		}
+		d := words[id]
+		// 0, 0 is where Aperture puts a photo with no place.
+		if lat.Valid && lon.Valid && (lat.Float64 != 0 || lon.Float64 != 0) {
+			d.Latitude, d.Longitude = &lat.Float64, &lon.Float64
+		}
+		d.Adjustments = adjustments[version.String]
+		own := apertureMarks{rotation: given.Rotation, version: version.String, described: &d,
+			look: apertureLook(d.Adjustments, float64(width.Int64), float64(height.Int64))}
+		v.known[version.String] = &aperture3Version{o, own}
 		if o.marks.add(given); o.marks.version == version.String {
-			d := words[id]
-			// 0, 0 is where Aperture puts a photo with no place.
-			if lat.Valid && lon.Valid && (lat.Float64 != 0 || lon.Float64 != 0) {
-				d.Latitude, d.Longitude = &lat.Float64, &lon.Float64
-			}
-			d.Adjustments = adjustments[version.String]
-			o.marks.look, d.Applied = apertureLook(d.Adjustments, float64(width.Int64), float64(height.Int64))
-			o.marks.described = &d
+			o.marks.look, o.marks.described = own.look, own.described
 		}
 		if when := cocoaTime(date.Float64); o.capture.Source == NoDate && date.Valid && when.After(cocoaZero) {
 			o.capture = apertureDate(apertureVersion{Date: when, Zone: zone.String}, zones)
@@ -446,87 +694,6 @@ func aperture3Adjustments(db *sql.DB) (map[string][]Adjustment, error) {
 		out[version.String] = append(out[version.String], a)
 	}
 	return out, rows.Err()
-}
-
-// apertureLook is how an edit draws a version's adjustments on its file's
-// picture of w by h px as its camera wrote it, before its own EXIF
-// orientation (apertureMarks.drawnOn turns it upright); nil when there are
-// none to; ok is false when one is on that no edit draws as Aperture did.
-// Each was measured against Aperture's own previews of a library of 2013:
-//
-//   - Straighten (inputRotation, degrees anticlockwise) tilts the picture
-//     and keeps of it the largest frame of its shape; the edit's tilt goes
-//     by half degrees, the nearest is taken.
-//   - Crop (inputXOrigin, inputYOrigin, inputWidth, inputHeight) keeps a
-//     frame, in px from the bottom left corner of what the tilt drew: the
-//     whole tilted picture, past its corners.
-//   - Exposure (inputEV) is in stops, the edit's Exposure in quarters of a
-//     hundredth of 4 stops; one that also recovers, brightens or sets the
-//     black point is another curve.
-//   - Black & White (RKChannelMixerOperation of inputType 6) is BlackWhite
-//     with its light mixed of inputRValue, inputGValue and inputBValue
-//     per cent of the linear R, G and B (29.9, 58.7 and 11.4 in most), not
-//     of W's shares.
-//
-// Its raw decoding is no adjustment: this library develops a raw file its
-// own way; nor is one that changes nothing (idle).
-func apertureLook(adjustments []Adjustment, w, h float64) (*edit.Look, bool) {
-	look, drawn := edit.Whole, false
-	look.Aspect = w / h
-	// The tilt's sine and cosine, none until a straighten.
-	sin, cos := 0.0, 1.0
-	cropped := false
-	for _, a := range adjustments {
-		if !a.On || rawDecoding[a.Name] || a.idle() {
-			continue
-		}
-		drawn = true
-		switch a.Name {
-		case "RKStraightenCropOperation":
-			tilt := a.input("inputRotation")
-			if look.Angle = int(math.Round(-2 * tilt)); cropped || look.Angle < -90 || look.Angle > 90 {
-				return nil, false
-			}
-			// The largest frame of the picture's shape the tilt keeps whole.
-			sin, cos = math.Abs(math.Sin(tilt*math.Pi/180)), math.Cos(tilt*math.Pi/180)
-			k := min(w/(w*cos+h*sin), h/(w*sin+h*cos))
-			look.W, look.H = k, k
-		case "RKCropOperation":
-			x, y, cw, ch := a.input("inputXOrigin"), a.input("inputYOrigin"), a.input("inputWidth"), a.input("inputHeight")
-			bw, bh := w*cos+h*sin, w*sin+h*cos
-			if !(x >= 0 && y >= 0 && cw > 0 && ch > 0 && x+cw <= bw+0.5 && y+ch <= bh+0.5) {
-				return nil, false
-			}
-			// Its centre from the tilted picture's, along the tilt, onto
-			// the picture.
-			dx, dy := x+cw/2-bw/2, bh/2-y-ch/2
-			s, c := math.Sincos(math.Pi / 360 * float64(look.Angle))
-			look.X, look.Y = (c*dx+s*dy)/w, (-s*dx+c*dy)/h
-			look.W, look.H = cw/w, ch/h
-			cropped = true
-		case "RKExposureOperation":
-			ev := a.input("inputEV")
-			if a.exposesMore() || !(math.Abs(ev) <= 4) {
-				return nil, false
-			}
-			look.Exposure = int(math.Round(25 * ev))
-		case "RKChannelMixerOperation":
-			look.Mix = [3]float64{a.input("inputRValue") / 100, a.input("inputGValue") / 100, a.input("inputBValue") / 100}
-			if a.input("inputType") != 6 || look.Mix == ([3]float64{}) || !(max(math.Abs(look.Mix[0]), math.Abs(look.Mix[1]), math.Abs(look.Mix[2])) <= 2) {
-				return nil, false
-			}
-		default:
-			return nil, false
-		}
-	}
-	// A master of no size known: nothing is drawn on it.
-	if drawn && !(w > 0 && h > 0) {
-		return nil, false
-	}
-	if !drawn || look == (edit.Look{W: 1, H: 1, Aspect: look.Aspect}) {
-		return nil, true
-	}
-	return &look, true
 }
 
 // aperture3Words are the keywords, title, caption, other IPTC fields and

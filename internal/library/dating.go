@@ -171,18 +171,22 @@ func undatedAs(datings map[string]dating, asked map[string]string) (map[string]C
 	return captures, nil
 }
 
-// said is d as the plan says it, nil when every photo has a date.
-func (d dating) said(group string, asked map[string]string) *GroupDating {
-	if len(d.undated) == 0 {
+// said is d as the plan says it, of the photos the library has not (held):
+// one it has keeps its date. Nil when each of them has a date.
+func (d dating) said(group string, asked map[string]string, held func(path string) bool) *GroupDating {
+	undated := slices.DeleteFunc(slices.Clone(d.undated), held)
+	if len(undated) == 0 {
 		return nil
 	}
-	out := &GroupDating{Undated: len(d.undated), From: d.from(group, asked), Options: []DatingOption{}}
+	out := &GroupDating{Undated: len(undated), From: d.from(group, asked), Options: []DatingOption{}}
 	for _, from := range datingSources {
-		if len(d.by[from]) == 0 {
-			continue
-		}
-		o := DatingOption{From: from, Photos: len(d.by[from])}
-		for _, c := range d.by[from] {
+		o := DatingOption{From: from}
+		for _, p := range undated {
+			c, ok := d.by[from][p]
+			if !ok {
+				continue
+			}
+			o.Photos++
 			if o.First.IsZero() || c.When.Before(o.First) {
 				o.First = c.When
 			}
@@ -191,7 +195,12 @@ func (d dating) said(group string, asked map[string]string) *GroupDating {
 			}
 			o.Year = c.Source.yearOnly()
 		}
-		out.Options = append(out.Options, o)
+		if o.Photos > 0 {
+			out.Options = append(out.Options, o)
+		} else if out.From == from {
+			// It dates only photos already in.
+			out.From = DateFromNone
+		}
 	}
 	return out
 }

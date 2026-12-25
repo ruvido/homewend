@@ -140,6 +140,66 @@ type Item struct {
 	preview *previewOf
 	// described: what its app knew of it beyond its marks (describedSchema).
 	described *Described
+	// version is the app's id of the version that says its marks, its turn
+	// and its edit: given to a photo once (keepGiven); adjusted, its
+	// adjustments (adjustedOf).
+	version, adjusted string
+	// more is what other versions say of the same photo: another of the
+	// app's, or of a second library that knew it (giveKnown).
+	more []Item
+	// beside: it is the preview the app here named drew of a photo in
+	// itself, a picture of its own next to it, as no edit draws the same;
+	// besides, that photo's path when it is in the folder too.
+	beside, besides string
+}
+
+// besideIts is item, a preview, as app's own picture beside its original: a
+// photo like any other, of no preview's record, so neither ever takes the
+// other's place. The heart is the original's; a photo the app rejected is
+// put away whole. It is of the moment its original was taken, zero not known,
+// whatever the app kept: the two are side by side.
+func (item Item) besideIts(app, original string, taken time.Time) Item {
+	item.beside, item.besides = app, original
+	item.preview, item.version, item.adjusted, item.Marks = nil, "", "", AppMarks{Archived: item.Marks.Archived}
+	if !taken.IsZero() {
+		item.Capture.When, item.Capture.Source, item.Capture.clock = taken, FromApp, true
+	}
+	return item
+}
+
+// says adds to item, a photo's own file, what preview, of a version of it,
+// says: marks, its look as it is drawn on it, none when it does not speak
+// for the photo, and its albums. again: in the place of what its own library
+// said of it before the preview was looked at.
+func (item *Item) says(marks apertureMarks, preview Item, adjusted string, again bool) {
+	of := Item{Path: item.Path, Capture: preview.Capture, Albums: preview.Albums}
+	if preview.preview.speaks {
+		marks.give(&of)
+	} else {
+		of.Marks, of.described = marks.marks(), preview.described
+	}
+	of.version, of.adjusted = preview.version, adjusted
+	item.Albums = union(item.Albums, of.Albums)
+	if item.Capture.yields(of.Capture) {
+		item.Capture = of.Capture
+	}
+	if again || item.version == "" {
+		item.Marks, item.later, item.described, item.version, item.adjusted = of.Marks, of.later, of.described, of.version, of.adjusted
+		return
+	}
+	item.more = append(item.more, of)
+}
+
+// name is the name item's file takes in the library: its own, or, of an
+// app's preview beside its original, one that says so; once.
+func (item Item) name() string {
+	base := filepath.Base(item.Path)
+	if item.beside == "" {
+		return base
+	}
+	ext := filepath.Ext(base)
+	says := " (" + item.beside + ")"
+	return strings.TrimSuffix(strings.TrimSuffix(base, ext), says) + says + ext
 }
 
 // AppMarks is what a person set on a photo in another app, as this library
@@ -202,6 +262,14 @@ func (c *Catalog) newMarks(k Key, m AppMarks) (AppMarks, error) {
 		return AppMarks{}, err
 	}
 	m.Favorite, m.Archived = m.Favorite && !p.Favorite, m.Archived && !p.Archived
+	if m.Favorite {
+		// One taken away since stays away.
+		var had bool
+		if err := c.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM marks WHERE profile = ? AND hash = ? AND state = ?)`, k.Profile, k.Hash, Favorite).Scan(&had); err != nil {
+			return AppMarks{}, err
+		}
+		m.Favorite = !had
+	}
 	if m.Turn != 0 || m.Edit != "" {
 		was, turn, err := c.EditOf(k, "")
 		if err != nil {
@@ -306,7 +374,7 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 				result.Undated++
 			}
 
-			home, err = destination(item.Path, key, root, capture, opt, catalog)
+			home, err = destination(item.Path, filepath.Base(item.Path), key, root, capture, opt, catalog)
 			if err != nil {
 				return result, err
 			}
@@ -341,6 +409,9 @@ func Organize(items []Item, root string, catalog *Catalog, opt Options, emit pro
 				}
 			}
 			if err := catalog.noteDescribed(key, item.described); err != nil {
+				return result, err
+			}
+			if err := catalog.keepGiven(key, item.givenBy()); err != nil {
 				return result, err
 			}
 			result.Placed++
@@ -400,15 +471,15 @@ func (result *Organized) fileInAlbums(home string, k Key, albums []string, root 
 	return nil
 }
 
-// destination is where the date of the photo k, at src, says it belongs, with
-// a suffix when another photo already holds that name.
-func destination(src string, k Key, root string, capture Capture, opt Options, catalog *Catalog) (string, error) {
+// destination is where the date of the photo k, at src, says it belongs,
+// called name, with a suffix when another photo already holds that name.
+func destination(src, name string, k Key, root string, capture Capture, opt Options, catalog *Catalog) (string, error) {
 	dir := folderOf(root, capture, opt)
 
 	// Same name, different photo: keep both. Silently overwriting here is how a
 	// library quietly loses pictures. A name is taken when a file holds it, or
 	// when the catalog has promised it to a photo whose move was interrupted.
-	name := filepath.Join(dir, filepath.Base(src))
+	name = filepath.Join(dir, name)
 	for n := 1; ; n++ {
 		target := name
 		if n > 1 {
