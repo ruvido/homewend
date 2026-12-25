@@ -714,15 +714,22 @@ func whatTwoLibrariesSayIsJoined(t *testing.T, oneID bool) {
 func TestABurstsFramesAreTwoPhotos(t *testing.T) {
 	for name, v := range map[string]struct {
 		here, known string
-		more        string // on the disk, or known to Aperture
+		more        string // known to Aperture too, and nowhere
 		black       bool
+		another     string // on the disk, of the same size, second and look
 	}{
-		"a series":             {"DSCF7300.JPG", "DSCF7299.JPG", "", false},
-		"raw":                  {"DSCF7300.RAF", "f0154560.RAF", "", false},
-		"raw, of a series":     {"DSCF7300.RAF", "DSCF7299.RAF", "", false},
-		"another known":        {"DSCF7300.JPG", "f0154560.jpg", "IMG_0001.JPG", false},
-		"nothing to see":       {"DSCF7300.JPG", "f0154560.jpg", "", true},
-		"one photo, recovered": {"DSCF7300.JPG", "f0154560.jpg", "", false},
+		"a series":               {here: "DSCF7300.JPG", known: "DSCF7299.JPG"},
+		"a series, copied":       {here: "DSCF7300.JPG", known: "DSCF7299 copy.jpg"},
+		"a phone's":              {here: "IMG_0001_BURST1.JPG", known: "IMG_0001_BURST2_COVER.jpg"},
+		"both recovered":         {here: "f0154000.JPG", known: "f0154560.jpg"},
+		"raw":                    {here: "DSCF7300.RAF", known: "f0154560.RAF"},
+		"raw, of a series":       {here: "DSCF7300.RAF", known: "DSCF7299.RAF"},
+		"another known":          {here: "DSCF7300.JPG", known: "f0154560.jpg", more: "IMG_0001.JPG"},
+		"another here":           {here: "DSCF7300.JPG", known: "f0154560.jpg", another: "IMG_0001.JPG"},
+		"nothing to see":         {here: "DSCF7300.JPG", known: "f0154560.jpg", black: true},
+		"one photo, recovered":   {here: "DSCF7300.JPG", known: "f0154560.jpg"},
+		"one photo, copied":      {here: "DSCF7300.JPG", known: "DSCF7300 (1).jpg"},
+		"one photo, three names": {here: "DSCF7300.JPG", known: "f0154560.jpg", more: "f0999999.jpg"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
@@ -741,7 +748,13 @@ func TestABurstsFramesAreTwoPhotos(t *testing.T) {
 				}
 			}
 			os.Remove(old)
+			data = append(data, 0)
 			write(t, camera, "fuji/"+v.here, data)
+			if v.another != "" {
+				other := slices.Clone(data)
+				other[len(other)-1] = 1
+				write(t, camera, "fuji/"+v.another, other)
+			}
 			db, err := sql.Open("sqlite", aperture3DB(lib))
 			if err != nil {
 				t.Fatal(err)
@@ -765,9 +778,9 @@ func TestABurstsFramesAreTwoPhotos(t *testing.T) {
 				}
 			}
 			original, frame := Key{hashAt(t, filepath.Join(camera, "fuji", v.here)), "ron"}, Key{hashAt(t, preview[0]), "ron"}
-			one := name == "one photo, recovered"
+			one := strings.HasPrefix(name, "one photo")
 			for i, steps := range [][]string{{both}, {libs[0], camera}, {camera, libs[0]}} {
-				if v.more != "" && i == 1 {
+				if v.more != "" && !one && i == 1 {
 					continue // the camera's folder does not say what Aperture knew
 				}
 				root, catalog := openedAt(t)
@@ -1015,5 +1028,56 @@ func TestADateGivenToAPreviewIsItsOriginals(t *testing.T) {
 		if (strings.HasPrefix(name, "DSCF7101") || strings.HasPrefix(name, "DSCF7102")) && !strings.Contains(says, "ron/1999/05/"+name+" 1999-05-04 12:00:00") {
 			t.Errorf("%s: %s, want the day given", name, says)
 		}
+	}
+}
+
+// A photo deleted for good stays out when its app's library, which knew it by
+// a second name alone, comes by itself.
+func TestADeletedPhotoStaysOutByItsSecondName(t *testing.T) {
+	camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
+	db, err := sql.Open("sqlite", aperture3DB(filepath.Join(libs[0], "aperture #2013 100%.aplibrary")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE RKMaster SET fileName = 'f0154560.jpg' WHERE uuid = 'o7200'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	root, catalog := openedAt(t)
+	importInto(t, camera, root, "0", catalog)
+	k := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7200.JPG")), "ron"}
+	if _, err := catalog.Mark(Trashed, []Key{k}, true); err != nil {
+		t.Fatal(err)
+	}
+	if left, _, err := EmptyTrash(root, filepath.Join(root, "catalog.db"), []Key{k}, math.MaxInt64, anyTurn, plainly, nil); err != nil || len(left) > 0 {
+		t.Fatal(err)
+	}
+	if plan, done := importInto(t, libs[0], root, "1", catalog); plan.Photos != 0 || done.Placed != 0 {
+		t.Errorf("the look brings %d, the copy %d; want none", plan.Photos, done.Placed)
+	}
+}
+
+// A copy of an app's preview among the camera's files, of the original's name
+// and second, takes none of what is the original's.
+func TestACopyOfThePreviewIsNotTheOriginal(t *testing.T) {
+	camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
+	preview, _ := filepath.Glob(filepath.Join(libs[0], "*/Previews/*/*/*/*/*/*"))
+	data, err := os.ReadFile(preview[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = withExif(data, "2013:09:05 11:00:00", data)
+	if err := os.WriteFile(preview[0], data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write(t, camera, "exported/DSCF7200.jpg", data) // read before fuji
+	original := Key{hashAt(t, filepath.Join(camera, "fuji/DSCF7200.JPG")), "ron"}
+	root, catalog := openedAt(t)
+	importInto(t, camera, root, "0", catalog)
+	importInto(t, libs[0], root, "1", catalog)
+	p, err := catalog.Photo(original)
+	albums, _, _ := catalog.About(original)
+	if err != nil || !p.Favorite || len(albums) == 0 {
+		t.Errorf("the original: heart %v, albums %v, %v; want both", p.Favorite, albums, err)
 	}
 }

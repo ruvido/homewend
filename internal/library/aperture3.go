@@ -115,35 +115,40 @@ func (o originals) add(i int, bytes int64, names ...string) {
 func (o originals) knew(m apertureMaster) { o.masters[m.size] = append(o.masters[m.size], m) }
 
 // of are the files that may be m: those of its name that are (apertureMaster.is
-// or recorded). With none, the one renamed, an original an app knew twice, by
-// its name and by one a recovered card gave it: then is of its very size and
-// second, a JPEG, whose size tells it from any other, and nothing else is or
-// may be: no file of another content (content), no other of the app's of that
-// size and second that is not here. Never a name of the same series, which is
-// a burst's next frame (series).
+// or recorded), of its very size alone when one is: another of the name and
+// second is a copy made elsewhere, the app's own preview too. With none, the
+// one renamed, an original an app knew twice (secondName): then is of its very
+// size and second, a JPEG, whose size tells it from any other, and nothing
+// else is or may be: no file of another content (content), no other of the
+// app's of that size and second that is not here, unless by one more name of
+// that file.
 func (o originals) of(m apertureMaster, is, sameTime func(i int) bool, content func(i int) string) []int {
-	var out []int
+	var out, sized []int
 	for _, i := range o.named[m.name] {
 		if is(i) {
 			out = append(out, i)
+			if m.size > 0 && slices.Contains(o.sized[m.size], i) {
+				sized = append(sized, i)
+			}
 		}
+	}
+	if len(sized) > 0 {
+		return sized
 	}
 	if len(out) > 0 || m.size <= 0 || m.taken.IsZero() {
 		return out
-	}
-	for _, other := range o.masters[m.size] {
-		if other.name != m.name && len(o.named[other.name]) == 0 && (other.taken.IsZero() || other.taken.Equal(m.taken)) {
-			return nil
-		}
 	}
 	for _, i := range o.sized[m.size] {
 		if !sameTime(i) {
 			continue
 		}
-		for _, name := range o.names[i] {
-			if !isJPEG(name) || series(name) == series(m.name) {
-				return nil
-			}
+		second := func(name string) bool {
+			return slices.ContainsFunc(o.names[i], func(its string) bool { return secondName(name, its) })
+		}
+		if !second(m.name) || slices.ContainsFunc(o.masters[m.size], func(other apertureMaster) bool {
+			return other.name != m.name && len(o.named[other.name]) == 0 && (other.taken.IsZero() || other.taken.Equal(m.taken)) && !second(other.name)
+		}) {
+			return nil
 		}
 		out = append(out, i)
 	}
@@ -156,16 +161,29 @@ func (o originals) of(m apertureMaster, is, sameTime func(i int) bool, content f
 	return out
 }
 
+// secondName is whether a JPEG called a may be the one called b under another
+// name: one of the two as a program that recovers cards names what it finds,
+// f and its place, or as a copy made of the other in its folder. The frames of
+// a burst are named neither way.
+func secondName(a, b string) bool {
+	if !isJPEG(a) || !isJPEG(b) {
+		return false
+	}
+	stem := func(name string) string { return strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))) }
+	a, b = stem(a), stem(b)
+	copied := func(a, b string) bool { return copySuffix.ReplaceAllString(a, "") == b && a != b }
+	return recovered.MatchString(a) != recovered.MatchString(b) || copied(a, b) || copied(b, a)
+}
+
+var (
+	recovered  = regexp.MustCompile(`^f[0-9]{7,}$`)
+	copySuffix = regexp.MustCompile(`( [0-9]+| \([0-9]+\)| copy( [0-9]+)?)$`)
+)
+
 func isJPEG(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
 	return ext == ".jpg" || ext == ".jpeg"
 }
-
-// series is name with its numbers taken out: a camera's names differ by them
-// alone.
-func series(name string) string { return digits.ReplaceAllString(strings.ToLower(name), "#") }
-
-var digits = regexp.MustCompile(`[0-9]+`)
 
 // moment is what the date of a file says beside the original's.
 type moment int
