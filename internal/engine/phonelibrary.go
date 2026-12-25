@@ -467,12 +467,16 @@ func screenTurn(ctx context.Context, phone Phone) (end func(), err error) {
 }
 
 // PhoneInfo is what a photo's file says, as a phone is told it: its pixels, 0
-// when not known, how long a video lasts, and its camera.
+// when not known, how long a video lasts, its camera and how it was taken.
 type PhoneInfo struct {
 	W      int    `json:"w"`
 	H      int    `json:"h"`
 	MS     int64  `json:"ms,omitempty"`
 	Camera string `json:"camera,omitempty"`
+	library.Shot
+	// App is the messaging app it came through, by the phone's name of it:
+	// "whatsapp"; none when it did not.
+	App string `json:"app,omitempty"`
 	// Dated is where its date comes from (library.DateSource); none when
 	// nobody knows it.
 	Dated string `json:"dated,omitempty"`
@@ -496,7 +500,10 @@ func PhoneInfoOf(ctx context.Context, phone Phone, hash string) (PhoneInfo, erro
 	f.Close()
 	path := filepath.Join(root, filepath.FromSlash(p.Path))
 	is := fileAt(path)
-	out := PhoneInfo{W: is.Width, H: is.Height, Camera: is.Camera}
+	out := PhoneInfo{W: is.Width, H: is.Height, Camera: is.Camera, Shot: is.Shot}
+	if p.Origin.FromMessaging() || p.Origin == library.OriginInstagram {
+		out.App = string(p.Origin)
+	}
 	if !p.Source.Undated() {
 		out.Dated = string(p.Source)
 	}

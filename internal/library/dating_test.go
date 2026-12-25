@@ -174,7 +174,8 @@ func TestASourceOfDatesThatIsNoneIsSaid(t *testing.T) {
 	}
 }
 
-// An editor writes a TIFF's directories after its pixels.
+// An editor writes a TIFF's directories after its pixels, and what they
+// point at.
 func TestATIFFSaysItsDateAfterItsPixels(t *testing.T) {
 	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
 		b := []byte("II")
@@ -190,15 +191,17 @@ func TestATIFFSaysItsDateAfterItsPixels(t *testing.T) {
 			b = order.AppendUint32(order.AppendUint32(b, count), value)
 		}
 		exif := at + 2 + 2*12 + 4
-		text := exif + 2 + 12 + 4
+		text := exif + 2 + 2*12 + 4
 		b = order.AppendUint16(b, 2)
 		entry(0x0110, 2, 5, text+20)
 		entry(tagExifIFD, 4, 1, exif)
 		b = order.AppendUint32(b, 0)
-		b = order.AppendUint16(b, 1)
+		b = order.AppendUint16(b, 2)
 		entry(tagDateTimeOriginal, 2, 20, text)
+		entry(tagFNumber, 5, 1, text+25)
 		b = order.AppendUint32(b, 0)
 		b = append(b, "2013:04:06 13:51:50\x00X100\x00"...)
+		b = order.AppendUint32(order.AppendUint32(b, 28), 10)
 		dir := t.TempDir()
 		write(t, dir, "DSCF4888.tiff", b)
 		path := filepath.Join(dir, "DSCF4888.tiff")
@@ -206,8 +209,8 @@ func TestATIFFSaysItsDateAfterItsPixels(t *testing.T) {
 		if !ok || source != FromEXIF || !when.Equal(time.Date(2013, 4, 6, 13, 51, 50, 0, time.UTC)) {
 			t.Errorf("%v: %v %s %v", order, when, source, ok)
 		}
-		if camera := CameraOf(path); camera != "X100" {
-			t.Errorf("%v: camera %q", order, camera)
+		if camera, shot := CameraOf(path); camera != "X100" || shot.FNumber != 2.8 {
+			t.Errorf("%v: camera %q, f/%v", order, camera, shot.FNumber)
 		}
 	}
 }

@@ -40,8 +40,16 @@ func TestTheCameraAPhotoNames(t *testing.T) {
 		if err := os.WriteFile(path, append([]byte("\xff\xd8\xff\xe1\x00\x00Exif\x00\x00"), tiff...), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := CameraOf(path); got != c.want {
+		if got, _ := CameraOf(path); got != c.want {
 			t.Errorf("%q %q: %q, want %q", c.maker, c.model, got, c.want)
 		}
+	}
+}
+
+// How a photo was taken is read beside its camera, from its Exif directory.
+func TestHowAPhotoWasTaken(t *testing.T) {
+	camera, shot := CameraOf(filepath.Join("testdata", "shot.jpg"))
+	if want := (Shot{FNumber: 2.8, Exposure: 1.0 / 250, ISO: 400, Focal: 23}); camera != "FUJIFILM X-T3" || shot != want {
+		t.Errorf("%q %+v, want FUJIFILM X-T3 %+v", camera, shot, want)
 	}
 }

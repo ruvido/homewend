@@ -567,11 +567,16 @@ func tiffHead(r io.ReaderAt, head []byte) []byte {
 				set(sub)
 				continue
 			}
-			// The texts: the dates, the camera. The rest is the pixels' own.
-			if kind != 2 || count <= 4 || count > 1<<10 {
+			// The texts, the dates and the camera, and the rationals, how it
+			// was taken. The rest is the pixels' own.
+			size := int(count)
+			if kind == 5 {
+				size *= 8
+			}
+			if (kind != 2 || count <= 4) && kind != 5 || count > 1<<10 {
 				continue
 			}
-			text := make([]byte, count)
+			text := make([]byte, size)
 			if _, err := r.ReadAt(text, int64(value)); err != nil {
 				continue
 			}
@@ -850,26 +855,74 @@ func exifThumbnail(path string) []byte {
 	return head[at : at+size]
 }
 
+// Shot is how a photo was taken, as its EXIF says: each 0 when it does not
+// say.
+type Shot struct {
+	FNumber float64 `json:"fnumber,omitempty"`
+	// Exposure in seconds, 0.004 for 1/250.
+	Exposure float64 `json:"exposure,omitempty"`
+	ISO      int     `json:"iso,omitempty"`
+	// Focal length in millimetres.
+	Focal float64 `json:"focal,omitempty"`
+}
+
+// The tags of Shot, in the Exif directory.
+const (
+	tagExposureTime = 0x829a
+	tagFNumber      = 0x829d
+	tagISO          = 0x8827
+	tagFocalLength  = 0x920a
+)
+
 // CameraOf is the camera that took the photo at path, "FUJIFILM X-T3": the
-// make and the model its EXIF names, the make once; "" when it does not say.
-func CameraOf(path string) string {
+// make and the model its EXIF names, the make once, "" when it does not say;
+// and how it was taken. Its EXIF is read once.
+func CameraOf(path string) (string, Shot) {
 	var maker, model string
+	var shot Shot
 	var exif *heic.Exif
 	if IsHEIC(path) {
 		exif = heicExif(path)
 	}
 	if exif != nil {
 		maker, model = exif.Make, exif.Model
+		shot = Shot{FNumber: exif.FNumber, Exposure: exif.ExposureTime, ISO: exif.ISOSpeed, Focal: exif.FocalLength}
 	} else if head, tiff, order, ok := exifHead(path); ok {
 		ifd0 := int(order.Uint32(head[tiff+4 : tiff+8]))
 		maker, _ = readTag(head, tiff, ifd0, 0x010f, order)
 		model, _ = readTag(head, tiff, ifd0, 0x0110, order)
+		if sub := subIFD(head, tiff, ifd0, order); sub > 0 {
+			shot.FNumber = readRational(head, tiff, sub, tagFNumber, order)
+			shot.Exposure = readRational(head, tiff, sub, tagExposureTime, order)
+			shot.ISO, _ = readShort(head, tiff, sub, tagISO, order)
+			shot.Focal = readRational(head, tiff, sub, tagFocalLength, order)
+		}
 	}
 	maker, model = printed(maker), printed(model)
 	if len(model) >= len(maker) && strings.EqualFold(model[:len(maker)], maker) {
-		return model
+		return model, shot
 	}
-	return strings.TrimSpace(maker + " " + model)
+	return strings.TrimSpace(maker + " " + model), shot
+}
+
+// readRational is the first unsigned rational of a tag, 0 when there is none
+// or it divides by 0.
+func readRational(data []byte, tiff, ifd int, want uint16, order binary.ByteOrder) float64 {
+	var found float64
+	eachEntry(data, tiff, ifd, order, func(tag, kind uint16, count uint32, at int) bool {
+		if tag != want || kind != 5 || count == 0 { // 5 = RATIONAL, always pointed at
+			return false
+		}
+		valueAt := tiff + int(order.Uint32(data[at+8:at+12]))
+		if valueAt < 0 || valueAt > len(data)-8 {
+			return true
+		}
+		if d := order.Uint32(data[valueAt+4:]); d != 0 {
+			found = float64(order.Uint32(data[valueAt:])) / float64(d)
+		}
+		return true
+	})
+	return found
 }
 
 // printed is an EXIF text to its first NUL, without what cannot be shown.

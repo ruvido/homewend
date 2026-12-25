@@ -4,10 +4,15 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/synctest"
+
+	"github.com/ruvido/homewend/internal/library"
 )
 
 // turnsRun asks turns for phones, in a bubble with the turns cleared and room
@@ -136,4 +141,35 @@ func TestAnotherPhonesPictureGoesBeforeScreenCopies(t *testing.T) {
 			t.Errorf("%d made, %d of them ron's screen copies; want ann's picture and two copies", len(r.began), l.screens)
 		}
 	})
+}
+
+// A phone is told how a photo was taken, and the messaging app one came
+// through.
+func TestAPhoneIsToldHowAPhotoCame(t *testing.T) {
+	config(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	shot, err := os.ReadFile(filepath.Join("..", "library", "testdata", "shot.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := Phone{ID: "p1", Name: "Pixel", Profile: "ron"}
+	info := func(name string, data []byte) PhoneInfo {
+		hash := hashText(string(data))
+		if _, err := ReceivePhoto(context.Background(), phone, hash, name, int64(len(data)), bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := PhoneInfoOf(context.Background(), phone, hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := info("DSCF0001.jpg", shot); got.Camera != "FUJIFILM X-T3" || got.Shot != (library.Shot{FNumber: 2.8, Exposure: 1.0 / 250, ISO: 400, Focal: 23}) || got.App != "" {
+		t.Errorf("camera photo %+v", got)
+	}
+	if got := info("IMG-20240101-WA0001.jpg", []byte("chat")); got.App != "whatsapp" {
+		t.Errorf("WhatsApp photo %+v, want app whatsapp", got)
+	}
 }

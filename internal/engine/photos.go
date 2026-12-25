@@ -1223,6 +1223,8 @@ type PhotoFile struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Camera string `json:"camera"`
+	// How it was taken: not shown yet.
+	library.Shot `json:"-"`
 }
 
 // FileOf reads them from the photo's file: asked only when they are shown.
@@ -1240,7 +1242,7 @@ func FileOf(k library.Key) (PhotoFile, error) {
 func fileAt(path string) PhotoFile {
 	var f PhotoFile
 	f.Width, f.Height = thumb.Dimensions(path)
-	f.Camera = library.CameraOf(path)
+	f.Camera, f.Shot = library.CameraOf(path)
 	return f
 }
 
