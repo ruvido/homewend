@@ -53,3 +53,31 @@ func TestHowAPhotoWasTaken(t *testing.T) {
 		t.Errorf("%q %+v, want FUJIFILM X-T3 %+v", camera, shot, want)
 	}
 }
+
+// Some writers give ISO as a LONG, and the exposure and the aperture as
+// signed rationals: they are read alike.
+func TestHowAPhotoWasTakenInOtherTypes(t *testing.T) {
+	le := binary.LittleEndian
+	entry := func(b []byte, tag, kind uint16, value uint32) []byte {
+		return le.AppendUint32(le.AppendUint32(le.AppendUint16(le.AppendUint16(b, tag), kind), 1), value)
+	}
+	// IFD0 at 8, pointing at the Exif directory at 26; its rationals at 68.
+	tiff := append([]byte("II*\x00"), 8, 0, 0, 0)
+	tiff = entry(le.AppendUint16(tiff, 1), tagExifIFD, 4, 26)
+	tiff = le.AppendUint32(tiff, 0)
+	tiff = le.AppendUint16(tiff, 3)
+	tiff = entry(tiff, tagISO, 4, 3200)
+	tiff = entry(tiff, tagExposureTime, 10, 68)
+	tiff = entry(tiff, tagFNumber, 10, 76)
+	tiff = le.AppendUint32(tiff, 0)
+	for _, v := range []uint32{1, 60, 56, 10} {
+		tiff = le.AppendUint32(tiff, v)
+	}
+	path := filepath.Join(t.TempDir(), "a.jpg")
+	if err := os.WriteFile(path, append([]byte("\xff\xd8\xff\xe1\x00\x00Exif\x00\x00"), tiff...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, shot := CameraOf(path); shot != (Shot{ISO: 3200, Exposure: 1.0 / 60, FNumber: 5.6}) {
+		t.Errorf("%+v, want ISO 3200, 1/60, f/5.6", shot)
+	}
+}

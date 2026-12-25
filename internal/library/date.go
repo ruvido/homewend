@@ -570,10 +570,10 @@ func tiffHead(r io.ReaderAt, head []byte) []byte {
 			// The texts, the dates and the camera, and the rationals, how it
 			// was taken. The rest is the pixels' own.
 			size := int(count)
-			if kind == 5 {
+			if kind == 5 || kind == 10 {
 				size *= 8
 			}
-			if (kind != 2 || count <= 4) && kind != 5 || count > 1<<10 {
+			if (kind != 2 || count <= 4) && kind != 5 && kind != 10 || count > 1<<10 {
 				continue
 			}
 			text := make([]byte, size)
@@ -724,14 +724,21 @@ func readTagOffset(data []byte, tiff, ifd int, want uint16, order binary.ByteOrd
 	return found, ok
 }
 
+// readShort is a tag's whole number: a SHORT, or a LONG some writers give
+// it, both held in the entry itself.
 func readShort(data []byte, tiff, ifd int, want uint16, order binary.ByteOrder) (int, bool) {
 	var found int
 	var ok bool
 	eachEntry(data, tiff, ifd, order, func(tag, kind uint16, count uint32, at int) bool {
-		if tag != want || kind != 3 { // 3 = SHORT, held in the entry itself
+		if tag != want || (kind != 3 && kind != 4) { // 3 = SHORT, 4 = LONG
 			return false
 		}
-		found, ok = int(order.Uint16(data[at+8:at+10])), true
+		if kind == 3 {
+			found = int(order.Uint16(data[at+8 : at+10]))
+		} else {
+			found = int(order.Uint32(data[at+8 : at+12]))
+		}
+		ok = true
 		return true
 	})
 	return found, ok
@@ -905,20 +912,24 @@ func CameraOf(path string) (string, Shot) {
 	return strings.TrimSpace(maker + " " + model), shot
 }
 
-// readRational is the first unsigned rational of a tag, 0 when there is none
-// or it divides by 0.
+// readRational is the first rational of a tag, unsigned or signed as some
+// writers give it, 0 when there is none or it divides by 0.
 func readRational(data []byte, tiff, ifd int, want uint16, order binary.ByteOrder) float64 {
 	var found float64
 	eachEntry(data, tiff, ifd, order, func(tag, kind uint16, count uint32, at int) bool {
-		if tag != want || kind != 5 || count == 0 { // 5 = RATIONAL, always pointed at
+		if tag != want || (kind != 5 && kind != 10) || count == 0 { // RATIONAL, SRATIONAL: always pointed at
 			return false
 		}
 		valueAt := tiff + int(order.Uint32(data[at+8:at+12]))
 		if valueAt < 0 || valueAt > len(data)-8 {
 			return true
 		}
-		if d := order.Uint32(data[valueAt+4:]); d != 0 {
-			found = float64(order.Uint32(data[valueAt:])) / float64(d)
+		n, d := float64(order.Uint32(data[valueAt:])), float64(order.Uint32(data[valueAt+4:]))
+		if kind == 10 {
+			n, d = float64(int32(order.Uint32(data[valueAt:]))), float64(int32(order.Uint32(data[valueAt+4:])))
+		}
+		if d != 0 {
+			found = n / d
 		}
 		return true
 	})
