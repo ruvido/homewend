@@ -51,6 +51,8 @@ export const app = $state<{
 	emptying: Emptying | null;
 	/** The phones backing up now, each with how far it has come. */
 	backups: Backing[];
+	/** The people hidden, clicked and not yet saved: the sidebar's ticks. */
+	hiding: string[] | null;
 	/** The raw files being developed, and the last developed: a photo open is shown again. */
 	developing: Developing;
 	/** The same, when it takes a while: the sidebar says so. */
@@ -71,6 +73,7 @@ export const app = $state<{
 	thumbs: null,
 	emptying: null,
 	backups: [],
+	hiding: null,
 	developing: { done: 0, of: 0, now: [], recent: [] },
 	developingLine: null
 });
@@ -110,6 +113,11 @@ export function watchJobs(): () => void {
 	let changes: string | undefined;
 	let wasMaking = false;
 	let wasDeveloping = false;
+	// While photos arrive without pause the counts rest REST times as long as
+	// they took: read at each photo, the next one would wait for them.
+	const REST = 4;
+	let restUntil = 0;
+	let owed = false;
 	const tick = async () => {
 		const accounts = app.overview?.accounts ?? [];
 		// An account signed out has no download left to ask about or show.
@@ -148,7 +156,13 @@ export function watchJobs(): () => void {
 		const moved = changes !== undefined && now !== changes;
 		changes = now;
 		if (moved) app.libraryMoved++;
-		if (running || wasRunning || moved) app.overview = await getOverview();
+		owed ||= running || wasRunning || moved;
+		const began = performance.now();
+		if (owed && began >= restUntil) {
+			await lookOverview();
+			owed = false;
+			restUntil = performance.now() + REST * (performance.now() - began);
+		}
 		// A computer asleep downloads nothing: awake while photos come home.
 		if (running !== wasRunning) window.shell?.keepAwake(running);
 		wasRunning = running;
@@ -211,22 +225,51 @@ export function shownJob(): { account: string; job: JobState } | null {
 
 export async function refresh() {
 	try {
-		const [settings, overview] = await Promise.all([getSettings(), getOverview()]);
+		const [settings] = await Promise.all([getSettings(), lookOverview()]);
 		app.settings = settings;
-		app.overview = overview;
 		app.error = '';
 	} catch (e) {
 		app.error = String(e);
 	}
 }
 
-/** Shows or hides a person's photos, and remembers it. */
-export async function togglePerson(profile: string) {
-	const hidden = new Set(app.settings.hidden ?? []);
-	if (hidden.has(profile)) hidden.delete(profile);
-	else hidden.add(profile);
-	app.settings = await putSettings({ hidden: [...hidden] });
-	app.overview = await getOverview();
+// The counts asked last, and the oldest asking still good: on a busy library
+// an answer takes seconds, and one asked before the last shown, or before a
+// person was shown or hidden, comes late to put the old counts back.
+let asked = 0;
+let good = 0;
+async function lookOverview() {
+	const n = ++asked;
+	const o = await getOverview();
+	if (n < good) return;
+	good = n;
+	app.overview = o;
+}
+
+/** Shows or hides a person's photos, and remembers it. The tick is at once,
+ *  for another click to start from; the lists follow once it is saved, as the
+ *  engine reads them by what is. */
+let saving = Promise.resolve();
+let clicks = 0;
+export function togglePerson(profile: string): Promise<void> {
+	const hidden = new Set(app.hiding ?? app.settings.hidden ?? []);
+	if (!hidden.delete(profile)) hidden.add(profile);
+	const now = (app.hiding = [...hidden]);
+	const click = ++clicks;
+	return (saving = saving.then(async () => {
+		// Clicked again meanwhile: the last click says it all.
+		if (click !== clicks) return;
+		try {
+			app.settings = await putSettings({ hidden: now });
+			good = asked + 1;
+			// The next click does not wait for the counts.
+			lookOverview().catch(() => {});
+		} catch {
+			// Not saved: the tick says what is.
+		} finally {
+			if (click === clicks) app.hiding = null;
+		}
+	}));
 }
 
 /** Every photo not on the disk, of the people shown. */
@@ -240,7 +283,7 @@ export const personOfAccount = (id: string) => personOf(app.overview?.accounts.f
 /** The engine's overview as the sidebar draws it. */
 export function sidebarOf(o: Overview): Sidebar {
 	return {
-		people: o.profiles.map((p, index) => ({ id: p, name: p, email: '', shown: !app.settings.hidden?.includes(p), index })),
+		people: o.profiles.map((p, index) => ({ id: p, name: p, email: '', shown: !(app.hiding ?? app.settings.hidden)?.includes(p), index })),
 		// An account is its address: Homewend asks Google for nothing more.
 		accounts: o.accounts.map((a) => ({ id: a.id, email: a.email, name: a.email, index: o.profiles.indexOf(a.profile) })),
 		total: o.total,

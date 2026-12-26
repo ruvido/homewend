@@ -57,7 +57,7 @@
 		onact?: (a: MarkAct, p: GridPhoto) => void;
 		/** Turned: how it is shown now. */
 		onturned?: (id: string, now: Shown) => void;
-		/** Given a heart, or not any more. */
+		/** Given a heart, or not any more; without it none can be. */
 		onfavorite?: (p: GridPhoto, on: boolean) => void;
 		ontakenout?: () => void;
 		ondated?: (id: string) => void;
@@ -381,7 +381,7 @@
 			: e.key === 'Delete' || e.key === 'Backspace' ? !p.missing && (onremove && !mod ? () => onremove(p) : !!del && (() => onact?.(del!, p)))
 			: mod ? false
 			: e.key === 'A' && e.shiftKey ? can && !!onalbum && !!albumPill && (() => onalbum(p, albumPill!))
-			: e.key === '.' ? can && (() => ((beat = p.id), onfavorite?.(p, !p.favorite)))
+			: e.key === '.' ? !!onfavorite && !p.missing && (() => ((beat = p.id), onfavorite(p, !p.favorite)))
 			: e.key === 'Enter' ? turnable && !(e.target as Element).closest?.('.viewer button') && (() => (editing = true))
 			: e.key.toLowerCase() === 'z' ? !video && !p.missing && zoomKey
 			: false;
@@ -398,7 +398,7 @@
 		const on = e.currentTarget as HTMLElement;
 		const items = photoItems([photo], photo.missing ? {} : {
 			info: () => (info = true),
-			favorite: editable ? (on) => ((beat = photo.id), onfavorite?.(photo, on)) : undefined,
+			favorite: onfavorite && ((on) => ((beat = photo.id), onfavorite(photo, on))),
 			album: editable && onalbum ? () => onalbum(photo, on, { x: e.clientX, y: e.clientY }) : undefined,
 			remove: onremove && (() => onremove(photo)),
 			cover: oncover && (() => oncover(photo)),
@@ -471,8 +471,8 @@
 					<button class="pill" title={a === del ? text.withKey(a.label, deleteKey(!!onremove)) : undefined} onclick={(e) => (e.currentTarget.blur(), onact?.(a, p))}><Icon name={a.icon} size={14} />{a.label}</button>
 				{/each}
 			{/if}
-			{#if editable && !p.missing}
-				<button class="pill icon heart" class:beat={beat === p.id && p.favorite} aria-label={text.favorite} title={text.withKey(text.favorite, text.keys.favorite)} aria-pressed={!!p.favorite} onclick={(e) => (e.currentTarget.blur(), (beat = p.id), onfavorite?.(p, !p.favorite))}>
+			{#if onfavorite && !p.missing}
+				<button class="pill icon heart" class:beat={beat === p.id && p.favorite} aria-label={text.favorite} title={text.withKey(text.favorite, text.keys.favorite)} aria-pressed={!!p.favorite} onclick={(e) => (e.currentTarget.blur(), (beat = p.id), onfavorite(p, !p.favorite))}>
 					<Icon name={p.favorite ? 'heart-fill' : 'heart'} size={16} />
 				</button>
 			{/if}

@@ -539,6 +539,7 @@
 	const FIRST = 500;
 	// The place whose photos are shown, to tell a new place from a reload.
 	let shown = '';
+	let shownHidden = '';
 	$effect(() => {
 		const p = place;
 		void reload;
@@ -550,8 +551,11 @@
 		// The same place loaded again keeps its photos until all have come:
 		// the first alone would shorten the grid under the finger.
 		const here = urlOf(p);
-		const again = here === shown;
-		if (!again) ((list = []), (finder.open = false), (finder.filter = { ...noFilter }), (shown = here), (loaded = false));
+		// So is it with a person shown or hidden, but its first photos come at
+		// once, in the place of the last people's: all of them take seconds.
+		const again = here === shown && hidden === shownHidden;
+		if (!again) ((shownHidden = hidden), (loaded = false));
+		if (here !== shown) ((list = []), (finder.open = false), (finder.filter = { ...noFilter }), (shown = here));
 		reading = true;
 		(async () => {
 			const q =
@@ -708,7 +712,7 @@
 	<AlbumMenu />
 	{#if more}<Menu items={moreItems} anchor={more} pulldown grow onclose={() => (more = null)} />{/if}
 	{#if head}<Menu items={place.kind === 'folder' ? folderActions(place.phone, place.id) : albumActions(albumId)} anchor={head} pulldown grow onclose={() => (head = null)} />{/if}
-	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={(p, on) => favorite([p], on)} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} oncover={inAlbum ? (p) => coverOf(copiesOf([p])) : undefined} {leaving} />
+	<Viewer {photos} bind:index={open} bind:info bind:editing {actsOf} {editable} held={asking !== null} failed={markFailed} onact={(a, p) => act(a, [p])} onturned={(id, now) => turned(new Map([[id, now]]))} onfavorite={editable ? (p, on) => favorite([p], on) : undefined} ontakenout={() => reload++} ondated={(id) => ((reopen = id), (open = null), reload++)} oncopy={editable ? (p) => copy([p], true) : undefined} onalbum={editable ? (p, anchor, at) => pickAlbum([p], anchor, at) : undefined} onremove={inAlbum ? (p) => removePicked([p]) : undefined} oncover={inAlbum ? (p) => coverOf(copiesOf([p])) : undefined} {leaving} />
 	{#if asking}
 		<!-- Q2: Delete asks first; the photos go to the Trash, never off the disk,
 		     counted as the grid shows them: each shown person's copy goes. -->

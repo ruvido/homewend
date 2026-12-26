@@ -9,7 +9,7 @@
 	import Viewer from '#lib/components/Viewer.svelte';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
-	import { pictureOf, turned, type GridPhoto } from '#lib/api.js';
+	import { mark, pictureOf, turned, type GridPhoto } from '#lib/api.js';
 	import { askAgain } from '#lib/retry.js';
 	import { text } from '#lib/strings.js';
 
@@ -62,6 +62,18 @@
 		open = viewing.indexOf(p);
 	}
 
+	// A heart given here is the library's; not saved, it goes back and says so.
+	let failed = $state('');
+	function favorite(p: GridPhoto, on: boolean) {
+		const show = (favorite: boolean) => {
+			viewing = viewing.map((v) => (v.id === p.id ? { ...v, favorite } : v));
+			tiles = tiles.map((t) => (t.now?.id === p.id ? { ...t, now: { ...t.now, favorite } } : t));
+		};
+		failed = '';
+		show(on);
+		mark([p], 'favorite', on).catch(() => (show(!on), (failed = text.markFailed)));
+	}
+
 	let loaded = $state(new Set<string>());
 	const shown = (id: string) => (loaded = new Set(loaded).add(id));
 </script>
@@ -87,8 +99,8 @@
 		{/each}
 	</div>
 </div>
-<!-- Seen, not changed: the library is where a photo is edited. -->
-{#if open !== null}<Viewer photos={viewing} bind:index={open} editable={false} />{/if}
+<!-- Seen, and given a heart: the library is where a photo is edited. -->
+{#if open !== null}<Viewer photos={viewing} bind:index={open} editable={false} {failed} onfavorite={favorite} />{/if}
 
 <style>
 	.strip {
