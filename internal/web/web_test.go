@@ -7,26 +7,63 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/engine/enginetest"
+	"github.com/ruvido/homewend/internal/license"
+	"github.com/ruvido/homewend/internal/license/licensetest"
 	"github.com/ruvido/homewend/internal/session"
 )
 
 // config has the engine keep its files in a folder of the test's own, and
-// waits for its work in the background before the folder goes.
+// waits for its work in the background before the folder goes. Licences are
+// asked of a stand-in, and the phones' ports are free ones, never those of a
+// Homewend open on this computer.
 func config(t *testing.T) {
 	t.Helper()
 	enginetest.Config(t)
+	licensetest.New(t)
+	was := phonePorts
+	t.Cleanup(func() { phonePorts = was })
+	phonePorts = freePorts(t)
 	t.Cleanup(engine.Settle)
+}
+
+// freePorts is as many free ports as the phones' list has.
+func freePorts(t *testing.T) (ports []int) {
+	t.Helper()
+	for range phonePorts {
+		ln, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		ports = append(ports, ln.Addr().(*net.TCPAddr).Port)
+	}
+	return ports
+}
+
+// Under test nothing reaches the licence server people use, nor the ports the
+// phones of who runs them look for.
+func TestATestTouchesNothingInUse(t *testing.T) {
+	real := phonePorts
+	config(t)
+	if !strings.HasPrefix(license.BaseURL, "http://127.0.0.1:") {
+		t.Errorf("licences are asked of %s", license.BaseURL)
+	}
+	if slices.ContainsFunc(phonePorts, func(p int) bool { return slices.Contains(real, p) }) {
+		t.Errorf("the phones' ports are those in use: %v", phonePorts)
+	}
 }
 
 func newTestServer(t *testing.T) *Server {

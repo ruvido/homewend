@@ -16,4 +16,7 @@ func Config(t testing.TB) {
 	t.Setenv("XDG_CONFIG_HOME", root)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AppData", root)
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LocalAppData", cache)
 }

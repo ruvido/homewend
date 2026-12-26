@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	for _, dir := range []string{"HOME", "XDG_CONFIG_HOME", "AppData", "HOMEWEND_TEST_HOME"} {
+	for _, dir := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "AppData", "LocalAppData", "HOMEWEND_TEST_HOME"} {
 		os.Setenv(dir, home)
 	}
 	failed := m.Run()

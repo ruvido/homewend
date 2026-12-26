@@ -17,20 +17,10 @@ import (
 // never another; all taken, the listener is not opened and says why.
 func TestThePhonesPortIsOfTheList(t *testing.T) {
 	newLibrary(t)
-	was, waited := phonePorts, portWait
-	defer func() { phonePorts, portWait = was, waited }()
+	waited := portWait
+	defer func() { portWait = waited }()
 	portWait = 200 * time.Millisecond
-	// Four free ports, as the list would be.
-	var ports []int
-	for range 4 {
-		ln, err := net.Listen("tcp", ":0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ports = append(ports, ln.Addr().(*net.TCPAddr).Port)
-		ln.Close()
-	}
-	phonePorts = ports
+	ports := phonePorts
 	kept := func(port int) {
 		if _, err := engine.UpdatePhones(func(p *engine.Phones) error { p.Port = port; return nil }); err != nil {
 			t.Fatal(err)
