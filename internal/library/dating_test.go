@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,16 +87,15 @@ func TestPhotosWithNoCameraDateTakeOneAsChosen(t *testing.T) {
 	for name, c := range map[string]struct {
 		asked map[string]string
 		want  map[string]string // name → its folder in the library
-		dated map[string]int
 	}{
 		"as proposed": {nil, map[string]string{
 			"IMG_0042.JPG": "2014/02", "IMG_0039.PNG": "2014/02", "20141228-wedding-1.jpg": "2014/12",
 			"SCAN_1.jpg": "1998/unknown-month", "one.jpg": "undated",
-		}, map[string]int{DateFromSaved: 2, DateFromName: 2, DateFromFolder: 2}},
+		}},
 		"as chosen": {map[string]string{"2014/20140217 ipod": DateFromFolder, "wedding": DateFromNone, "scans/1998": "1999-05-06T00:00:00Z", "misc": DateFromSaved}, map[string]string{
 			"IMG_0042.JPG": "2014/02", "IMG_0039.PNG": "2014/02", "20141228-wedding-1.jpg": "undated",
 			"SCAN_1.jpg": "1999/05", "one.jpg": "2020/01",
-		}, map[string]int{DateFromFolder: 2, DateFromSaved: 1}},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, err := ReadFolder(t.Context(), undatedFolders(t), nil, nil)
@@ -123,9 +121,6 @@ func TestPhotosWithNoCameraDateTakeOneAsChosen(t *testing.T) {
 				if g.Dating == nil || g.Dating.From != want || g.Dating.Undated > 2 {
 					t.Errorf("%s: %+v, want from %q", g.Folder, g.Dating, want)
 				}
-			}
-			if !maps.Equal(plan.Dated, c.dated) {
-				t.Errorf("dated %v, want %v", plan.Dated, c.dated)
 			}
 			if _, err := Import(t.Context(), f, root, catalog, Options{Profile: "ann"}, ImportOptions{Asked: asked, Fits: func(int64) error { return nil }}, nil); err != nil {
 				t.Fatal(err)

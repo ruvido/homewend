@@ -297,7 +297,10 @@ type Disk struct {
 	Dir   string `json:"dir"`
 	Free  int64  `json:"free"`
 	Total int64  `json:"total"`
-	library.Used
+	// By what they are: library.BytesByKind.
+	Photos int64 `json:"photos"`
+	Raw    int64 `json:"raw"`
+	Videos int64 `json:"videos"`
 }
 
 // LibraryDisk is the default library's. Room or files that cannot be read
@@ -307,12 +310,13 @@ func LibraryDisk() (d Disk, err error) {
 		return d, err
 	}
 	d.Free, d.Total, _ = Space(d.Dir)
-	c, err := openAt(d.Dir, library.OpenCatalog)
+	c, err := openAt(d.Dir, library.OpenCatalogReadOnly)
 	if err != nil || c == nil {
 		return d, nil
 	}
 	defer c.Close()
-	d.Used, _ = c.Used()
+	by, _ := c.BytesByKind()
+	d.Photos, d.Raw, d.Videos = by[""], by["raw"], by["video"]
 	return d, nil
 }
 

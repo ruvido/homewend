@@ -64,9 +64,6 @@ type ImportPlan struct {
 	// its own to come in beside them: its adjustments are kept
 	// (Described.Unapplied).
 	Unapplied int `json:"unapplied,omitempty"`
-	// Dated: of those to copy, the photos with no camera's date, by where
-	// they take theirs from (DateFromName…).
-	Dated map[string]int `json:"dated,omitempty"`
 }
 
 // ImportYear is what a year would receive, and each of its months.
@@ -827,12 +824,6 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 		source := filed.Source
 		if dated {
 			source = FromGiven
-		}
-		if undated && !dated && filed.Source.Guessed() != "" {
-			if plan.Dated == nil {
-				plan.Dated = map[string]int{}
-			}
-			plan.Dated[group.Dating.From]++
 		}
 		if dated || hasDate {
 			year, month = strconv.Itoa(when.Year()), monthOf(source, when)

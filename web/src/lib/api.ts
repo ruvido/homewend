@@ -598,8 +598,6 @@ export interface ImportPlan extends Counts {
 	beside?: number;
 	/** Of those, the photos whose app edits come in kept, not drawn. */
 	unapplied?: number;
-	/** Of those to copy with no camera's date, how many each source dates. */
-	dated?: Partial<Record<DateFrom, number>>;
 }
 
 export interface Imported extends Counts {

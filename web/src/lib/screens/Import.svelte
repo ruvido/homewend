@@ -226,6 +226,8 @@
 			im = { running: false, n: 0, of: 0, done: 0, total: 0, moved: 0, bytes: 0, error: said };
 		}
 	}
+	// The room left, read at each start: the last import took some.
+	const readDisk = () => getLibrary().then((l) => (disk = l), () => {});
 	// A card comes in at once, each group as its kind says, like the command
 	// line; what stayed out is shown at the end (J1–J3). A folder chosen
 	// (look) is read first and copied only on the person's word (I2–I4): it
@@ -237,13 +239,13 @@
 		choice = null;
 		bringBack = [];
 		datesFrom = {};
+		readDisk();
 		start(() => (look ? planImport : startImport)({ dir, profile }));
 	}
 	// After it: the look at the folder, to pick from a group left out, bring
 	// back what was deleted, or give dates; the copy that follows adds them.
 	function lookAt(group: string | null, dates = false) {
-		// The room left is read again: the import took some.
-		getLibrary().then((l) => (disk = l), () => {});
+		readDisk();
 		picking = group;
 		dating = dates;
 		start(() => planImport(asking()));
@@ -340,7 +342,7 @@
 	};
 	// What comes in of it with no camera's date: its dates are to look at.
 	const asks = (g: ImportGroup) => !!g.dating && (g.in || comingIn.has(g.folder));
-	const undated = $derived((plan?.groups ?? []).reduce((n, g) => n + (asks(g) ? g.dating!.undated : 0), 0));
+	const undated = $derived(coming.filter((f) => f.undated).length);
 	const total = (g: ImportGroup) => g.photos + g.videos;
 	/** What a folder's row says of it, in words, under its name; its undated ones apart. */
 	const about = (g: ImportGroup) => {
@@ -433,7 +435,7 @@
 		const under = linkCard && actions ? linkCard.getBoundingClientRect().bottom - actions.getBoundingClientRect().top : 0;
 		if (under > 0) actions?.closest('.page')?.scrollBy({ top: under, behavior: ms('motion-base') ? 'smooth' : 'auto' });
 	}
-	const fits = $derived(!plan || !disk.free || plan.bytes <= disk.free);
+	const fits = $derived(!plan || !disk.total || plan.bytes <= disk.free);
 	const short = $derived(!fits && !linking);
 	// What fills the disk, each kind's bytes.
 	const stored = $derived.by(() => {
@@ -446,7 +448,7 @@
 	const takes = new Tween(0);
 	let roomDrawn = false;
 	$effect(() => {
-		if (!plan || !disk.free) return;
+		if (!plan || !disk.total) return;
 		takes.set(linking ? 0 : Math.min(plan.bytes, disk.free), { duration: roomDrawn ? ms('motion-ambient') : 0, easing: curve('ease-out') });
 		roomDrawn = true;
 	});
@@ -509,15 +511,18 @@
 
 <!-- The years, newest first; a year opened shows its months below it. -->
 {#snippet byYear(years: ImportPlan['years'])}
-	{#if years.length > 0}
+	<!-- With no year to show, dates are still given: to photos already in the library, or given wrong before. -->
+	{#if years.length > 0 || coming.length > 0}
 		<div class="title">
-			<h2>{text.byYearImport}</h2>
+			{#if years.length > 0}<h2>{text.byYearImport}</h2>{/if}
 			<!-- A camera whose clock was reset: its photos given their day before the copy. -->
 			<span class="muted">
 				{#if redates.length > 0}{text.datesGiven(redates.reduce((n, r) => n + r.names.length, 0))}{/if}
 				<button class="link" onclick={() => (dating = true)}>{text.anyDatesWrong}</button>
 			</span>
 		</div>
+	{/if}
+	{#if years.length > 0}
 		<div class="table">
 			<div class="th"><span class="grow">{text.colYear}</span><span>{text.byYearImportLegend}</span></div>
 			{#each years as y (y.year)}
@@ -547,7 +552,7 @@
 	{@const path = g.folder === '.' ? name : g.folder}
 	{@const said = about(g)}
 	<div class="row group" class:stays={!g.in && !some}>
-		<button class="box" role="checkbox" aria-checked={some ? 'mixed' : g.in} aria-label={g.folder} onclick={() => tick(g)}><Check on={g.in} some={some > 0} /></button>
+		<button class="box" role="checkbox" aria-checked={some ? 'mixed' : g.in} aria-label={path} onclick={() => tick(g)}><Check on={g.in} some={some > 0} /></button>
 		<span class="mono path" title={path}>{shortPath(path, pathRoom)}</span>
 		<span class="kind">{#each kinds(g) as k (k.label)}<Pill tone={k.tone}>{k.label}</Pill>{/each}</span>
 		<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{total(g).toLocaleString('en')}</span>
@@ -692,7 +697,7 @@
 					{#if carried.length > 0}<div><dt>{text.importCarried}</dt><dd>{#each carried as c (c)}<span>{c}</span>{/each}</dd></div>{/if}
 					{#if undated > 0}<div class="warn undated"><dt><button onclick={showUndated}>{text.pickUndated}</button></dt><dd><Icon name="calendar-x" size={14} />{undated.toLocaleString('en')}</dd></div>{/if}
 				</dl>
-				{#if disk.free}
+				{#if disk.free || disk.total}
 					<div class="disk">
 						<h3 class:short>{text.freeOf(bytes(disk.free), disk.total ? bytes(disk.total) : '')}</h3>
 						{#if disk.total}
