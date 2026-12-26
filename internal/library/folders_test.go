@@ -244,6 +244,42 @@ func TestPhotosOfHiddenFolders(t *testing.T) {
 	}
 }
 
+// The window lists a folder while some of its photos are in the lists: named
+// alone it is not there, its first photo brings it, its last in the Trash
+// takes it away. The phone reads all of its own, empty ones too.
+func TestAFolderWithNoPhotosIsNotListed(t *testing.T) {
+	c, _ := marking(t, 1)
+	c.Phones = PhoneSet{IDs: []string{pixel}}
+	listed := func(want ...string) {
+		t.Helper()
+		folders, err := c.FoldersShown(nil)
+		var got []string
+		for _, f := range folders {
+			got = append(got, f.ID)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("listed %v, not %v: %v", got, want, err)
+		}
+		if own, err := c.PhoneFolders("ron"); err != nil || len(own[pixel]) != 2 {
+			t.Fatalf("the phone's own %v %v", own, err)
+		}
+	}
+	trash := func(trashed bool) {
+		t.Helper()
+		if _, err := c.db.Exec(`UPDATE library_photos SET trashed = ?`, trashed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foldersSay(t, c, pixel, "P", []FolderRecord{folderRecord(1, "1", called("Signal"), nil, false, 0), folderRecord(2, "2", called("Signal"), yes(), false, 0)})
+	listed()
+	foldersSay(t, c, pixel, "P", nil, filed(3, 0, "2", true, 0))
+	listed("2")
+	trash(true)
+	listed()
+	trash(false)
+	listed("2")
+}
+
 // The phone's list says each photo hidden, and the folders of the phone that
 // asks; a folder shown from the window changes its tag.
 func TestTheListSaysHidden(t *testing.T) {

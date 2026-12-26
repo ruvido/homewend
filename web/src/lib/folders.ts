@@ -10,11 +10,17 @@ import type { MenuItem } from '#lib/components/Menu.svelte';
 import type { Folder } from '#lib/library.js';
 import { text } from '#lib/strings.js';
 
+type Named = Folder & { phoneName: string };
+// Its last photo gone, a folder is listed no more: its page, if open, keeps its name.
+// shortcut: its check in the menu stays as it was until it is listed again.
+let last: Named | undefined;
+
 /** A phone's folder of the sidebar, and the phone's name. */
-export function phoneFolder(phone: string, id: string): (Folder & { phoneName: string }) | undefined {
+export function phoneFolder(phone: string, id: string): Named | undefined {
 	const p = app.overview?.folders.find((p) => p.phone === phone);
 	const f = p?.folders.find((f) => f.id === id);
-	return p && f ? { ...f, phoneName: p.name } : undefined;
+	if (p && f) last = { ...f, phoneName: p.name };
+	return last?.phone === phone && last.id === id ? last : undefined;
 }
 
 function shown(phone: string, id: string, hidden: boolean) {

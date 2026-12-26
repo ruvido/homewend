@@ -261,7 +261,7 @@ type FolderCount struct {
 }
 
 // Folders are the folders of the paired phones of the libraries of s, by
-// phone then name; gone ones are not.
+// phone then name; gone ones are not, nor those with no photo a list has.
 func (c *Catalog) folders(s scope) ([]FolderCount, error) {
 	out := []FolderCount{}
 	if kept, err := hasTable(c.db, "phone_folders"); err != nil || !kept || len(c.Phones.IDs) == 0 {
@@ -270,8 +270,8 @@ func (c *Catalog) folders(s scope) ([]FolderCount, error) {
 	of, args := s("f.profile")
 	ids, _ := json.Marshal(c.Phones.IDs)
 	rows, err := c.db.Query(`SELECT f.phone, f.id, f.name, f.hidden, COUNT(p.id) FROM phone_folders f
-		LEFT JOIN extra_marks m ON `+inFolderRow+`
-		LEFT JOIN library_photos p ON p.profile = m.profile AND p.hash = m.hash AND `+c.listed("p")+`
+		JOIN extra_marks m ON `+inFolderRow+`
+		JOIN library_photos p ON p.profile = m.profile AND p.hash = m.hash AND `+c.listed("p")+`
 		WHERE NOT f.gone AND f.phone IN (SELECT value FROM json_each(?)) AND `+of+`
 		GROUP BY f.phone, f.id ORDER BY f.phone, f.name, f.id`, append([]any{string(ids)}, args...)...)
 	if err != nil {
@@ -288,7 +288,8 @@ func (c *Catalog) folders(s scope) ([]FolderCount, error) {
 	return out, rows.Err()
 }
 
-// FoldersShown are the folders of the paired phones of the libraries not hidden.
+// FoldersShown are the folders, with photos, of the paired phones of the
+// libraries not hidden.
 func (c *Catalog) FoldersShown(hidden []string) ([]FolderCount, error) {
 	return c.folders(notHidden(hidden))
 }
