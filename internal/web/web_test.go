@@ -369,3 +369,17 @@ func TestPathsInOneAsk(t *testing.T) {
 		t.Errorf("%d %+v %v", res.StatusCode, got, err)
 	}
 }
+
+// The window draws the library's disk: what is free, of how much.
+func TestTheLibrarySaysItsDisk(t *testing.T) {
+	newLibrary(t)
+	s := newTestServer(t)
+	w := get(s, "/api/library", &http.Cookie{Name: cookieName, Value: s.token})
+	var got struct{ Free, Total int64 }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%v: %s", err, w.Body)
+	}
+	if got.Free <= 0 || got.Total < got.Free {
+		t.Errorf("free %d of %d", got.Free, got.Total)
+	}
+}

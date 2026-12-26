@@ -4,10 +4,10 @@
 	import type { Snippet } from 'svelte';
 
 	// danger: the action destroys, in err.
-	let { onclick, disabled = false, danger = false, children }: { onclick?: () => void; disabled?: boolean; danger?: boolean; children: Snippet } = $props();
+	let { small = false, onclick, disabled = false, danger = false, children }: { small?: boolean; onclick?: () => void; disabled?: boolean; danger?: boolean; children: Snippet } = $props();
 </script>
 
-<button {onclick} {disabled} class:danger>{@render children()}</button>
+<button {onclick} {disabled} class:small class:danger>{@render children()}</button>
 
 <style>
 	/* The secondary button's size: the two stand side by side, and one
@@ -26,6 +26,13 @@
 		font-size: var(--text-body);
 		font-weight: var(--weight-medium);
 		white-space: nowrap;
+	}
+	/* The secondary's small size. */
+	.small {
+		height: var(--size-control);
+		padding: 0 var(--control-pad-x);
+		border-radius: var(--radius-control);
+		font-size: var(--text-callout);
 	}
 	button.danger {
 		background: var(--err);

@@ -499,12 +499,8 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		reply(w, map[string]string{"path": path}, err)
 	})
 	mux.HandleFunc("GET /api/library", func(w http.ResponseWriter, r *http.Request) {
-		dir, err := engine.DefaultLibrary()
-		var free int64
-		if err == nil && dir != "" {
-			free, _ = engine.Free(dir)
-		}
-		reply(w, map[string]any{"dir": dir, "free": free}, err)
+		disk, err := engine.LibraryDisk()
+		reply(w, disk, err)
 	})
 	mux.HandleFunc("PUT /api/library", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Dir string }

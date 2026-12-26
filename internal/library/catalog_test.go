@@ -857,3 +857,27 @@ func TestACatalogReplacedIsPreparedAgain(t *testing.T) {
 		t.Fatalf("the new catalog was not prepared: %v", err)
 	}
 }
+
+// What the library's files take is said by kind, a photo two people have
+// once, one in the Trash still, one taken out no more.
+func TestUsedByKind(t *testing.T) {
+	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, p := range []Photo{
+		{Hash: "a", Name: "a.jpg", Path: "ron/a", Profile: "ron", Bytes: 1}, {Hash: "a", Name: "a.jpg", Path: "ann/a", Profile: "ann", Bytes: 1},
+		{Hash: "b", Name: "b.HEIC", Path: "b", Bytes: 10}, {Hash: "c", Name: "c.RAF", Path: "c", Bytes: 100}, {Hash: "d", Name: "d.MOV", Path: "d", Bytes: 1000},
+	} {
+		if err := c.Put(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.Mark(Trashed, []Key{{Hash: "b"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := c.Used(); err != nil || u != (Used{Photos: 11, Raw: 100, Videos: 1000}) {
+		t.Errorf("%+v %v", u, err)
+	}
+}

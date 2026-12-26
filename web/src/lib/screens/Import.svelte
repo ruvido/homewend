@@ -7,11 +7,12 @@
 	import Pill from '#lib/components/Pill.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { goto } from '$app/navigation';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick as drawn, untrack } from 'svelte';
 	import { throttled } from '#lib/settled.js';
 	import { page } from '$app/state';
 	import AskWhose from '#lib/components/AskWhose.svelte';
-	import { swap } from '#lib/motion.js';
+	import { Tween } from 'svelte/motion';
+	import { curve, ms, swap } from '#lib/motion.js';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { app, cards as cardList, lookCards, refresh, watchCards } from '#lib/app.svelte.js';
 	import {
@@ -35,13 +36,14 @@
 		type Redate,
 		type ImportState
 	} from '#lib/api.js';
-	import { bytes, localNow, roughly, takenDay, takenSpan } from '#lib/format.js';
+	import { bytes, localNow, roughly, shortPath, takenSpan } from '#lib/format.js';
 	import { forget, pace } from '#lib/pace.js';
 	import { text } from '#lib/strings.js';
 	import { urlOf } from '#lib/places.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import DatePicker from '#lib/components/DatePicker.svelte';
+	import Check from '#lib/components/Check.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Menu, { type MenuItem } from '#lib/components/Menu.svelte';
 	import ImportDates from './ImportDates.svelte';
@@ -55,7 +57,8 @@
 	let kept = $state<ImportPlan | undefined>();
 	const plan = $derived(im?.plan ?? kept);
 	const cards = $derived(cardList.list);
-	let free = $state(0);
+	// The library's disk.
+	let disk = $state<Partial<Awaited<ReturnType<typeof getLibrary>>> & { free: number }>({ free: 0 });
 	// An import that ended before this window opened is not shown again: the
 	// screen starts at the choice. One under way, or a card out, is.
 	let choosing = $state(true);
@@ -165,7 +168,7 @@
 		// The cards come and go: one put in while the window is open, the
 		// one taken out put back.
 		const unwatch = watchCards();
-		getLibrary().then((l) => (free = l.free), () => {});
+		getLibrary().then((l) => (disk = l), () => {});
 		let t: ReturnType<typeof setTimeout>;
 		let gone = false;
 		const loop = async () => {
@@ -240,7 +243,7 @@
 	// back what was deleted, or give dates; the copy that follows adds them.
 	function lookAt(group: string | null, dates = false) {
 		// The room left is read again: the import took some.
-		getLibrary().then((l) => (free = l.free), () => {});
+		getLibrary().then((l) => (disk = l), () => {});
 		picking = group;
 		dating = dates;
 		start(() => planImport(asking()));
@@ -311,16 +314,17 @@
 		datesFrom = { ...datesFrom, [g.folder]: from };
 		lookAgain();
 	}
+	const days = (o: GroupDating['options'][number]) =>
+		o.year ? text.yearDayUnknown(o.first.slice(0, 4)) : takenSpan(new Date(o.first), new Date(o.last));
 	/** The days a source gives a group's photos, and how many of them when not all. */
 	function daysOf(d: GroupDating, o: GroupDating['options'][number]) {
-		const days = o.year ? text.yearDayUnknown(o.first.slice(0, 4)) : takenSpan(new Date(o.first), new Date(o.last));
-		return o.photos < d.undated ? `${days} · ${text.nOfDates(o.photos, d.undated)}` : days;
+		return o.photos < d.undated ? `${days(o)} · ${text.nOfDates(o.photos, d.undated)}` : days(o);
 	}
 	/** What the row says: the source, and its days in grey. */
 	function datesSaid(d: GroupDating): [string, string] {
 		const o = d.options.find((o) => o.from === d.from);
-		if (o) return [text.dateFrom[o.from], daysOf(d, o)];
-		return d.from === 'none' ? [text.dateFrom.none, ''] : [text.dateForAllSet, takenDay(new Date(d.from))];
+		if (o) return [text.dateFrom[o.from], days(o)];
+		return d.from === 'none' ? [text.dateFrom.none, ''] : [text.dateForAllSet, takenSpan(new Date(d.from), new Date(d.from))];
 	}
 	const datesItems = (g: ImportGroup, d: GroupDating): MenuItem[] => {
 		const given = d.from !== 'none' && !d.options.some((o) => o.from === d.from);
@@ -334,8 +338,56 @@
 			{ label: text.dateFrom.none, check: d.from === 'none', run: () => dateBy(g, 'none') }
 		];
 	};
-	const range = (g: ImportGroup) =>
-		g.first && g.last ? text.takenRange(takenDay(new Date(g.first)), takenDay(new Date(g.last)), g.mark ? text.appLibrary(g.mark) : undefined) : '';
+	// What comes in of it with no camera's date: its dates are to look at.
+	const asks = (g: ImportGroup) => !!g.dating && (g.in || comingIn.has(g.folder));
+	const undated = $derived((plan?.groups ?? []).reduce((n, g) => n + (asks(g) ? g.dating!.undated : 0), 0));
+	const total = (g: ImportGroup) => g.photos + g.videos;
+	/** What a folder's row says of it, in words, under its name; its undated ones apart. */
+	const about = (g: ImportGroup) => {
+		if (g.kind === 'project') return text.whyProject(g.mark ?? '');
+		if (g.kind === 'previews') return text.whyPreviews(g.mark ?? '');
+		if (g.dating && g.dating.undated >= total(g)) return '';
+		const what = g.mark ? text.appLibrary(g.mark) : text.whyPhotos;
+		return [
+			g.first && g.last ? text.takenDays(what, takenSpan(new Date(g.first), new Date(g.last))) : what,
+			g.only_here ? text.onlyPreviews(g.only_here) : '',
+			g.in_library ? text.nInLibrary(g.in_library) : '',
+			text.appKeeps[g.mark ?? '']
+		]
+			.filter(Boolean)
+			.join(' · ');
+	};
+	// The first folder whose dates are to look at brought in view, and all of them lit once.
+	let folders = $state<HTMLElement>();
+	function showUndated() {
+		const cell = folders?.querySelector<HTMLElement>('.from');
+		cell?.scrollIntoView({ block: 'nearest', behavior: ms('motion-base') ? 'smooth' : 'auto' });
+		cell?.focus({ preventScroll: true });
+		lit = true;
+	}
+	let lit = $state(false);
+	// The room a folder's path has, in characters of its fixed-width font: its
+	// column's width by ten of them, measured.
+	let nameWidth = $state(0);
+	let tenChars = $state(0);
+	const pathRoom = $derived(tenChars ? Math.floor((nameWidth * 10) / tenChars) : Infinity);
+	/** Its labels, a colour for each thing and never one for two: photos and videos as in the disk's legend, an app's library, what stays out. */
+	const kinds = (g: ImportGroup): { label: string; tone: 'photos' | 'videos' | 'app' | 'neutral' }[] =>
+		g.kind === 'project' || g.kind === 'previews'
+			? [{ label: text.groupKind[g.kind], tone: 'neutral' }]
+			: g.mark
+				? [{ label: g.mark, tone: 'app' }]
+				: [
+						...(g.photos || !g.videos ? [{ label: text.groupKind.photos, tone: 'photos' as const }] : []),
+						...(g.videos ? [{ label: text.groupKind.videos, tone: 'videos' as const }] : [])
+					];
+	// The page's width decides the summary's shape: the panel under the list;
+	// narrow margins.
+	let pageWidth = $state(0);
+	let pageHeight = $state(0);
+	let panelHeight = $state(0);
+	const stacked = $derived(pageWidth < 845);
+	const tight = $derived(pageWidth < 1025);
 	function give(names: string[], when: string) {
 		// A photo given a date again keeps only the last.
 		const others = redates
@@ -369,9 +421,37 @@
 	const filedIn = (filed: Filed, year: string) => Object.values(filed[year] ?? {}).reduce((n, k) => n + k, 0);
 	const counts = (c: { photos: number; videos: number }) =>
 		`${c.photos ? c.photos.toLocaleString('en') : '—'}${c.videos ? ` · ${c.videos.toLocaleString('en')}` : ''}`;
-	const fits = $derived(!plan || !free || plan.bytes <= free);
+	const linking = $derived(link && !!im?.canLink);
+	// From the words that say there is no space: picked, and in view.
+	let linkCard = $state<HTMLElement>();
+	let actions = $state<HTMLElement>();
+	async function chooseLink() {
+		link = true;
+		await drawn();
+		linkCard?.querySelector('input')?.focus({ preventScroll: true });
+		// The buttons pinned at the foot may cover it, and it counts as seen.
+		const under = linkCard && actions ? linkCard.getBoundingClientRect().bottom - actions.getBoundingClientRect().top : 0;
+		if (under > 0) actions?.closest('.page')?.scrollBy({ top: under, behavior: ms('motion-base') ? 'smooth' : 'auto' });
+	}
+	const fits = $derived(!plan || !disk.free || plan.bytes <= disk.free);
+	const short = $derived(!fits && !linking);
+	// What fills the disk, each kind's bytes.
+	const stored = $derived.by(() => {
+		const { free, total = 0, photos = 0, raw = 0, videos = 0 } = disk;
+		const other = Math.max(0, total - free - photos - raw - videos);
+		return Object.entries({ photos, raw, videos, other }).filter(([, n]) => n > 0) as [keyof typeof text.stored, number][];
+	});
+	// The room this import takes of the disk, as drawn: the bar and the number
+	// under it are read from it, and move as one. Not at the first look.
+	const takes = new Tween(0);
+	let roomDrawn = false;
+	$effect(() => {
+		if (!plan || !disk.free) return;
+		takes.set(linking ? 0 : Math.min(plan.bytes, disk.free), { duration: roomDrawn ? ms('motion-ambient') : 0, easing: curve('ease-out') });
+		roomDrawn = true;
+	});
 	// What the photos bring from the app they were kept in: hearts, archived.
-	const carried = $derived(plan ? text.importCarriedList(plan) : '');
+	const carried = $derived(plan ? text.importCarriedList(plan) : []);
 	// The copy's speed and time left, as a download's are measured.
 	const run = $derived(im?.running && im.kind !== 'plan' ? pace('import', im.moved, im.bytes) : null);
 	const fileShare = $derived(im && im.total > 0 ? im.done / im.total : 0);
@@ -430,14 +510,21 @@
 <!-- The years, newest first; a year opened shows its months below it. -->
 {#snippet byYear(years: ImportPlan['years'])}
 	{#if years.length > 0}
-		<h2>{text.byYearImport}</h2>
+		<div class="title">
+			<h2>{text.byYearImport}</h2>
+			<!-- A camera whose clock was reset: its photos given their day before the copy. -->
+			<span class="muted">
+				{#if redates.length > 0}{text.datesGiven(redates.reduce((n, r) => n + r.names.length, 0))}{/if}
+				<button class="link" onclick={() => (dating = true)}>{text.anyDatesWrong}</button>
+			</span>
+		</div>
 		<div class="table">
 			<div class="th"><span class="grow">{text.colYear}</span><span>{text.byYearImportLegend}</span></div>
 			{#each years as y (y.year)}
 				{@const open = opened.has(y.year)}
 				<button class="row year" class:open disabled={!y.months?.length} onclick={() => toggle(y.year)}>
-					<span class="chev">{#if y.months?.length}<Icon name="chevron-right" size={16} />{/if}</span>
-					<span class="grow name">{y.year || text.noDate}</span>
+					<span class="name">{y.year || text.noDate}</span>
+					<span class="grow chev">{#if y.months?.length}<Icon name="chevron-right" size={12} />{/if}</span>
 					<span class="count">{counts(y)}</span>
 				</button>
 				{#if open}
@@ -453,8 +540,40 @@
 	{/if}
 {/snippet}
 
+<!-- A folder: its name, what it is and how many on the first line; what is said of
+     it on the second; on a third, what can be done: where its dates come from, a look. -->
+{#snippet folder(g: ImportGroup)}
+	{@const some = g.in ? 0 : (comingIn.get(g.folder) ?? 0)}
+	{@const path = g.folder === '.' ? name : g.folder}
+	{@const said = about(g)}
+	<div class="row group" class:stays={!g.in && !some}>
+		<button class="box" role="checkbox" aria-checked={some ? 'mixed' : g.in} aria-label={g.folder} onclick={() => tick(g)}><Check on={g.in} some={some > 0} /></button>
+		<span class="mono path" title={path}>{shortPath(path, pathRoom)}</span>
+		<span class="kind">{#each kinds(g) as k (k.label)}<Pill tone={k.tone}>{k.label}</Pill>{/each}</span>
+		<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{total(g).toLocaleString('en')}</span>
+		<p class="about">{said}{#if g.dating}{said ? ' · ' : ''}<span class="missing"><Icon name="calendar-x" size={14} />{text.nUndated(g.dating.undated)}</span>{/if}</p>
+		{#if !g.in || g.dating}
+			<div class="acts">
+				{#if g.dating && asks(g)}
+					{@const [from, day] = datesSaid(g.dating)}
+					<button
+						class="from"
+						class:lit
+						aria-haspopup="menu"
+						aria-expanded={datesMenu?.group.folder === g.folder}
+						onanimationend={() => (lit = false)}
+						onclick={(e) => (datesMenu = datesMenu ? null : { group: g, anchor: e.currentTarget })}
+						>{from}{#if day}<span>· {day}</span>{/if}<Icon name="chevron-down" size={12} /></button
+					>
+				{/if}
+				<button class="link" onclick={() => (picking = g.folder)}>{g.in ? text.seePhotos(g.photos, g.videos) : text.choosePhotosInside}</button>
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
 <!-- A plan looked at again takes no click until the new one comes: it would be lost. -->
-<div class="page" inert={!!im?.running && !!kept}>
+<div class="page" bind:offsetWidth={pageWidth} bind:offsetHeight={pageHeight} inert={!!im?.running && !!kept}>
 	<!-- Nothing until the engine has said where the import is: never the
 	     choice shown a moment before the copy under way. Then each step
 	     gives way to the next in place. -->
@@ -502,18 +621,21 @@
 		<!-- Some left out on a guess: an estimate, the copy reads them and may bring them. -->
 		{@const estimated = (plan.estimated ?? 0) > 0}
 		<!-- I3: what comes in, folder by folder and by year, beside what happens. -->
-		<div class="plan">
-			<section class="main">
+		<div class="plan" class:stacked class:tight>
+			<header class="head">
 				<Pill tone="accent">{name}</Pill>
 				<h1>{estimated && plan.photos + plan.videos > 0 ? text.toCopyEstimated(plan.photos, plan.videos) : text.toCopy(plan.photos, plan.videos)}</h1>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
 				<!-- One lead: how it ends, then, when it is an estimate, that the copy checks. -->
-				{#if plan.outcome !== 'new' || estimated || plan.in_library > 0}
+				{#if plan.outcome !== 'new' || estimated}
 					<p class="lead">
-						{plan.outcome !== 'new' ? text.planLead[plan.outcome](plan) : estimated ? '' : text.toCopyLead}
+						{plan.outcome !== 'new' ? text.planLead[plan.outcome](plan) : ''}
 						{estimated ? text.toCopyEstimatedLead : ''}
 					</p>
 				{/if}
+			</header>
+			<div class="both">
+			<section class="main">
 				{#if plan.deleted + plan.brought_back > 0}
 					{@const deletedAll = plan.deleted + plan.brought_back}
 					<!-- The card still holds what was deleted from the library: it stays out
@@ -523,55 +645,23 @@
 					{@const named = [...new Set([...bringBack.filter((n) => n !== BRING_ALL_BACK), ...(plan.deleted_names ?? [])])].sort()}
 					<h2>{text.deletedHead(deletedAll)}</h2>
 					<div class="table">
-						<label class="th"><input type="checkbox" checked={all} onchange={() => backAll(!all)} /><span class="grow">{text.bringAllBack}</span></label>
+						<button class="th" role="checkbox" aria-checked={all} onclick={() => backAll(!all)}><Check on={all} /><span class="grow">{text.bringAllBack}</span></button>
 						{#each named as n (n)}
-							<label class="row"><input type="checkbox" checked={bringBack.includes(n)} onchange={() => back(n)} /><span class="grow mono">{n}</span></label>
+							{@const on = bringBack.includes(n)}
+							<button class="row" role="checkbox" aria-checked={on} onclick={() => back(n)}><Check {on} /><span class="grow mono">{n}</span></button>
 						{/each}
 						{#if plan.deleted_more}<div class="row"><span class="grow muted">{text.othersMore(plan.deleted_more)}</span></div>{/if}
 					</div>
 				{/if}
 				{#if plan.groups.length > 0}
 					<!-- I4: one row per group, with why; a project is one row, not its folders. -->
-					<div class="table">
-						<div class="th"><span class="box"></span><span class="grow">{text.colFolder}</span><span class="kind">{text.colWhat}</span><span class="n">{text.colFiles}</span></div>
-						{#each plan.groups as g (g.folder)}
-							{@const some = g.in ? 0 : (comingIn.get(g.folder) ?? 0)}
-							<div class="row group" class:out={!g.in && !some}>
-								<input type="checkbox" checked={g.in} indeterminate={some > 0} onchange={() => tick(g)} aria-label={g.folder} />
-								<span class="grow what">
-									<span class="mono">{g.folder === '.' ? name : g.folder}</span>
-									<small>
-										{g.kind === 'unsure'
-											? text.nUndated(g.dating?.undated ?? 0)
-											: g.kind === 'photos'
-											? [range(g) || (g.mark ? text.appLibrary(g.mark) : text.whyPhotos), g.only_here ? text.onlyPreviews(g.only_here) : '', g.in_library ? text.nInLibrary(g.in_library) : '', text.appKeeps[g.mark ?? '']]
-													.filter(Boolean)
-													.join(' · ')
-											: g.kind === 'project'
-												? text.whyProject(g.mark ?? '')
-												: text.whyPreviews(g.mark ?? '')}
-									</small>
-									<!-- Its photos with no camera's date: how many, where they take one from, and a look at them. -->
-									{#if g.dating && (g.in || some)}
-										{@const [from, days] = datesSaid(g.dating)}
-										{#if g.kind !== 'unsure'}<small>{text.nUndated(g.dating.undated)}</small>{/if}
-										<span class="dates">
-											<button
-												class="from"
-												aria-haspopup="menu"
-												aria-expanded={datesMenu?.group.folder === g.folder}
-												onclick={(e) => (datesMenu = datesMenu ? null : { group: g, anchor: e.currentTarget })}
-												>{from}{#if days}<span>· {days}</span>{/if}<Icon name="chevron-down" size={12} /></button
-											>
-											{#if g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.seePhotos}</button>{/if}
-										</span>
-									{/if}
-									{#if !g.in}<button class="link" onclick={() => (picking = g.folder)}>{text.choosePhotosInside}</button>{/if}
-								</span>
-								<span class="kind"><Pill tone={g.kind === 'unsure' ? 'warn' : (g.kind === 'project' || g.kind === 'previews') && !some ? 'neutral' : 'ok'}>{g.kind === 'photos' && g.mark ? g.mark : text.groupKind[g.kind]}</Pill></span>
-								<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{(g.photos + g.videos).toLocaleString('en')}</span>
-							</div>
-						{/each}
+					<div class="table folders" bind:this={folders}>
+						<div class="th">
+							<span class="name" bind:clientWidth={nameWidth}>{text.colFolder}<span class="mono ten" aria-hidden="true" bind:clientWidth={tenChars}>0000000000</span></span>
+							<span class="kind">{text.colWhat}</span>
+							<span class="n">{text.colFiles}</span>
+						</div>
+						{#each plan.groups as g (g.folder)}{@render folder(g)}{/each}
 					</div>
 				{/if}
 				{@render byYear(plan.years)}
@@ -586,50 +676,68 @@
 					</div>
 				{/if}
 			</section>
-			<aside class="panel">
-				<h2>{text.whatHappens}</h2>
+			<!-- Taller than the window, it stops at its foot, not at its top: all of it is
+			     reached. The page's padding counts in where it stops. -->
+			<aside class="panel" bind:offsetHeight={panelHeight} style:top="calc(min(var(--space-16), {pageHeight - panelHeight}px - var(--space-16)) - var(--page-top))">
+				<h2>{text.importSummary}</h2>
 				<dl>
-					<div><dt>{text.importToCopy}</dt><dd class="strong">{(plan.photos + plan.videos).toLocaleString('en')} · {bytes(plan.bytes)}</dd></div>
+					<div><dt>{text.importSize}</dt><dd>{bytes(plan.bytes)}</dd></div>
+					<div><dt>{text.importInto}</dt><dd>{im.profile || profile}</dd></div>
 					{#if plan.replaced}<div><dt>{text.importReplaces}</dt><dd>{plan.replaced.toLocaleString('en')}</dd></div>{/if}
-					{#if carried}<div class="list"><dt>{text.importCarried}</dt><dd>{carried}</dd></div>{/if}
-					{#each ['name', 'saved', 'folder'] as const as from (from)}
-						{#if plan.dated?.[from]}<div><dt>{text.datedBy[from]}</dt><dd>{plan.dated[from].toLocaleString('en')}</dd></div>{/if}
-					{/each}
-					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd class="ok">{n.toLocaleString('en')}</dd></div>{/each}
-					<div><dt>{text.importInLibrary}</dt><dd class:ok={plan.in_library > 0}>{plan.in_library.toLocaleString('en')}</dd></div>
+					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd>{n.toLocaleString('en')}</dd></div>{/each}
+					{#if plan.in_library > 0}<div><dt>{text.importInLibrary}</dt><dd>{plan.in_library.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.missing_videos}<div title={plan.missing_videos.join(', ')}><dt>{text.importMissingVideos(plan.missing_videos.length)}</dt><dd>{plan.missing_videos.length.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
-					{#if free}<div class:warn={!fits}><dt>{text.importFree}</dt><dd>{bytes(free)}</dd></div>{/if}
+					{#if carried.length > 0}<div><dt>{text.importCarried}</dt><dd>{#each carried as c (c)}<span>{c}</span>{/each}</dd></div>{/if}
+					{#if undated > 0}<div class="warn undated"><dt><button onclick={showUndated}>{text.pickUndated}</button></dt><dd><Icon name="calendar-x" size={14} />{undated.toLocaleString('en')}</dd></div>{/if}
 				</dl>
+				{#if disk.free}
+					<div class="disk">
+						<h3 class:short>{text.freeOf(bytes(disk.free), disk.total ? bytes(disk.total) : '')}</h3>
+						{#if disk.total}
+							{@const total = disk.total}
+							<div class="bar" aria-hidden="true">
+								{#each stored as [what, n] (what)}<i class={what} style:width="{(n / total) * 100}%"></i>{/each}
+								{#if takes.current > 0}<i class="takes" class:short style:width="{(takes.current / total) * 100}%"></i>{/if}
+							</div>
+							<ul>
+								{#each stored as [what, n] (what)}<li><i class={what}></i><span>{text.stored[what]}</span><b>{bytes(n)}</b></li>{/each}
+								{#if !linking && plan.bytes}<li><i class="takes" class:short></i><span>{text.importThis}</span><b>{bytes(plan.bytes)}</b></li>{/if}
+								{#if !short}<li><i class="free"></i><span>{text.importFreeAfter}</span><b>{bytes(disk.free - takes.current)}</b></li>{/if}
+							</ul>
+						{/if}
+					</div>
+				{/if}
+				{#snippet noSpace()}
+					{#if short}<p class="problem"><Icon name="exclamation-triangle" size={16} /><span
+							>{text.importNoSpace}
+							{#if im?.canLink}<button class="link" type="button" onclick={chooseLink}>{text.importChooseLink}</button> {text.importOrFreeUp}{:else}{text.importFreeUp}{/if}</span
+						></p>{/if}
+				{/snippet}
 				{#if im.canLink && plan.photos + plan.videos > 0}
 					<!-- On the library's disk: a second name for each file instead of a copy. -->
 					<fieldset class="how">
 						<legend>{text.importHow}</legend>
+						{@render noSpace()}
 						<label class:on={!link}
 							><input type="radio" bind:group={link} value={false} /><b>{text.importHowCopy}</b><span>{text.importHowCopyDesc(bytes(plan.bytes))}</span></label
 						>
-						<label class:on={link}
+						<label class:on={link} bind:this={linkCard}
 							><input type="radio" bind:group={link} value={true} /><b>{text.importHowLink}</b><span>{text.importHowLinkDesc}</span></label
 						>
 					</fieldset>
-				{/if}
-				{#if !fits && !link}<p class="problem"><Icon name="exclamation-triangle" size={16} />{text.importNoRoom}</p>{/if}
-				<div class="actions">
+				{:else}{@render noSpace()}{/if}
+				<div class="actions" bind:this={actions}>
 					<PrimaryButton
-						disabled={(!fits && !link) || (plan.outcome !== 'new' && plan.outcome !== 'redated' && !estimated)}
-						onclick={() => start(() => startImport({ ...asking(), link: link && !!im!.canLink }))}>{text.bringIn}</PrimaryButton
+						small
+						disabled={(!fits && !linking) || (plan.outcome !== 'new' && plan.outcome !== 'redated' && !estimated)}
+						onclick={() => start(() => startImport({ ...asking(), link: linking }))}>{text.bringIn}</PrimaryButton
 					>
-					<SecondaryButton onclick={() => (choosing = true)}>{text.back}</SecondaryButton>
+					<SecondaryButton small onclick={() => (choosing = true)}>{text.back}</SecondaryButton>
 				</div>
-				<p class="foot">
-					{text.into} <b>{im.profile || profile}</b>{text.byTheirDate}
-					<!-- A camera whose clock was reset: its photos given their day before the copy. -->
-					{#if redates.length > 0}{text.datesGiven(redates.reduce((n, r) => n + r.names.length, 0))}
-					{/if}
-					<button class="link" onclick={() => (dating = true)}>{text.anyDatesWrong}</button>
-				</p>
 			</aside>
+			</div>
 		</div>
 	{:else if view === 'copying' && im}
 		<!-- J2: each file copied and read back, one at a time; the years fill beside, as a download's. -->
@@ -954,6 +1062,7 @@
 		padding: 0;
 	}
 	.how legend {
+		padding: 0;
 		margin-bottom: var(--space-8);
 		font-size: var(--text-callout);
 		font-weight: var(--weight-semibold);
@@ -962,10 +1071,10 @@
 	.how label {
 		display: grid;
 		grid-template-columns: auto 1fr;
-		column-gap: var(--space-12);
-		padding: var(--space-12) var(--space-16);
+		gap: var(--space-2) var(--space-12);
+		padding: var(--space-8) var(--space-12);
 		border: var(--size-hairline) solid var(--border);
-		border-radius: var(--radius-12);
+		border-radius: var(--radius-8);
 		cursor: pointer;
 	}
 	.how label.on {
@@ -973,12 +1082,21 @@
 	}
 	.how input {
 		grid-row: span 2;
-		accent-color: var(--accent);
+		align-self: center;
+		appearance: none;
+		width: var(--size-icon-sm);
+		height: var(--size-icon-sm);
+		margin: 0;
+		border: var(--size-stroke) solid var(--faint);
+		border-radius: var(--radius-full);
 	}
-	.how b {
+	.how input:checked {
+		border: var(--space-4) solid var(--accent);
+	}
+	.how label b {
 		color: var(--fg);
 	}
-	.how span {
+	.how label span {
 		color: var(--muted);
 		font-size: var(--text-callout);
 	}
@@ -990,8 +1108,12 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-8);
-		color: var(--warn);
+		color: var(--err);
 		font-weight: var(--weight-semibold);
+		text-wrap: balance;
+	}
+	.problem > :global(svg) {
+		flex-shrink: 0;
 	}
 	.note {
 		color: var(--muted);
@@ -1000,23 +1122,53 @@
 		color: var(--accent);
 		font-weight: var(--weight-semibold);
 	}
-	/* I3: the folders, the years and what stays out beside what happens. */
+	/* I3: the title over the folders, the years and what stays out, and beside
+	   them what happens. The list takes the window's width, as Imports does, and
+	   the page the margins of the pages that list. */
 	.step > .plan {
-		max-width: var(--size-import-wide);
-		width: 100%;
+		--out: 0px;
+		max-width: none;
+		width: calc(100% + 2 * var(--out));
+		margin: calc(var(--space-32) - var(--page-top)) calc(-1 * var(--out)) 0;
+	}
+	.step > .plan.tight {
+		--out: calc(var(--space-40) - var(--space-24));
+		margin-top: calc(var(--space-24) - var(--page-top));
 	}
 	.plan {
 		display: flex;
-		gap: var(--space-40);
-		align-items: flex-start;
+		flex-direction: column;
+		gap: var(--space-24);
 	}
-	.main {
-		flex: 1;
-		min-width: 0;
+	.head {
 		display: flex;
 		flex-direction: column;
+		gap: var(--space-8);
+	}
+	.tight .head h1 {
+		font-size: var(--text-large-title);
+		line-height: var(--lh-large-title);
+	}
+	.both {
+		display: flex;
 		align-items: flex-start;
+		gap: var(--space-24);
+	}
+	.tight .both {
+		gap: var(--space-16);
+	}
+	.both > .main {
 		gap: var(--space-20);
+	}
+	.main .title,
+	.both > .main > h2 {
+		margin-bottom: calc(-1 * var(--space-8));
+	}
+	.title {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-12);
+		font-size: var(--text-callout);
 	}
 	.main h2,
 	.panel h2 {
@@ -1040,8 +1192,8 @@
 	.row {
 		display: flex;
 		align-items: center;
-		gap: var(--space-16);
-		padding: 0 var(--space-20);
+		gap: var(--space-12);
+		padding: 0 var(--space-16);
 		border-bottom: var(--size-hairline) solid var(--line);
 	}
 	.th {
@@ -1051,7 +1203,7 @@
 		font-weight: var(--weight-semibold);
 		letter-spacing: var(--tracking-caps);
 		text-transform: uppercase;
-		color: var(--faint);
+		color: var(--muted);
 	}
 	.row {
 		min-height: var(--size-list-line);
@@ -1064,14 +1216,7 @@
 		flex: 1;
 		min-width: 0;
 	}
-	.box {
-		width: var(--size-icon-sm);
-	}
-	.kind {
-		width: var(--size-slot-w);
-	}
 	.n {
-		width: var(--size-slot-w);
 		text-align: right;
 	}
 	.count {
@@ -1086,12 +1231,7 @@
 		font-size: var(--text-callout);
 		overflow-wrap: anywhere;
 	}
-	.table input {
-		width: var(--size-icon-sm);
-		height: var(--size-icon-sm);
-		margin: 0;
-		accent-color: var(--accent);
-	}
+	button.th,
 	button.row {
 		width: 100%;
 		text-align: left;
@@ -1100,11 +1240,11 @@
 		background: var(--soft);
 	}
 	.year .name {
+		font-variant-numeric: tabular-nums;
 		font-weight: var(--weight-semibold);
 		color: var(--fg);
 	}
 	.chev {
-		width: var(--size-icon-sm);
 		display: flex;
 		color: var(--muted);
 	}
@@ -1113,125 +1253,259 @@
 	}
 	.row.month {
 		min-height: var(--size-list-subline);
-		padding-left: calc(var(--space-20) + var(--size-icon-sm) + var(--space-16));
+		padding-left: var(--space-32);
 		font-size: var(--text-callout);
 		color: var(--muted);
 	}
-	.group {
-		align-items: flex-start;
-		padding-top: var(--space-16);
-		padding-bottom: var(--space-16);
+	/* The folders: every row built alike, on one left edge. What is said of one
+	   has the row's whole width, under its label and its count. */
+	.folders {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto auto;
+		column-gap: var(--space-12);
 	}
-	.group input {
-		margin-top: var(--space-2);
+	.folders > * {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: subgrid;
+		row-gap: var(--space-4);
 	}
-	.group .what {
+	.folders .name {
+		grid-column: 2;
+	}
+	.folders .kind {
 		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
 		gap: var(--space-4);
 	}
-	.group .what .mono {
+	.group {
+		padding-block: var(--space-12);
+		font-size: var(--text-callout);
+		line-height: var(--lh-callout);
+	}
+	.box {
+		display: flex;
+	}
+	.path {
+		/* The fixed-width face stands high beside the other. */
+		padding-top: var(--space-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		color: var(--fg);
 	}
-	.group .what small {
+	.about,
+	.acts {
+		grid-column: 2 / -1;
+	}
+	.about {
 		color: var(--muted);
-		font-size: var(--text-callout);
+		text-wrap: pretty;
 	}
-	.dates {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-12);
-	}
-	.from {
+	.missing {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-4);
-		padding: var(--space-4) var(--space-8);
+		vertical-align: bottom;
+		font-weight: var(--weight-semibold);
+		white-space: nowrap;
+		color: var(--warn);
+	}
+	.acts {
+		display: flex;
+		align-items: center;
+		gap: var(--space-12);
+		margin-top: var(--space-4);
+	}
+	.ten {
+		position: absolute;
+		visibility: hidden;
+		letter-spacing: normal;
+	}
+	.from {
+		height: var(--size-control-sm);
+		display: flex;
+		align-items: center;
+		gap: var(--space-4);
+		padding: 0 var(--control-pad-x-sm);
 		border: var(--size-hairline) solid var(--border);
-		border-radius: var(--radius-8);
+		border-radius: var(--radius-control-sm);
 		background: var(--surface);
 		color: var(--fg);
-		font-size: var(--text-callout);
 		white-space: nowrap;
 	}
-	.from span {
+	.from > span {
 		color: var(--muted);
 	}
-	.group.out .what .mono,
-	.group.out .count {
-		color: var(--faint);
+	.from:hover {
+		background: var(--raised);
+	}
+	.from.lit {
+		animation: lit var(--motion-ambient) var(--ease-out);
+	}
+	@keyframes lit {
+		from {
+			background: var(--warn);
+			color: var(--bg);
+		}
+	}
+	.group.stays .path {
+		color: var(--muted);
 	}
 	.panel {
-		width: var(--size-years-panel);
+		width: var(--size-panel-editor);
 		flex-shrink: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-20);
-		padding: var(--space-24);
+		gap: var(--space-16);
+		padding: var(--space-16);
 		border: var(--size-hairline) solid var(--line);
 		border-radius: var(--radius-16);
 		background: var(--surface);
 		position: sticky;
-		top: 0;
 	}
 	.panel dl {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-12);
-		padding-bottom: var(--space-20);
-		border-bottom: var(--size-hairline) solid var(--line);
+		gap: var(--space-8);
 	}
 	.panel dl div {
 		display: flex;
 		justify-content: space-between;
 		gap: var(--space-16);
 	}
-	/* A list of counts goes under its name, as long as it needs. */
-	.panel dl div.list {
-		flex-direction: column;
-		gap: var(--space-4);
-	}
 	/* The engine's own words, a sentence's start here. */
 	.panel dt::first-letter {
 		text-transform: uppercase;
 	}
 	.panel dd {
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-	.panel dd.strong {
 		font-weight: var(--weight-semibold);
 		color: var(--fg);
+		text-align: right;
+		font-variant-numeric: tabular-nums;
 	}
-	.panel dd.ok {
-		font-weight: var(--weight-semibold);
-		color: var(--ok);
+	.panel dd > span {
+		display: block;
 	}
 	.panel .warn dd,
 	.panel .warn dt {
 		color: var(--warn);
 	}
+	/* The whole line is pressed. */
+	.undated {
+		position: relative;
+	}
+	.undated button::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+	}
+	.undated:hover dt {
+		text-decoration: underline;
+	}
+	.undated dd {
+		display: flex;
+		align-items: center;
+		gap: var(--space-6);
+	}
+	/* The design system's Storage: a disk in blocks, one colour a kind, never a
+	   progress. What is free is its empty part: outlined, or nobody sees it. */
+	.disk {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-8);
+	}
+	.disk h3 {
+		font-size: var(--text-body);
+		font-weight: var(--weight-semibold);
+		color: var(--fg);
+	}
+	.bar {
+		box-sizing: border-box;
+		height: var(--size-storage-bar);
+		display: flex;
+		gap: var(--space-2);
+		border: var(--size-hairline) solid var(--muted);
+		border-radius: var(--radius-full);
+		overflow: hidden;
+	}
+	.disk .photos {
+		background: var(--storage-photos);
+	}
+	.disk .raw {
+		background: var(--storage-raw);
+	}
+	.disk .videos {
+		background: var(--storage-videos);
+	}
+	.disk .other {
+		background: var(--storage-other);
+	}
+	/* Not there yet: striped and neutral, no kind of its own. */
+	.disk .takes {
+		--stripe: var(--muted);
+		background: repeating-linear-gradient(135deg, var(--stripe) 0 var(--space-2), transparent 0 var(--space-4));
+	}
+	.disk .takes.short {
+		--stripe: var(--err);
+	}
+	.disk h3.short {
+		color: var(--err);
+	}
+	.disk ul {
+		display: grid;
+		grid-template-columns: auto auto;
+		justify-content: space-between;
+		gap: var(--space-4) var(--space-8);
+		padding: 0;
+		list-style: none;
+		font-size: var(--text-callout);
+		line-height: var(--lh-callout);
+		white-space: nowrap;
+	}
+	.disk li {
+		display: flex;
+		align-items: center;
+		gap: var(--space-4);
+	}
+	.disk li i {
+		box-sizing: border-box;
+		width: var(--size-dot);
+		height: var(--size-dot);
+		border-radius: var(--radius-full);
+	}
+	.disk li .free {
+		border: var(--size-hairline) solid var(--muted);
+	}
+	.disk li span {
+		flex: 1;
+	}
+	.disk li b {
+		font-weight: var(--weight-semibold);
+		color: var(--fg);
+		font-variant-numeric: tabular-nums;
+	}
+	/* Always in reach: in a low window they stay at its foot, past the page's
+	   padding, while the panel goes under it. */
 	.panel .actions {
+		position: sticky;
+		bottom: calc(-1 * var(--page-foot));
 		display: flex;
 		gap: var(--space-8);
+		margin-block: calc(-1 * var(--space-16));
+		padding-block: var(--space-16);
+		background: var(--surface);
 	}
 	.panel .actions > :global(:first-child) {
 		flex: 1;
 	}
-	.foot {
-		font-size: var(--text-callout);
-		line-height: 1.5;
-		color: var(--faint);
-	}
-	.foot b {
-		color: var(--fg);
-	}
-	:global(.narrow) .plan {
+	/* No room for both: the panel goes under the list. */
+	.stacked .both {
 		flex-direction: column;
 	}
-	:global(.narrow) .panel {
+	.stacked .both > .main {
+		width: 100%;
+	}
+	.stacked .panel {
 		width: 100%;
 		position: static;
 	}

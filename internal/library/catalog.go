@@ -901,6 +901,39 @@ func (c *Catalog) CountsByState(hidden []string) (archived, trashed, favorite, v
 	return archived, trashed, favorite + copies, videos, err
 }
 
+// Used is how many bytes the library's files take on its disk, by kind.
+type Used struct {
+	Photos int64 `json:"photos"`
+	Raw    int64 `json:"raw"`
+	Videos int64 `json:"videos"`
+}
+
+// Used counts a photo two people have once, a link of one file, and one in
+// the Trash too: its file is still there.
+func (c *Catalog) Used() (u Used, err error) {
+	rows, err := c.db.Query(`SELECT name, bytes FROM library_photos WHERE out = 0 GROUP BY hash`)
+	if err != nil {
+		return u, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var bytes int64
+		if err := rows.Scan(&name, &bytes); err != nil {
+			return u, err
+		}
+		switch {
+		case IsVideo(name):
+			u.Videos += bytes
+		case isRaw(name):
+			u.Raw += bytes
+		default:
+			u.Photos += bytes
+		}
+	}
+	return u, rows.Err()
+}
+
 // shownStills is the SQL that a count or a short list adds to its WHERE,
 // and its arguments: the Live Photos' videos of the table t left out, and
 // the photos of the profiles hidden.

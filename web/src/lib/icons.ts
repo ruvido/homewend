@@ -28,6 +28,7 @@ import calendarX from 'bootstrap-icons/icons/calendar-x.svg?raw';
 import cameraVideo from 'bootstrap-icons/icons/camera-video.svg?raw';
 import checkCircle from 'bootstrap-icons/icons/check-circle.svg?raw';
 import checkLg from 'bootstrap-icons/icons/check-lg.svg?raw';
+import dashLg from 'bootstrap-icons/icons/dash-lg.svg?raw';
 import chevronDown from 'bootstrap-icons/icons/chevron-down.svg?raw';
 import chevronLeft from 'bootstrap-icons/icons/chevron-left.svg?raw';
 import chevronRight from 'bootstrap-icons/icons/chevron-right.svg?raw';
@@ -114,6 +115,7 @@ const raw = {
 	'camera-video': cameraVideo,
 	'check-circle': checkCircle,
 	'check-lg': checkLg,
+	'dash-lg': dashLg,
 	'chevron-down': chevronDown,
 	'chevron-left': chevronLeft,
 	'chevron-right': chevronRight,

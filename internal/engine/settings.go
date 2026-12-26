@@ -291,6 +291,31 @@ func Free(dir string) (int64, error) {
 	return free, err
 }
 
+// Disk is the library's folder, its disk's room, and what of it the
+// library's files take.
+type Disk struct {
+	Dir   string `json:"dir"`
+	Free  int64  `json:"free"`
+	Total int64  `json:"total"`
+	library.Used
+}
+
+// LibraryDisk is the default library's. Room or files that cannot be read
+// are 0: the folder is known all the same.
+func LibraryDisk() (d Disk, err error) {
+	if d.Dir, err = DefaultLibrary(); err != nil || d.Dir == "" {
+		return d, err
+	}
+	d.Free, d.Total, _ = Space(d.Dir)
+	c, err := openAt(d.Dir, library.OpenCatalog)
+	if err != nil || c == nil {
+		return d, nil
+	}
+	defer c.Close()
+	d.Used, _ = c.Used()
+	return d, nil
+}
+
 // Space is how many bytes the disk of dir has free, and its size, or those
 // of the nearest folder above it that exists: a library not created yet
 // has its disk too.

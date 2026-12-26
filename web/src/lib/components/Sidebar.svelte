@@ -1,6 +1,7 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+	import Check from './Check.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
@@ -144,9 +145,7 @@
 					<span class="lead"><Avatar account={person} index={person.index} /></span>
 					<span class="label">{person.name}</span>
 					{#if many}
-						<span class="check" class:on={person.shown}>
-							{#if person.shown}<Icon name="check-lg" size={12} />{/if}
-						</span>
+						<span class="shown"><Check on={person.shown} /></span>
 					{/if}
 				</button>
 			{/each}
@@ -619,20 +618,6 @@
 	.arriving {
 		color: var(--accent);
 	}
-	.check {
-		width: 16px;
-		height: 16px;
-		flex-shrink: 0;
-		display: grid;
-		place-items: center;
-		border-radius: 4px;
-		border: 1.5px solid var(--faint);
-		color: var(--on-accent);
-	}
-	.check.on {
-		border: 0;
-		background: var(--accent);
-	}
 	.pinned {
 		padding: 8px;
 		display: flex;
@@ -668,7 +653,7 @@
 	}
 	.rail .label,
 	.rail .count,
-	.rail .check {
+	.rail .shown {
 		display: none;
 	}
 	.rail .row {

@@ -100,3 +100,17 @@ export function takenTime(d: Date): string {
 export function takenAt(d: Date): string {
 	return `${takenDay(d)}, ${takenTime(d)}`;
 }
+
+/** A folder's path in room characters: the folders above go first, the nearest
+ *  the last one before the farthest, then the last one's own end. */
+export function shortPath(path: string, room: number): string {
+	if ([...path].length <= room) return path;
+	const above = path.split('/');
+	const last = above.pop()!;
+	for (let n = above.length - 1; n >= 0; n--) {
+		const short = [...above.slice(0, n), '…', last].join('/');
+		if ([...short].length <= room) return short;
+	}
+	const own = [...last];
+	return own.length <= room ? last : `${own.slice(0, Math.max(1, room - 1)).join('').trimEnd()}…`;
+}

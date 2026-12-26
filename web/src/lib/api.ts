@@ -347,7 +347,8 @@ export const getKit = () => call<{ words: string[] }>('GET', '/api/license/kit')
 export const checkWords = (words: string[]) => call<{ bad: number[]; kit: boolean }>('POST', '/api/license/words', { words });
 /** 400: not a kit's words; 409: the library has a plan of its own; 503: the server did not answer. */
 export const restoreKit = (words: string[]) => call<null>('POST', '/api/license/restore', { words });
-export const getLibrary = () => call<{ dir: string; free: number }>('GET', '/api/library');
+/** Its disk's bytes: free, of total, and what the library's photos, raw files and videos take. */
+export const getLibrary = () => call<{ dir: string; free: number; total?: number; photos?: number; raw?: number; videos?: number }>('GET', '/api/library');
 /** Takes out of its library the photo whose file is gone, or with none every one; keepOut keeps them out of the imports. */
 export const takeOutMissing = (photo: PhotoKey | undefined, keepOut: boolean) =>
 	call<{ taken: number }>('POST', '/api/missing/out', { photo: photo && keyOf(photo), keep_out: keepOut });

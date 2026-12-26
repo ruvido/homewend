@@ -46,3 +46,27 @@ test('a version kept says today, yesterday or its day, and the time', () => {
 	assert.equal(kept(new Date(2025, 10, 3, 9, 12)), '3 Nov 2025, 09:12');
 	assert.equal(kept(new Date(2026, 10, 29, 9, 5, 7), true), 'Today, 09:05:07');
 });
+
+test('the days photos were taken: each part said once', () => {
+	// The spaces around the dash are the runtime's own.
+	const taken = (from, to) => module.takenSpan(new Date(from), new Date(to)).replace(/\s*–\s*/, '–');
+	assert.equal(taken('2014-11-03', '2014-11-09'), '3–9 Nov 2014');
+	assert.equal(taken('2015-08-12', '2015-08-12'), '12 Aug 2015');
+	assert.equal(taken('2015-08-12', '2016-09-20'), '12 Aug 2015–20 Sept 2016');
+});
+
+test('a long path loses the folders above first, then the end of the last one', () => {
+	const long = 'Backups/Old MacBook 2014/Desktop/Summer holidays in Sardinia with the cousins';
+	const short = module.shortPath;
+	assert.equal(short('2014/summer', 11), '2014/summer');
+	assert.equal(short(long, 77), long);
+	assert.equal(short(long, 71), 'Backups/Old MacBook 2014/…/Summer holidays in Sardinia with the cousins');
+	assert.equal(short(long, 60), 'Backups/…/Summer holidays in Sardinia with the cousins');
+	assert.equal(short(long, 50), '…/Summer holidays in Sardinia with the cousins');
+	assert.equal(short(long, 44), 'Summer holidays in Sardinia with the cousins');
+	// Cut after a space, no gap before the dots.
+	assert.equal(short(long, 17), 'Summer holidays…');
+	assert.equal(short('Aperture Library.aplibrary', 12), 'Aperture Li…');
+	assert.equal(short('été 🏖🏖🏖🏖', 6), 'été 🏖…');
+	assert.equal(short(long, 0), 'S…');
+});

@@ -306,7 +306,6 @@ export const text = {
 	anotherFolder: 'Another folder',
 	anotherFolderDesc: 'A disk, an old backup, a phone\'s export',
 	chooseFolderEllipsis: 'Choose a folder…',
-	into: 'Into',
 	someoneElse: 'Add account',
 	yourName: 'Name',
 	importReading: (name: string) => `Reading ${name}`,
@@ -322,51 +321,56 @@ export const text = {
 	importReadingLead: 'Each file is compared with your library, to know which are already in it. Nothing is copied yet.',
 	toCopy: (photos: number, videos: number) =>
 		photos + videos === 0
-			? 'Nothing new to copy.'
-			: `${count(photos, 'photo')}${videos ? ` and ${count(videos, 'video')}` : ''} to copy.`,
-	toCopyLead: 'Already in your library, found by content, they are not copied twice.',
+			? 'Nothing new to import.'
+			: `${count(photos, 'photo')}${videos ? ` and ${count(videos, 'video')}` : ''} to import.`,
 	toCopyEstimated: (photos: number, videos: number) =>
 		`We estimate ${count(photos, 'photo')}${videos ? ` and ${count(videos, 'video')}` : ''} will come in.`,
 	toCopyEstimatedLead: 'Some files were compared without reading them whole. The copy checks each one by its content.',
-	importToCopy: 'to copy',
+	importSize: 'size',
 	importInLibrary: 'already in your library',
 	importReplaces: 'originals replacing previews',
 	importShared: (person: string) => `already in ${person}'s library · no extra space`,
 	importLeftOut: 'other files, left out',
-	importCarried: 'with them',
-	/** What the photos bring from the app they were kept in: "1,204 hearts · 37 archived", each kept on one line. */
+	importCarried: 'includes',
+	/** What the photos bring from the app they were kept in: "1,204 favorites", "37 archived". */
 	importCarriedList: (p: Pick<ImportPlan, 'hearts' | 'archived' | 'turned' | 'edited' | 'beside' | 'unapplied'>) =>
 		[
-			p.hearts && count(p.hearts, 'heart'),
+			p.hearts && count(p.hearts, 'favorite'),
 			p.archived && count(p.archived, 'archived', 'archived'),
 			p.turned && count(p.turned, 'rotated', 'rotated'),
-			p.edited && count(p.edited, 'edited', 'edited'),
+			p.edited && count(p.edited, 'edit'),
 			p.beside && count(p.beside, 'with its app’s own picture beside it', 'with their app’s own picture beside them'),
 			p.unapplied && count(p.unapplied, 'with edits kept for later', 'with edits kept for later')
 		]
-			.filter((part): part is string => !!part)
-			.map((part) => part.replaceAll(' ', '\u00a0'))
-			.join(' · '),
+			.filter((part): part is string => !!part),
 	importMissingVideos: (n: number) => (n === 1 ? 'video whose file is not here' : 'videos whose file is not here'),
 	importUnreadable: 'could not be read',
-	importFree: 'free on the library\'s disk',
+	/** The library's disk, in what fills it: "400 GB free of 1 TB". */
+	freeOf: (free: string, total: string) => `${free} free${total ? ` of ${total.replace('.0 ', ' ')}` : ''}`,
+	stored: { photos: 'Photos', raw: 'RAW', videos: 'Videos', other: 'Other' },
+	importThis: 'This import',
+	importFreeAfter: 'Free after',
+	/** Before the copy: a link, where it can be made, needs no space. */
+	importNoSpace: 'Not enough space to copy.',
+	importFreeUp: 'Free up space.',
+	importChooseLink: 'Choose Link',
+	importOrFreeUp: 'or free up space.',
 	importNoRoom: 'There is not enough room on the library\'s disk.',
-	byYearImport: 'By year.',
-	whatHappens: 'What happens.',
+	byYearImport: 'By year',
+	importSummary: 'Summary',
 	colFolder: 'Folder',
 	colWhat: 'What it is',
 	colFiles: 'Files',
 	colYear: 'Year',
-	byTheirDate: "'s photos, by the date each photo says.",
 	whyPhotos: 'Camera files',
-	takenRange: (a: string, b: string, what = 'Camera files') => (a === b ? `${what}, taken ${a}` : `${what}, taken ${a} – ${b}`),
+	takenDays: (what: string, days: string) => `${what}, taken ${days}`,
 	// An app's library that comes in: what it is, and what of it comes too.
 	appLibrary: (app: string) => (app === 'Google Takeout' ? app : `${app} library`),
 	appKeeps: {
-		Aperture: 'hearts, keywords, albums and basic edits come in too',
-		iPhoto: 'hearts, keywords, albums and basic edits come in too',
-		'Apple Photos': 'hearts, keywords, albums and basic edits come in too',
-		'Google Takeout': 'albums come in too'
+		Aperture: 'favorites, keywords, albums and basic edits too',
+		iPhoto: 'favorites, keywords, albums and basic edits too',
+		'Apple Photos': 'favorites, keywords, albums and basic edits too',
+		'Google Takeout': 'albums too'
 	} as Record<string, string>,
 	nInLibrary: (n: number) => `${n.toLocaleString('en')} already in your library`,
 	whyProject: (mark: string) => `A project: ${mark} beside the images, most of them its own icons and pictures`,
@@ -380,11 +384,10 @@ export const text = {
 	dateForAllOf: (folder: string) => `One date for ${folder}`,
 	yearDayUnknown: (year: string) => `${year}, day not known`,
 	nOfDates: (n: number, of: number) => `${n.toLocaleString('en')} of ${of.toLocaleString('en')}`,
-	seePhotos: 'See the photos',
+	seePhotos: (photos: number, videos: number) => `See the ${photos ? 'photo' : 'video'}${photos + videos === 1 ? '' : 's'}`,
 	pickUndated: 'No camera date',
 	pickDated: 'Dated by their camera',
-	datedBy: { name: 'Dated by each file\'s name', saved: 'Dated by the day each was saved', folder: 'Dated by their folder\'s name' },
-	groupKind: { photos: 'Photos', unsure: 'Unsure', project: 'Project', previews: 'Previews' } as Record<string, string>,
+	groupKind: { photos: 'Photos', videos: 'Videos', project: 'Project', previews: 'Previews' },
 	choosePhotosInside: 'Choose photos inside',
 	whichAreYours: 'Which of these are your photos?',
 	whichPhotos: 'Which photos come in?',
@@ -442,7 +445,7 @@ export const text = {
 	} satisfies Partial<Ends>,
 	monthNames: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
 	byYearImportLegend: 'photos · videos',
-	leftOut: 'Left out.',
+	leftOut: 'Left out',
 	othersMore: (n: number) => `and ${n.toLocaleString('en')} more`,
 	leftOutLead: 'Not photos or videos: they stay where they are.',
 	importHow: 'Import method',

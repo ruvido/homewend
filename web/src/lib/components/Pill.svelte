@@ -6,7 +6,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { tone, children }: { tone: 'ok' | 'warn' | 'err' | 'accent' | 'neutral'; children: Snippet } = $props();
+	let { tone, children }: { tone: 'ok' | 'warn' | 'err' | 'accent' | 'neutral' | 'photos' | 'videos' | 'app'; children: Snippet } = $props();
 </script>
 
 <span class="pill {tone}">{@render children()}</span>
@@ -45,8 +45,23 @@
 		background: var(--accent-soft);
 		color: var(--accent);
 	}
+	/* What a thing is, not how it goes: the full colour, the disk's legend's. */
+	.photos,
+	.videos {
+		color: var(--on-action);
+	}
+	.photos {
+		background: var(--storage-photos);
+	}
+	.videos {
+		background: var(--storage-videos);
+	}
+	.app {
+		background: var(--app-aperture);
+		color: var(--on-chip);
+	}
 	.neutral {
-		background: var(--soft);
-		color: var(--muted);
+		background: var(--app-project);
+		color: var(--on-action);
 	}
 </style>

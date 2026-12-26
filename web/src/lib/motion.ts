@@ -25,13 +25,13 @@ export const px = (name: string) => parseFloat(token(name));
 const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** A duration token in ms, 0 under reduced motion. The build writes 200ms as .2s. */
-export const ms = (name: 'motion-fast' | 'motion-base') => {
+export const ms = (name: 'motion-fast' | 'motion-base' | 'motion-ambient') => {
 	const d = token(name);
 	return still() ? 0 : (parseFloat(d) || 0) * (d.endsWith('ms') ? 1 : 1000);
 };
 
 /** A cubic-bezier token as an easing function: the curve the CSS uses. */
-function curve(name: 'ease-out' | 'ease-in'): (t: number) => number {
+export function curve(name: 'ease-out' | 'ease-in'): (t: number) => number {
 	const [x1, y1, x2, y2] = (token(name).match(/-?[\d.]+/g) ?? []).map(Number);
 	if ([x1, y1, x2, y2].some((n) => n === undefined || isNaN(n))) return cubicOut;
 	const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
