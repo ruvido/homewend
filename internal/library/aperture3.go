@@ -163,8 +163,9 @@ func (o originals) of(m apertureMaster, is, sameTime func(i int) bool, content f
 
 // secondName is whether a JPEG called a may be the one called b under another
 // name: one of the two as a program that recovers cards names what it finds,
-// f and its place, or as a copy made of the other in its folder. The frames of
-// a burst are named neither way.
+// f and its place, or as a copy made of the other in its folder: by a file
+// manager, by a takeout, name(1), or by the library, name-2. The frames of a
+// burst are named neither way.
 func secondName(a, b string) bool {
 	if !isJPEG(a) || !isJPEG(b) {
 		return false
@@ -177,7 +178,7 @@ func secondName(a, b string) bool {
 
 var (
 	recovered  = regexp.MustCompile(`^f[0-9]{7,}$`)
-	copySuffix = regexp.MustCompile(`( [0-9]+| \([0-9]+\)| copy( [0-9]+)?)$`)
+	copySuffix = regexp.MustCompile(`( [0-9]+|-[0-9]+| ?\([0-9]+\)| copy( [0-9]+)?)$`)
 )
 
 func isJPEG(name string) bool {

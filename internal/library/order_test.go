@@ -729,6 +729,8 @@ func TestABurstsFramesAreTwoPhotos(t *testing.T) {
 		"nothing to see":         {here: "DSCF7300.JPG", known: "f0154560.jpg", black: true},
 		"one photo, recovered":   {here: "DSCF7300.JPG", known: "f0154560.jpg"},
 		"one photo, copied":      {here: "DSCF7300.JPG", known: "DSCF7300 (1).jpg"},
+		"one photo, a takeout's": {here: "DSCF7300(1).JPG", known: "DSCF7300.jpg"},
+		"one photo, kept here":   {here: "DSCF7300-2.JPG", known: "DSCF7300.jpg"},
 		"one photo, three names": {here: "DSCF7300.JPG", known: "f0154560.jpg", more: "f0999999.jpg"},
 	} {
 		t.Run(name, func(t *testing.T) {
