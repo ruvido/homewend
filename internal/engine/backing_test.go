@@ -309,6 +309,14 @@ func TestAPhoneReadingIsSaid(t *testing.T) {
 	BackupReading(phone, 3, 9)
 	BackupPaused(phone, true)
 	want("paused")
+	// A phone that knows already what it sends asks of none: its first photo
+	// ends the reading.
+	photos, hashes := photosOf("known", 1)
+	BackupReading(phone, 3, 9)
+	if err := sendPhoto(t, phone, hashes[0], photos[0]); err != nil {
+		t.Fatal(err)
+	}
+	want("a photo sent")
 	BackupReading(phone, 3, 9)
 	forgetBackup("p1")
 	want("unpaired")

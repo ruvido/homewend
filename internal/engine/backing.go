@@ -173,6 +173,7 @@ func noteHalt(id string, left int, paused bool) {
 // run awaits is counted, once.
 func backupSending(phone Phone) func(hash string, filed, cut bool) {
 	backups.Lock()
+	delete(backups.reading, phone.ID)
 	r := backups.runs[phone.ID]
 	again := -1
 	if r != nil {
