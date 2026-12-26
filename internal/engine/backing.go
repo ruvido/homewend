@@ -6,6 +6,7 @@ package engine
 import (
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +15,8 @@ import (
 
 // Backing is how far a phone's backup has come: Done of the Of photos its
 // /v1/have calls said the library lacks, filed by its PUTs since. State is
-// "" while it goes, else why it halted.
+// "" while it goes, else why it halted; or "reading", the phone reading its
+// photos before it sends any, Done of the Of it has to read.
 type Backing struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -27,6 +29,7 @@ type Backing struct {
 const (
 	backupPaused  = "paused"
 	backupStopped = "stopped"
+	backupReading = "reading"
 )
 
 // backupQuiet is how long a phone sends nothing before its backup is taken
@@ -50,8 +53,28 @@ func (r *backupRun) quiet() bool {
 // A halted one stays, said, until the phone asks again.
 var backups = struct {
 	sync.Mutex
-	runs map[string]*backupRun
-}{runs: map[string]*backupRun{}}
+	runs    map[string]*backupRun
+	reading map[string]phoneReading
+}{runs: map[string]*backupRun{}, reading: map[string]phoneReading{}}
+
+// phoneReading is how far a phone is in reading its photos, as it last said.
+type phoneReading struct {
+	name  string
+	n, of int
+	last  time.Time
+}
+
+// BackupReading is phone at work before it sends: it has read n of its of
+// photos. None to read, it is over; a minute of silence is too.
+func BackupReading(phone Phone, n, of int) {
+	backups.Lock()
+	defer backups.Unlock()
+	if of == 0 {
+		delete(backups.reading, phone.ID)
+		return
+	}
+	backups.reading[phone.ID] = phoneReading{phone.Name, n, of, time.Now()}
+}
 
 // backupAsked notes what a /v1/have told phone: those in neither list are to come,
 // those now held are no longer awaited. Nothing left to come, no line.
@@ -96,6 +119,10 @@ func awaitFrom(phone Phone, hashes []string, held Held) (int, string) {
 		delete(backups.runs, phone.ID)
 		return 0, ""
 	}
+	// It sends now: said once more, it is reading again.
+	if len(lacking) > 0 {
+		delete(backups.reading, phone.ID)
+	}
 	return len(r.missing), r.halted
 }
 
@@ -104,6 +131,7 @@ func awaitFrom(phone Phone, hashes []string, held Held) (int, string) {
 func BackupPaused(phone Phone, paused bool) {
 	backups.Lock()
 	left := -1
+	delete(backups.reading, phone.ID)
 	if r := backups.runs[phone.ID]; r != nil {
 		left, r.halted, r.last = len(r.missing), "", time.Now()
 		if paused {
@@ -192,9 +220,11 @@ func forgetBackup(id string) {
 	backups.Lock()
 	defer backups.Unlock()
 	delete(backups.runs, id)
+	delete(backups.reading, id)
 }
 
-// BackingNow is each phone's backup under way or halted, by name.
+// BackingNow is each phone's backup under way or halted, by name: one
+// halted whose phone is back and reading is at work.
 func BackingNow() []Backing {
 	stopped := map[string]int{}
 	// Kept once the lock is let go: a stopped run says, in its phone's
@@ -206,13 +236,22 @@ func BackingNow() []Backing {
 	}()
 	backups.Lock()
 	defer backups.Unlock()
+	maps.DeleteFunc(backups.reading, func(_ string, r phoneReading) bool { return time.Since(r.last) > backupQuiet })
 	out := []Backing{}
 	for id, r := range backups.runs {
 		if r.quiet() {
 			r.halted = backupStopped
 			stopped[id] = len(r.missing)
 		}
+		if _, reads := backups.reading[id]; reads && r.halted != "" {
+			continue
+		}
 		out = append(out, Backing{ID: id, Name: r.name, Done: r.done, Of: r.done + len(r.missing), State: r.halted})
+	}
+	for id, r := range backups.reading {
+		if run := backups.runs[id]; run == nil || run.halted != "" {
+			out = append(out, Backing{ID: id, Name: r.name, Done: r.n, Of: r.of, State: backupReading})
+		}
 	}
 	slices.SortFunc(out, func(a, b Backing) int { return strings.Compare(a.Name+a.ID, b.Name+b.ID) })
 	return out

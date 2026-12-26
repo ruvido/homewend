@@ -65,6 +65,11 @@ func TestAPhoneTalksAsTheContractSays(t *testing.T) {
 	if code, _ := call("POST", "/v1/backup", token, `{}`); code != http.StatusBadRequest {
 		t.Errorf("a pause of nothing: %d, want 400", code)
 	}
+	for body, want := range map[string]int{`{"reading":3}`: 400, `{"reading":-1,"of":9}`: 400, `{"reading":10,"of":9}`: 400, `{"reading":3,"of":9}`: 200, `{"reading":0,"of":0}`: 200} {
+		if code, _ := call("POST", "/v1/backup", token, body); code != want {
+			t.Errorf("%s: %d, want %d", body, code, want)
+		}
+	}
 	if code, _ := call("POST", "/v1/backup", token, `{"paused":true}`); code != http.StatusOK {
 		t.Errorf("pause: %d, want 200", code)
 	}

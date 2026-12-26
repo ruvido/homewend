@@ -315,13 +315,21 @@ func phoneRoutes(l *phoneListener) http.Handler {
 		held, err := engine.Have(phone, hashes)
 		phoneReply(w, held, err)
 	}))
-	// Pause and Resume on the phone, said as they are pressed.
+	// Pause and Resume on the phone, said as they are pressed; and how far it
+	// is in reading its photos, before it sends any.
 	mux.Handle("POST /v1/backup", paired(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
 		var in struct {
-			Paused *bool `json:"paused"`
+			Paused  *bool `json:"paused"`
+			Reading *int  `json:"reading"`
+			Of      *int  `json:"of"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Paused == nil {
-			phoneError(w, http.StatusBadRequest, `{"paused": true or false} is needed`)
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Paused == nil && (in.Reading == nil || in.Of == nil || *in.Reading < 0 || *in.Reading > *in.Of) {
+			phoneError(w, http.StatusBadRequest, `{"paused": true or false} is needed, or {"reading": n, "of": m}`)
+			return
+		}
+		if in.Paused == nil {
+			engine.BackupReading(phone, *in.Reading, *in.Of)
+			phoneReply(w, struct{}{}, nil)
 			return
 		}
 		engine.BackupPaused(phone, *in.Paused)

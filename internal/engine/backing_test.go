@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -36,8 +37,9 @@ func backing(t *testing.T) {
 	t.Helper()
 	backups.Lock()
 	clear(backups.runs)
+	clear(backups.reading)
 	backups.Unlock()
-	t.Cleanup(func() { backups.Lock(); clear(backups.runs); backups.Unlock() })
+	t.Cleanup(func() { backups.Lock(); clear(backups.runs); clear(backups.reading); backups.Unlock() })
 }
 
 // What a have says is missing is the run; each photo filed counts once; a
@@ -257,4 +259,57 @@ func TestAPauseOutlivesARestart(t *testing.T) {
 	if p, err := LoadPhones(); err != nil || !p.Phones[0].Paused || p.Phones[0].Left != 2 {
 		t.Fatalf("%+v, %v; want paused, 2 left", p.Phones, err)
 	}
+}
+
+// A phone reading its photos is said as at work before it sends any: as far
+// as it says, until it sends, says it is over, or says nothing for a minute.
+func TestAPhoneReadingIsSaid(t *testing.T) {
+	config(t)
+	backing(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	phone := Phone{ID: "p1", Name: "Pixel", Profile: "ron"}
+	want := func(when string, w ...Backing) {
+		t.Helper()
+		if got := BackingNow(); !slices.Equal(got, w) {
+			t.Errorf("%s: %+v, want %+v", when, got, w)
+		}
+	}
+	reading := func(n, of int) Backing {
+		return Backing{ID: "p1", Name: "Pixel", Done: n, Of: of, State: "reading"}
+	}
+	BackupReading(phone, 0, 40)
+	BackupReading(phone, 20, 40)
+	want("reading", reading(20, 40))
+	_, hashes := photosOf("pixel", 2)
+	if _, err := Have(phone, hashes); err != nil {
+		t.Fatal(err)
+	}
+	want("sending", Backing{ID: "p1", Name: "Pixel", Of: 2})
+	// Left halfway, then back and reading: at work, not stopped.
+	backups.Lock()
+	backups.runs["p1"].halted = backupStopped
+	backups.Unlock()
+	want("left", Backing{ID: "p1", Name: "Pixel", Of: 2, State: backupStopped})
+	BackupReading(phone, 1, 9)
+	want("back", reading(1, 9))
+	BackupReading(phone, 0, 0)
+	want("over", Backing{ID: "p1", Name: "Pixel", Of: 2, State: backupStopped})
+	backups.Lock()
+	clear(backups.runs)
+	backups.Unlock()
+	BackupReading(phone, 3, 9)
+	backups.Lock()
+	r := backups.reading["p1"]
+	r.last = r.last.Add(-2 * backupQuiet)
+	backups.reading["p1"] = r
+	backups.Unlock()
+	want("silent")
+	BackupReading(phone, 3, 9)
+	BackupPaused(phone, true)
+	want("paused")
+	BackupReading(phone, 3, 9)
+	forgetBackup("p1")
+	want("unpaired")
 }
