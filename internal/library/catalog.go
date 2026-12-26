@@ -1120,8 +1120,12 @@ func (c *Catalog) Latest(n int, after int64, source string) ([]Photo, error) {
 		clause += ` AND id IN (SELECT photo FROM owners WHERE account = ?)`
 		args = append(args, source)
 	}
-	const latest = `SELECT hash, profile, name, turn FROM library_photos WHERE NOT ` + away
-	last, err := c.latestRows(latest+clause+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
+	const latest = `SELECT ` + tileColumns + ` FROM library_photos WHERE NOT ` + away
+	rows, err := c.db.Query(latest+clause+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
+	if err != nil {
+		return nil, err
+	}
+	last, err := scanPhotos(rows)
 	if err != nil || len(last) == 0 {
 		return last, err
 	}
@@ -1135,7 +1139,11 @@ func (c *Catalog) Latest(n int, after int64, source string) ([]Photo, error) {
 	if err != nil {
 		return nil, err
 	}
-	copies, err := c.latestRows(latest+shown+` AND hash IN (SELECT value FROM json_each(?))`, append(shownArgs, string(list))...)
+	rows, err = c.db.Query(latest+shown+` AND hash IN (SELECT value FROM json_each(?))`, append(shownArgs, string(list))...)
+	if err != nil {
+		return nil, err
+	}
+	copies, err := scanPhotos(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -1153,24 +1161,6 @@ func (c *Catalog) Latest(n int, after int64, source string) ([]Photo, error) {
 		return nil, err
 	}
 	return out, c.giveEdits(out)
-}
-
-// latestRows are the photos query finds with args, as Latest reads them.
-func (c *Catalog) latestRows(query string, args ...any) ([]Photo, error) {
-	rows, err := c.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Photo
-	for rows.Next() {
-		var p Photo
-		if err := rows.Scan(&p.Hash, &p.Profile, &p.Name, &p.Turn); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // State is what a photo's owner can set on it, by the catalog's column.

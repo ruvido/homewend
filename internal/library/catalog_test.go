@@ -140,6 +140,16 @@ func TestLatestAndAbout(t *testing.T) {
 	if err != nil || len(latest) != 3 || latest[0].Hash != "d" || latest[1].Key() != (Key{Hash: "c", Profile: "sam"}) || latest[2].Key() != (Key{Hash: "c"}) {
 		t.Fatalf("latest with a copy %+v, %v", latest, err)
 	}
+	// It says what the viewer does: when it was taken, how that is known and
+	// its heart.
+	taken := time.Date(2014, 6, 8, 16, 51, 23, 0, time.UTC)
+	c.Put(Photo{Hash: "e", Path: "e", Name: "e", Taken: taken, Source: FromName})
+	if _, err := c.Mark(Favorite, []Key{{Hash: "e"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if latest, err = c.Latest(1, 0, ""); err != nil || len(latest) != 1 || !latest[0].Taken.Equal(taken) || latest[0].Source != FromName || !latest[0].Favorite {
+		t.Errorf("latest %+v, %v; want its date, %v, and its heart", latest, err, taken)
+	}
 	albums, accounts, err := c.About(Key{Hash: "b"})
 	if err != nil || len(albums) != 1 || albums[0] != "Trip" || len(accounts) != 1 || accounts[0] != "ann@x" {
 		t.Fatalf("about: %v %v %v", albums, accounts, err)

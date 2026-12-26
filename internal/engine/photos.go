@@ -328,12 +328,20 @@ func Photos(s Settings, year, album string, noDate bool, view string, limit int)
 		if p.Edit != "" || p.Newer || isGone[library.Key{Hash: p.Live, Profile: p.Profile}] {
 			p.Live = ""
 		}
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Missing: isGone[p.Key()], Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live, Hidden: p.Hidden, Words: p.Words}
-		if p.Origin != library.OriginCamera && p.Origin != library.OriginOther {
-			out[i].Origin = p.Origin
-		}
+		out[i] = gridPhoto(p, prints)
+		out[i].Missing = isGone[p.Key()]
 	}
 	return listOf(out, profiles), nil
+}
+
+// gridPhoto is what a list says of p: every list, or a photo opened from one
+// would lose its date or its heart. prints is printsHere.
+func gridPhoto(p library.Photo, prints func(string) bool) GridPhoto {
+	g := GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Taken: p.Taken, Guessed: p.Source.Guessed(), Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Copy: p.Copy, Positive: library.PositiveName(p.Negative), Film: prints(p.Name), Archived: p.Archived, Favorite: p.Favorite, Live: p.Live, Hidden: p.Hidden, Words: p.Words}
+	if p.Origin != library.OriginCamera && p.Origin != library.OriginOther {
+		g.Origin = p.Origin
+	}
+	return g
 }
 
 // The photos whose file is gone, as last looked at. A look at every file
@@ -1188,7 +1196,7 @@ func Latest(n int, after int64, source string) (PhotoList, error) {
 	out := make([]GridPhoto, len(list))
 	prints := printsHere()
 	for i, p := range list {
-		out[i] = GridPhoto{Hash: p.Hash, Profile: p.Profile, Name: p.Name, Video: library.IsVideo(p.Name), Raw: raw.Is(p.Name), Turn: p.Turn, Edit: p.Edit, Newer: p.Newer, Positive: library.PositiveName(p.Negative), Film: prints(p.Name)}
+		out[i] = gridPhoto(p, prints)
 	}
 	return listOf(out, profiles), err
 }
