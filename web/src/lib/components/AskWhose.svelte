@@ -1,8 +1,7 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- P6: whose they are, asked every time, nobody chosen beforehand: one row a
-     person, a click goes on. Someone else is a name typed here, or the
-     parent's own way when it gives onelse. -->
+     person, a click goes on. Someone else is a name typed here. -->
 <script lang="ts">
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
@@ -16,9 +15,8 @@
 		title,
 		lead,
 		onpick,
-		onelse,
 		oncancel
-	}: { title: string; lead?: string; onpick: (profile: string) => void; onelse?: () => void; oncancel: () => void } = $props();
+	}: { title: string; lead?: string; onpick: (profile: string) => void; oncancel: () => void } = $props();
 	let naming = $state(false);
 	let typed = $state('');
 	const name = $derived(typed.trim());
@@ -28,14 +26,14 @@
 <Dialog {title} oncancel={() => (naming ? (naming = false) : oncancel())}>
 	{#if lead}<p class="muted">{lead}</p>{/if}
 	{#if naming}
-		<!-- svelte-ignore a11y_autofocus -->
-		<input bind:value={typed} placeholder={text.yourName} aria-label={text.yourName} spellcheck="false" autocomplete="off" autofocus onkeydown={(e) => e.key === 'Enter' && name && onpick(name)} />
+		<!-- It takes the keyboard from the dialog's first button. -->
+		<input bind:value={typed} placeholder={text.yourName} aria-label={text.yourName} spellcheck="false" autocomplete="off" {@attach (field: HTMLElement) => field.focus()} onkeydown={(e) => e.key === 'Enter' && name && onpick(name)} />
 	{:else}
 		<div class="who">
 			{#each app.overview?.profiles ?? [] as p (p)}
 				<button onclick={() => onpick(p)}><Avatar account={{ id: p, name: p, email: '', shown: true }} index={personOf(p)} /><b>{p}</b></button>
 			{/each}
-			<button onclick={() => (onelse ? onelse() : (naming = true))}><span class="glyph"><Icon name="person-plus" size={16} /></span><b>{text.someoneElse}</b></button>
+			<button onclick={() => (naming = true)}><span class="glyph"><Icon name="person-plus" size={16} /></span><b>{text.someoneElse}</b></button>
 		</div>
 	{/if}
 	{#snippet actions()}

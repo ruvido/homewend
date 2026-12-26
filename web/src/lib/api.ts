@@ -87,7 +87,7 @@ export const getOverview = () => call<Overview>('GET', '/api/overview');
 /** Moves each time the library's catalog changes, whoever changed it; with it, the thumbnails being made, the phones backing up and the raw files being developed. */
 export const getChanges = () => call<{ changes: string; thumbs: Thumbs; emptying: Emptying; backups: Backing[]; developing: Developing }>('GET', '/api/changes');
 /** A phone's backup: going, or halted by Pause on the phone, or by the phone gone. */
-export type Backing = { id: string; name: string; done: number; of: number; state?: 'paused' | 'stopped' };
+export type Backing = { id: string; name: string; done: number; of: number; state?: 'reading' | 'paused' | 'stopped' };
 /** How many of the photos an Empty Trash was asked for it has done; of is 0 while none runs. */
 export type Emptying = { done: number; of: number };
 /** How many photos of the library have their thumbnail: made in the background. */

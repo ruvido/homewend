@@ -7,13 +7,13 @@
 	import Qr from '#lib/components/Qr.svelte';
 	import { text } from '#lib/strings.js';
 
-	let { code, oncancel }: { code: string; oncancel: () => void } = $props();
+	let { code, profile, oncancel }: { code: string; profile: string; oncancel: () => void } = $props();
 </script>
 
 <div class="pair">
 	<span class="code"><Qr value={code} /></span>
 	<div class="text">
-		<h2>{text.scanThis}</h2>
+		<h2>{text.scanThis(profile)}</h2>
 		<p>{text.scanHow}</p>
 		<span class="wait"><span class="spin"><Icon name="arrow-repeat" size={16} /></span>{text.waitingPhone}</span>
 		<span class="cancel"><SecondaryButton small onclick={oncancel}>{text.cancel}</SecondaryButton></span>

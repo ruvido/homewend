@@ -222,7 +222,7 @@ export const text = {
 	whosePhone: 'Whose phone is it?',
 	phonesUnreachable: "Phones can't reach this computer: ports 45483–45486 are in use.",
 	whosePhoneLead: 'Its photos go into their library.',
-	scanThis: 'Scan this with the phone.',
+	scanThis: (whose: string) => `Scan this with ${whose}'s phone.`,
 	scanHow: 'Homewend on the phone → Scan the code',
 	waitingPhone: 'Waiting for the phone',
 	noPhones: 'No phone yet. The phone app is coming soon.',
@@ -231,13 +231,14 @@ export const text = {
 	lastBackupCol: 'LAST BACKUP',
 	backedUpCol: 'BACKED UP',
 	phoneBackedUp: 'Backed up',
+	phoneReading: (n: number, of: number) => `Reading photos · ${of ? Math.floor((n / of) * 100) : 0}%`,
 	phoneBackingUp: 'Backing up',
 	phoneNotSeen: 'Not seen',
 	phoneStopped: (n: number) => `Stopped · ${n.toLocaleString('en')} left`,
 	phonePaused: (n: number) => (n ? `Paused · ${n.toLocaleString('en')} left` : 'Paused'),
 	phonePaired: 'Paired',
-	phonesLine: (n: { up: number; going: number; paused: number; stopped: number; away: number; paired: number }) =>
-		[n.up && `${n.up} backed up`, n.going && `${n.going} backing up`, n.paused && `${n.paused} paused`, n.stopped && `${n.stopped} stopped`, n.away && `${n.away} not seen`, n.paired && `${n.paired} paired`]
+	phonesLine: (n: { up: number; reading: number; going: number; paused: number; stopped: number; away: number; paired: number }) =>
+		[n.up && `${n.up} backed up`, n.reading && `${n.reading} reading photos`, n.going && `${n.going} backing up`, n.paused && `${n.paused} paused`, n.stopped && `${n.stopped} stopped`, n.away && `${n.away} not seen`, n.paired && `${n.paired} paired`]
 			.filter(Boolean)
 			.join(' · '),
 	unpair: 'Unpair',
@@ -451,7 +452,6 @@ export const text = {
 	importHowLinkDesc: 'No extra space. Your photos stay in Homewend even if you delete the originals.',
 	importNoLink: 'This folder cannot be brought in without a copy: it is not on the library\'s disk. Choose Copy instead.',
 	bringIn: 'Import',
-	libraryLabel: 'Library',
 	importBringing: (name: string) => `Importing ${name}`,
 	importCopying: 'Copying. Keep the card in.',
 	importCopyingFolder: 'Copying.',

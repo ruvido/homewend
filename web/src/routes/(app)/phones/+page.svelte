@@ -11,7 +11,6 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import PairCard from '#lib/components/PairCard.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
-	import Whose from '#lib/components/Whose.svelte';
 	import AskWhose from '#lib/components/AskWhose.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Choices from '#lib/components/Choices.svelte';
@@ -32,19 +31,15 @@
 	// The code shown, while a phone is awaited.
 	let code = $state('');
 	let adding = $state(false);
-	let typed = $state('');
-	// A name being typed for someone else: no code until it is done, or a
-	// phone scanning meanwhile would file into half a name.
-	let naming = $state(false);
+	let profile = $state('');
 	// Bumped to ask a new code for the same profile: the last one expired.
 	let renew = $state(0);
 	// P6: whose phone it is is asked every time, nobody chosen beforehand: a
-	// default went unnoticed, and a phone backed up into someone else's.
+	// default went unnoticed, and a phone backed up into someone else's. A new
+	// name is typed there too: the code never waits for one.
 	let asking = $state(false);
-	const profile = $derived(typed.trim());
 	function whose(p: string) {
-		typed = p;
-		naming = p === '';
+		profile = p;
 		asking = false;
 		adding = true;
 	}
@@ -116,28 +111,30 @@
 	$effect(() => {
 		const p = profile;
 		void renew;
-		if (!adding || !p || naming) return;
+		if (!adding || !p) return;
 		startPairing(p).then(
 			(r) => adding && profile === p && (code = r.qr),
 			(e) => {
-				// 409 is the one refusal of a code: every seat another person's.
+				// No code comes: the card goes, never left empty. 409 is a refusal,
+				// every seat another person's.
 				if (e instanceof ApiError && e.status === 409) {
 					(cancel(), (refused = { why: 'other_person', person: p }), lookLicense());
-				} else failed = e instanceof ApiError && e.status === 422 ? text.profileCase : String(e);
+				} else (cancel(), (failed = e instanceof ApiError && e.status === 422 ? text.profileCase : String(e)));
 			}
 		);
 	});
 	function cancel() {
 		stopPairing().catch(() => {});
-		((code = ''), (adding = false), (naming = false), (typed = ''));
+		((code = ''), (adding = false), (profile = ''));
 	}
 
 	const minute = 60_000;
-	type State = 'up' | 'going' | 'paused' | 'stopped' | 'away' | 'paired' | 'held';
+	type State = 'up' | 'reading' | 'going' | 'paused' | 'stopped' | 'away' | 'paired' | 'held';
 	const states: Record<State, { tone: string; status: (p: Phone) => string }> = {
 		// LC7: the plan ended, every phone waits for it.
 		held: { tone: 'faint', status: () => text.phonePaused(0) },
 		away: { tone: 'warn', status: () => text.phoneNotSeen },
+		reading: { tone: 'accent', status: (p) => text.phoneReading(backingOf(p)?.done ?? 0, backingOf(p)?.of ?? 0) },
 		going: { tone: 'accent', status: () => text.phoneBackingUp },
 		// Its last backup ended before every photo came: not backed up.
 		paused: { tone: 'warn', status: (p) => text.phonePaused(leftOf(p)) },
@@ -151,7 +148,7 @@
 	const backingOf = (p: Phone) => app.backups.find((b) => b.id === p.id);
 	const leftOf = (p: Phone) => {
 		const b = backingOf(p);
-		return b ? b.of - b.done : (p.left ?? 0);
+		return b && b.state !== 'reading' ? b.of - b.done : (p.left ?? 0);
 	};
 	function stateOf(p: Phone): State {
 		if (plan.license?.state === 'expired') return 'held';
@@ -163,7 +160,7 @@
 		return p.photos > 0 ? 'up' : 'paired';
 	}
 	const counts = $derived.by(() => {
-		const n = { up: 0, going: 0, paused: 0, stopped: 0, away: 0, paired: 0, held: 0 };
+		const n = { up: 0, reading: 0, going: 0, paused: 0, stopped: 0, away: 0, paired: 0, held: 0 };
 		for (const p of phones ?? []) n[stateOf(p)]++;
 		return { ...n, paused: n.paused + n.held };
 	});
@@ -210,15 +207,13 @@
 	{#if unreachable}<p class="err">{text.phonesUnreachable}</p>{/if}
 	{#if failed}<p class="err">{failed}</p>{/if}
 	{#if adding}
-		<!-- P2: whose phone, then its code, coming as one block; the code's
-		     place kept until the code comes. -->
-		<div class="adding" in:reveal out:reveal={{ leaving: true }}>
-			<Whose bind:typed bind:naming {profile} />
-			<PairCard code={naming ? '' : code} oncancel={cancel} />
+		<!-- P2: the code of the person chosen, its place kept until it comes. -->
+		<div in:reveal out:reveal={{ leaving: true }}>
+			<PairCard {code} {profile} oncancel={cancel} />
 		</div>
 	{/if}
 	{#if asking}
-		<AskWhose title={text.whosePhone} lead={text.whosePhoneLead} onpick={whose} onelse={() => whose('')} oncancel={() => (asking = false)} />
+		<AskWhose title={text.whosePhone} lead={text.whosePhoneLead} onpick={whose} oncancel={() => (asking = false)} />
 	{/if}
 
 	{#if phones?.length === 0 && !unpaired.length && !adding}
@@ -240,7 +235,7 @@
 								<td><span class="name"><Icon name="phone" size={16} /><b>{p.name}</b></span></td>
 								<td>{p.profile}</td>
 								<td>{p.backup ? ago(new Date(p.backup), new Date(now)) : '—'}</td>
-								<td>{b ? text.ofTotal(b.done, b.of) : p.photos.toLocaleString('en')}</td>
+								<td>{b && b.state !== 'reading' ? text.ofTotal(b.done, b.of) : p.photos.toLocaleString('en')}</td>
 								<td>
 									{#if b && !b.state}
 										<!-- P1s: backing up is the bar alone, gliding as photos arrive. -->
@@ -345,11 +340,6 @@
 
 <style>
 	/* One box for the block to open in: the listing's column, again inside it. */
-	.adding {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-24);
-	}
 	header {
 		display: flex;
 		align-items: center;
