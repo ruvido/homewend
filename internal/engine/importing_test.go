@@ -51,12 +51,18 @@ func TestTheWindowPlansThenImports(t *testing.T) {
 		}
 	}
 	var im Importing
+	if now := im.Now(); now != nil {
+		t.Errorf("before any: %+v", now)
+	}
 	if err := im.Plan(ImportAsk{Dir: card, Profile: "ron"}); err != nil {
 		t.Fatal(err)
 	}
 	s := importEnded(t, &im)
 	if s.Error != "" || s.Plan == nil || s.Plan.Photos != 2 {
 		t.Fatalf("plan: %+v", s)
+	}
+	if now := im.Now(); now == nil || now.Doing != "ready" || now.Name != s.Top {
+		t.Errorf("read, not copied: %+v", now)
 	}
 	// The card and the library share the test's disk: a link is offered,
 	// and the probe that found it out is not left behind.
@@ -78,6 +84,9 @@ func TestTheWindowPlansThenImports(t *testing.T) {
 	s = importEnded(t, &im)
 	if s.Error != "" || s.Imported == nil || s.Imported.Placed != 2 {
 		t.Fatalf("import: %+v", s)
+	}
+	if now := im.Now(); now != nil {
+		t.Errorf("copied: %+v", now)
 	}
 	if s.Plan == nil || s.Plan.Photos != 2 {
 		t.Errorf("the plan of the same card was not kept: %+v", s.Plan)
@@ -240,6 +249,9 @@ func TestACopyCarriedOnWithTheCardOutKeepsWhatCameIn(t *testing.T) {
 	s := importEnded(t, &im)
 	if s.Problem != "taken-out" || !s.Card {
 		t.Errorf("state %+v, want a card still taken out", s)
+	}
+	if now := im.Now(); now == nil || now.Doing != "waiting" {
+		t.Errorf("its card out: %+v", now)
 	}
 	if s.Imported == nil || s.Imported.Placed != 300 {
 		t.Errorf("came in: %+v, want the 300 from before", s.Imported)

@@ -14,7 +14,7 @@
 	import { albumActions, albums, deleteAlbum, droppable, keepName, newAlbum, rename } from '#lib/albums.svelte.js';
 	import { folderActions } from '#lib/folders.js';
 	import { folderAt, folderPath } from '#lib/places.js';
-	import { ejectCard, folderOf, type Card } from '#lib/api.js';
+	import { ejectCard, folderOf, type Card, type ImportNow } from '#lib/api.js';
 	import { app, cards as cardList, lookCards, say, watchCards } from '#lib/app.svelte.js';
 	import { Opener } from '#lib/menu.svelte.js';
 	import { blend, reveal, swap } from '#lib/motion.js';
@@ -122,6 +122,15 @@
 	const toggle = (id: string) => (rail ? onexpand?.() : many && ontoggle?.(id));
 </script>
 
+<!-- An import left for another page: the way back to its screen. -->
+{#snippet importing(im: ImportNow)}
+	{@const label = { reading: text.importReading, importing: text.importBringing, waiting: text.importWaitingFor, ready: text.importReady }[im.doing](im.name)}
+	{@const going = im.of > 0 && (im.doing === 'reading' || im.doing === 'importing')}
+	<button class="work back" in:reveal out:reveal={{ leaving: true }} title={label} onclick={() => goto('/import')}>
+		<span class="label"><span class="name">{label}</span>{#if going}<i>{text.ofTotal(im.n, im.of)}</i>{/if}<Icon name="chevron-right" size={12} /></span>
+		{#if going}<span class="progress"><b style:width="{(im.n / im.of) * 100}%"></b></span>{/if}
+	</button>
+{/snippet}
 {#snippet work(label: string, far: { done: number; of: number })}
 	<div class="work" in:reveal out:reveal={{ leaving: true }} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuenow={far.done} aria-valuemax={far.of} title={rail ? label : undefined}>
 		<span class="label">{label}<i>{text.ofTotal(far.done, far.of)}</i></span>
@@ -323,6 +332,7 @@
 	</div>
 
 	<div class="pinned">
+		{#if app.importing && app.importScreen !== 'open' && (app.importing.doing !== 'ready' || app.importScreen === 'left')}{@render importing(app.importing)}{/if}
 		<!-- U2: a phone backing up, the same line, its name and its count. -->
 		{#each app.backups.filter((b) => !b.state) as b (b.id)}{@render work(b.name, b)}{/each}
 		<!-- U1: work in the background, quiet, on every page. -->
@@ -633,6 +643,25 @@
 		gap: var(--space-6);
 		color: var(--muted);
 		font-size: var(--text-subheadline);
+	}
+	.back {
+		text-align: left;
+		border-radius: var(--radius-10);
+	}
+	.back:hover {
+		background: var(--surface);
+		color: var(--fg);
+	}
+	.back .label {
+		gap: var(--space-8);
+		align-items: center;
+	}
+	.back .name {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.work .label {
 		display: flex;

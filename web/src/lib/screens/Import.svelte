@@ -152,10 +152,13 @@
 	// The engine has answered once: the step shown is the right one.
 	let ready = $state(false);
 	onMount(() => {
+		const left = app.importScreen === 'left';
+		app.importScreen = 'open';
 		load().then(() => {
 			ready = true;
-			// A copy under way, or waiting for its card, is where the window opens.
-			if (held && im) {
+			// A copy under way, or waiting for its card, is where the window
+			// opens; a look left for another page is gone back to.
+			if (im && (held || (left && im.kind === 'plan' && im.plan && !im.error))) {
 				choosing = false;
 				if (im.profile) profile = im.profile;
 				// What was given before the window closed goes on with it.
@@ -176,7 +179,12 @@
 			if (!gone) t = setTimeout(loop, 1000);
 		};
 		t = setTimeout(loop, 1000);
-		return () => ((gone = true), clearTimeout(t), unwatch());
+		return () => {
+			gone = true;
+			clearTimeout(t);
+			unwatch();
+			app.importScreen = held || view === 'plan' ? 'left' : null;
+		};
 	});
 
 	// What came in is in the sidebar's counts and years at once, and its
@@ -300,11 +308,28 @@
 	const coming = $derived((plan?.files ?? []).filter((f) => f.in));
 	// Of each group, how many come in.
 	const comingIn = $derived(coming.reduce((m, f) => m.set(f.group, (m.get(f.group) ?? 0) + 1), new Map<string, number>()));
+	// A folder's photos looked at, and back: the list where it was, the
+	// keyboard on the folder it was left from.
+	let listAt = 0;
+	const scroller = () => document.querySelector<HTMLElement>('.page');
+	async function see(folder: string, from: HTMLElement) {
+		listAt = from.closest('.page')?.scrollTop ?? 0;
+		picking = folder;
+		await drawn();
+		scroller()?.scrollTo(0, 0);
+	}
+	async function backToFolders() {
+		const folder = picking;
+		picking = null;
+		await drawn();
+		scroller()?.scrollTo(0, listAt);
+		document.querySelector<HTMLElement>(`[data-folder="${CSS.escape(folder ?? '')}"]`)?.focus({ preventScroll: true });
+	}
 	// Picked from a group: those, and nothing else of it.
 	function pick(g: string, paths: string[]) {
 		const c = choice ?? { out: [], in: [], pick: [] };
 		const others = c.pick.filter((p) => groupOf.get(p) !== g);
-		picking = null;
+		backToFolders();
 		rechoose({ ...c, pick: [...others, ...paths], out: [...without(c.out, g), g] });
 	}
 	// Where each folder's photos with no camera's date take theirs from, as
@@ -571,7 +596,7 @@
 						>{from}{#if day}<span>· {day}</span>{/if}<Icon name="chevron-down" size={12} /></button
 					>
 				{/if}
-				<button class="link" onclick={() => (picking = g.folder)}>{g.in ? text.seePhotos(g.photos, g.videos) : text.choosePhotosInside}</button>
+				<button class="link" data-folder={g.folder} onclick={(e) => see(g.folder, e.currentTarget)}>{g.in ? text.seePhotos(g.photos, g.videos) : text.choosePhotosInside}</button>
 			</div>
 		{/if}
 	</div>
@@ -618,7 +643,7 @@
 			group={plan.groups.find((g) => g.folder === picking)!}
 			files={plan.files}
 			onpick={(paths) => pick(picking!, paths)}
-			onback={() => (picking = null)}
+			onback={backToFolders}
 		/>
 	{:else if view === 'plan' && plan && im && dating}
 		<ImportDates files={coming} {redates} onuse={give} onback={() => (dating = false)} />

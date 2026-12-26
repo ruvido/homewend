@@ -495,6 +495,38 @@ func (im *Importing) Arrived(n int) (PhotoList, error) {
 	return Latest(n, from, sourceOf(TopName(dir)))
 }
 
+// ImportNow is an import as every page of the window says it, for the way back
+// to its screen: small, asked every second.
+type ImportNow struct {
+	Name string `json:"name"` // ImportState.Top
+	// Doing is "reading" the folder, "importing" it, "waiting" for its card
+	// to come back, or "ready", read and not yet copied.
+	Doing string `json:"doing"`
+	N     int    `json:"n"`
+	Of    int    `json:"of"`
+}
+
+// Now is the import that has a screen to go back to, nil when none has.
+func (im *Importing) Now() *ImportNow {
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	s := &im.state
+	now := &ImportNow{Name: s.Top, N: s.N, Of: s.Of}
+	switch {
+	case s.Running && s.Kind == "plan":
+		now.Doing = "reading"
+	case s.Running:
+		now.Doing = "importing"
+	case s.Problem == "taken-out":
+		now.Doing = "waiting"
+	case s.Kind == "plan" && s.Plan != nil && s.Error == "":
+		now.Doing = "ready"
+	default:
+		return nil
+	}
+	return now
+}
+
 // State is where the import stands; none run is the zero state.
 func (im *Importing) State() ImportState {
 	im.mu.Lock()

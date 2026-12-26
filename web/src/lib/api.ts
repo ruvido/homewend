@@ -85,11 +85,13 @@ export const putProfile = (account: string, profile: string) =>
 export const renameProfile = (from: string, to: string) => call<unknown>('POST', '/api/profile/rename', { from, to });
 export const getOverview = () => call<Overview>('GET', '/api/overview');
 /** Moves each time the library's catalog changes, whoever changed it; with it, the thumbnails being made, the phones backing up and the raw files being developed. */
-export const getChanges = () => call<{ changes: string; thumbs: Thumbs; emptying: Emptying; backups: Backing[]; developing: Developing }>('GET', '/api/changes');
+export const getChanges = () => call<{ changes: string; thumbs: Thumbs; emptying: Emptying; backups: Backing[]; developing: Developing; importing: ImportNow | null }>('GET', '/api/changes');
 /** A phone's backup: going, or halted by Pause on the phone, or by the phone gone. */
 export type Backing = { id: string; name: string; done: number; of: number; state?: 'reading' | 'paused' | 'stopped' };
 /** How many of the photos an Empty Trash was asked for it has done; of is 0 while none runs. */
 export type Emptying = { done: number; of: number };
+/** An import with a screen to go back to: reading its folder, copying, waiting for its card, or read and not yet copied. */
+export type ImportNow = { name: string; doing: 'reading' | 'importing' | 'waiting' | 'ready'; n: number; of: number };
 /** How many photos of the library have their thumbnail: made in the background. */
 export type Thumbs = { done: number; of: number };
 /** The library's raw files being developed: done of of; now, those being developed or next for the window or a phone; recent, the last developed. */

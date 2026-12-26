@@ -469,6 +469,7 @@ export const text = {
 	importTakenOutLead: 'Put it back in: the copy carries on by itself. What was copied before is in your library.',
 	importTakenOutReadingLead: 'Put it back in: the look at what comes in carries on by itself. Nothing was copied yet.',
 	importWaitingFor: (name: string) => `Waiting for ${name}`,
+	importReady: (name: string) => `${name} is ready to import`,
 	importEndWithout: 'End the import without the rest',
 	importEndWithoutDesc: 'What came in stays in; the rest can come in next time.',
 	importStopped: 'The import was stopped.',

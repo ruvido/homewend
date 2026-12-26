@@ -23,7 +23,8 @@ import {
 	type Developing,
 	type Thumbs,
 	type Emptying,
-	type Backing
+	type Backing,
+	type ImportNow
 } from './api.js';
 import type { Sidebar, YearState } from './library.js';
 import { chooseUrl } from './places.js';
@@ -51,6 +52,9 @@ export const app = $state<{
 	emptying: Emptying | null;
 	/** The phones backing up now, each with how far it has come. */
 	backups: Backing[];
+	/** The import with a screen to go back to, and whether that screen is open or was left with it: one read and turned down is not shown again. */
+	importing: ImportNow | null;
+	importScreen: 'open' | 'left' | null;
 	/** The people hidden, clicked and not yet saved: the sidebar's ticks. */
 	hiding: string[] | null;
 	/** The raw files being developed, and the last developed: a photo open is shown again. */
@@ -73,6 +77,8 @@ export const app = $state<{
 	thumbs: null,
 	emptying: null,
 	backups: [],
+	importing: null,
+	importScreen: null,
 	hiding: null,
 	developing: { done: 0, of: 0, now: [], recent: [] },
 	developingLine: null
@@ -149,6 +155,7 @@ export function watchJobs(): () => void {
 		wasMaking = making;
 		app.emptying = got && got.emptying.of > 0 ? got.emptying : null;
 		app.backups = got?.backups ?? [];
+		if (got) app.importing = got.importing;
 		if (got) app.developing = got.developing;
 		const developing = !!got && got.developing.done < got.developing.of;
 		app.developingLine = developing && wasDeveloping ? got.developing : null;
