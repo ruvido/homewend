@@ -78,7 +78,7 @@
 		failed = '';
 		if (!year) return;
 		const { dir } = await getLibrary();
-		if (!dir) return (failed = text.noLibraryYet);
+		if (!dir) return (failed = text.libraryFirst);
 		try {
 			await startJob({ account, year });
 			goto('/bringing');

@@ -56,11 +56,9 @@ import folder2Open from 'bootstrap-icons/icons/folder2-open.svg?raw';
 import gear from 'bootstrap-icons/icons/gear.svg?raw';
 import hdd from 'bootstrap-icons/icons/hdd.svg?raw';
 import hourglassSplit from 'bootstrap-icons/icons/hourglass-split.svg?raw';
-import houseDown from 'bootstrap-icons/icons/house-down.svg?raw';
 import images from 'bootstrap-icons/icons/images.svg?raw';
 import infoCircle from 'bootstrap-icons/icons/info-circle.svg?raw';
 import key from 'bootstrap-icons/icons/key.svg?raw';
-import listCheck from 'bootstrap-icons/icons/list-check.svg?raw';
 import moon from 'bootstrap-icons/icons/moon.svg?raw';
 import pencil from 'bootstrap-icons/icons/pencil.svg?raw';
 import pauseFill from 'bootstrap-icons/icons/pause-fill.svg?raw';
@@ -144,10 +142,8 @@ const raw = {
 	'info-circle': infoCircle,
 	'hdd': hdd,
 	'hourglass-split': hourglassSplit,
-	'house-down': houseDown,
 	'images': images,
 	'key': key,
-	'list-check': listCheck,
 	'moon': moon,
 	'pause-fill': pauseFill,
 	'pencil': pencil,

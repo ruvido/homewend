@@ -1,6 +1,6 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Every screen after sign-in sits in the window frame, with the sidebar and,
+<!-- Every screen of the library sits in the window frame, with the sidebar and,
      while photos come home, the status bar. -->
 <script lang="ts">
 	import { onMount } from 'svelte';

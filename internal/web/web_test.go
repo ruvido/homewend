@@ -370,6 +370,45 @@ func TestPathsInOneAsk(t *testing.T) {
 	}
 }
 
+// The first opening asks where the photos go: a place is proposed, and a
+// folder nobody can write in is refused, with nothing kept.
+func TestTheFirstOpeningProposesAPlace(t *testing.T) {
+	config(t)
+	s := newTestServer(t)
+	cookie := &http.Cookie{Name: cookieName, Value: s.token}
+	var p engine.Place
+	w := get(s, "/api/library/place", cookie)
+	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || filepath.Base(p.Dir) != "Homewend" {
+		t.Fatalf("%+v %v: %s", p, err, w.Body)
+	}
+	file := filepath.Join(t.TempDir(), "a file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	choose := func(dir string) int {
+		body, _ := json.Marshal(map[string]string{"dir": dir})
+		r := httptest.NewRequest(http.MethodPut, "/api/library", strings.NewReader(string(body)))
+		r.Host = s.host
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := choose(file); code != http.StatusForbidden {
+		t.Errorf("a file as the library: %d", code)
+	}
+	if kept, _ := engine.DefaultLibrary(); kept != "" {
+		t.Errorf("kept %s", kept)
+	}
+	if code := choose(p.Dir); code != http.StatusOK {
+		t.Errorf("the place proposed: %d", code)
+	}
+	// Whose the photos are is asked at the first import, not before.
+	if got := get(s, "/api/overview", cookie).Body.String(); !strings.Contains(got, `"profiles":[]`) {
+		t.Errorf("a library just begun has people: %s", got)
+	}
+}
+
 // The window draws the library's disk: what is free, of how much.
 func TestTheLibrarySaysItsDisk(t *testing.T) {
 	newLibrary(t)

@@ -1,10 +1,11 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The window around every screen after sign-in: titlebar, sidebar, content. -->
+<!-- The window around every screen of the library: titlebar, sidebar, content. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Titlebar from './Titlebar.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import { app } from '#lib/app.svelte.js';
 	import type { Place, Sidebar as SidebarData } from '#lib/library.js';
 	import { mac } from '#lib/strings.js';
 
@@ -63,7 +64,7 @@
 <svelte:window bind:innerWidth={width} onkeydown={key} />
 
 <div class="window" class:narrow class:tiny>
-	<Titlebar open={narrow && open} onmenu={menu} />
+	<Titlebar bringIn={!app.importHere} open={narrow && open} onmenu={menu} />
 	{@render banner?.()}
 	<div class="body">
 		<div class="side" class:over={narrow && open}>

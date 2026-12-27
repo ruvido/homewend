@@ -1,19 +1,18 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The first screen: sign in when there is no account, the library otherwise. -->
+<!-- The window opens on the library; before it has a folder, it asks for one. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import SignIn from '#lib/screens/SignIn.svelte';
+	import FirstFolder from '#lib/screens/FirstFolder.svelte';
 	import Opening from '#lib/components/Opening.svelte';
-	import { app, refresh } from '#lib/app.svelte.js';
+	import { getLibrary } from '#lib/api.js';
 
-	let ready = $state(false);
+	let asking = $state(false);
 	onMount(async () => {
-		await refresh();
-		if (app.overview && app.overview.accounts.length > 0) goto('/library');
-		else ready = true;
+		if ((await getLibrary()).dir) goto('/library', { replaceState: true });
+		else asking = true;
 	});
 </script>
 
-{#if ready}<SignIn />{:else}<Opening />{/if}
+{#if asking}<FirstFolder />{:else}<Opening />{/if}

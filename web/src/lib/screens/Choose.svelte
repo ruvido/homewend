@@ -42,9 +42,13 @@
 
 	async function change() {
 		const picked = await window.shell?.chooseFolder(dir);
-		if (picked) {
+		if (!picked) return;
+		failed = '';
+		try {
 			await putLibrary(picked);
 			({ dir, free } = await getLibrary());
+		} catch {
+			failed = text.placeRefused(picked);
 		}
 	}
 
@@ -52,7 +56,7 @@
 		failed = '';
 		// A takeout from the list needs the folder too, and the list has no
 		// place to choose it.
-		if (!dir) return (failed = text.noLibraryYet);
+		if (!dir) return (failed = text.libraryFirst);
 		if (kind === 'asked') return goto('/imports');
 		if (kind === 'year') return goto(chooseUrl(account, 0));
 		try {
@@ -97,7 +101,7 @@
 
 	<div class="dest">
 		<span class="folder"><Icon name="folder-fill" size={20} /></span>
-		<span class="label">{text.photosGoTo}</span>
+		<span class="label">{text.libraryFolder}</span>
 		<span class="path" title={dir}>{dir || text.noLibraryYet}</span>
 		{#if dir && free}<span class="free">{text.free(bytes(free))}</span>{/if}
 		<button class="change" onclick={change}>{dir ? text.change : text.chooseFolder}</button>

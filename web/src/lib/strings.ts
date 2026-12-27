@@ -19,6 +19,9 @@ function between(seconds: number): string {
 	return count(Math.round(seconds / 86400), 'day');
 }
 
+/** A folder's name, or with 2 the one above it: a disk's top is its path. */
+const folderName = (dir: string, up = 1) => dir.split(/[/\\]/).at(-up) || dir;
+
 export const mac = /Mac/.test(globalThis.navigator?.platform ?? '');
 /** The modifier as the system writes it: ⌘Z on a Mac, Ctrl+Z elsewhere. */
 const mod = mac ? '⌘' : 'Ctrl+';
@@ -39,19 +42,30 @@ export const text = {
 	sourceAperture: 'Aperture library',
 	sourceApertureDetail: 'From an .aplibrary',
 
-	signInTitle: 'Google Photos,\non your own disk.',
-	signInLead:
-		'No zips to babysit, no download to restart by hand. Plain folders, sorted by date and album, and nothing passes through our servers.',
-	signInCall: 'Bring your photos home.',
+	libraryFolder: 'Library folder',
+	libraryFirst: 'Choose a library folder first.',
+	firstTitle: 'Choose a folder\nfor your photos.',
+	firstLead: 'Imported photos are saved here, in folders by year and month.',
+	placeApart: (dir: string) => `“${folderName(dir, 2)}” isn't empty. Your library will go in a “${folderName(dir)}” folder inside it.`,
+	placeLibrary: 'This folder already has a Homewend library.',
+	placeRefused: (dir: string) => `Can't save to “${folderName(dir)}”. Choose another folder.`,
+	placeCreate: 'Create library',
+	placeOpen: 'Open library',
+
+	emptyTitle: 'Your library\nis empty.',
+	everyFile: 'Photos, RAW, videos',
+	everyFileDesc: 'From camera cards, folders and disks.',
+	oldLibraries: 'Old photo libraries',
+	oldLibrariesDesc: 'From Aperture and iPhoto.',
+	noDuplicates: 'Skips duplicates',
+	noDuplicatesDesc: 'The same photo is added only once.',
+
 	signInCallSub: 'One sign-in, and Homewend does the rest.',
 	signInButton: 'Sign in to Google',
 	signInWaiting: 'Waiting for Google',
 	stepSignIn: 'Sign in',
-	stepSignInDesc: 'Homewend never sees your password.',
 	stepChoose: 'Choose',
-	stepChooseDesc: 'Everything, a year, or a takeout you made.',
 	stepBringHome: 'Bring home',
-	stepBringHomeDesc: 'Homewend does the rest.',
 
 	allPhotos: 'All photos',
 	noDate: 'No date',
@@ -77,8 +91,6 @@ export const text = {
 	missingInViewer: (path: string) => `${path || 'Its file'} was deleted or moved outside Homewend. This is its thumbnail.`,
 	photosAndVideos: (photos: number, videos: number) =>
 		videos ? `${count(photos, 'photo')} · ${count(videos, 'video')}` : count(photos, 'photo'),
-	noPhotos: 'No photos yet',
-	noPhotosDesc: 'They appear here as each part of the takeout arrives.',
 	seeDownload: 'See the download',
 	signingIn: 'Sign in in the browser window that opened, then come back here.',
 	signInFailed: 'The sign-in did not finish. Try again.',
@@ -111,7 +123,6 @@ export const text = {
 	oneAsked: 'One you asked for.',
 	oneAskedDesc: 'Already made a takeout yourself on Google? Pick it from the list and Homewend downloads it.',
 	seeTakeouts: 'See your takeouts',
-	photosGoTo: 'Photos go to',
 	askProfile: 'Whose photos are these?',
 	askProfileLead: (email: string) =>
 		`${email} signed in. Its photos go in a folder of the library: say whose they are. Asked once, for each account.`,
@@ -130,13 +141,12 @@ export const text = {
 	chooseFolder: 'Choose a folder',
 	startEverything: 'Start a takeout of everything',
 	startYear: (y: number) => `Start a takeout of ${y}`,
-	noLibraryYet: 'Choose where your photos go first.',
+	noLibraryYet: 'No folder chosen',
 	alreadyBringing: 'This account is already bringing photos home.',
 	startFailed: 'The download did not start. Try again.',
 	free: (n: string) => `${n} free`,
 	notifyWhenReady: "You'll get a notification when it's ready.",
 	left: (s: string) => `${s} left`,
-	bringHome: 'Bring your photos home',
 
 	bringingTitle: 'Bringing your photos home.',
 	bringingLead: (mac ? 'You can close this window, or quit Homewend: the download carries on by itself when you open it again. ' : 'You can close Homewend: the download carries on by itself when you open it again. ') + 'Homewend keeps the computer awake while it downloads; if it sleeps anyway, with the lid closed, it picks up at the same byte.',
@@ -283,7 +293,6 @@ export const text = {
 	reading: 'Reading…',
 
 	library: 'LIBRARY',
-	whereTheyGo: 'Where your photos go',
 	privacy: 'PRIVACY',
 	googleCookies: 'Google cookies',
 	googleCookiesDesc:

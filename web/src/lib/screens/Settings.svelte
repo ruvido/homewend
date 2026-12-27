@@ -6,7 +6,6 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import type { IconName } from '#lib/icons.js';
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { bytes } from '#lib/format.js';
 	import { text } from '#lib/strings.js';
 	import { theme, setTheme } from '#lib/theme.svelte.js';
@@ -20,7 +19,7 @@
 	import RestoreDialog from '#lib/components/RestoreDialog.svelte';
 	import { dayOf as on, daysLeft, planAction } from '#lib/license.js';
 	import { plan, lookLicense, onSale } from '#lib/license.svelte.js';
-	import { swap } from '#lib/motion.js';
+	import { reveal, swap } from '#lib/motion.js';
 
 	const choices: { value: Theme; label: string; icon: IconName }[] = [
 		{ value: 'system', label: text.themeSystem, icon: 'display' },
@@ -30,6 +29,8 @@
 
 	let dir = $state('');
 	let free = $state(0);
+	// The folder chosen last, when it could not be taken.
+	let refused = $state('');
 	let version = $state('');
 	const accounts = $derived(app.overview ? sidebarOf(app.overview).accounts : []);
 
@@ -47,8 +48,7 @@
 	});
 	const action = $derived(planAction(l, onSale()));
 
-	// The page has no line for a failure: an engine that does not answer
-	// leaves what was shown.
+	// An engine that does not answer leaves what was shown.
 	onMount(async () => {
 		lookLicense();
 		try {
@@ -58,14 +58,16 @@
 	});
 
 	async function change() {
+		const picked = await window.shell?.chooseFolder(dir);
+		if (!picked) return;
+		refused = '';
 		try {
-			const picked = await window.shell?.chooseFolder(dir);
-			if (picked) {
-				await putLibrary(picked);
-				({ dir, free } = await getLibrary());
-				lookLicense();
-			}
-		} catch {}
+			await putLibrary(picked);
+			({ dir, free } = await getLibrary());
+			lookLicense();
+		} catch {
+			refused = picked;
+		}
 		await refresh();
 	}
 
@@ -74,7 +76,6 @@
 			await logout(id);
 		} catch {}
 		await refresh();
-		if ((app.overview?.accounts.length ?? 0) === 0) goto('/');
 	}
 </script>
 
@@ -122,8 +123,9 @@
 		<div class="card">
 			<div class="item">
 				<div class="text">
-					<h3>{text.whereTheyGo}</h3>
+					<h3>{text.libraryFolder}</h3>
 					<p class="mono">{dir || text.noLibraryYet}</p>
+					{#if refused}<p class="failed" in:reveal>{text.placeRefused(refused)}</p>{/if}
 				</div>
 				{#if dir && free}<span class="free">{text.free(bytes(free))}</span>{/if}
 				<SecondaryButton onclick={change}>{dir ? text.change : text.chooseFolder}</SecondaryButton>

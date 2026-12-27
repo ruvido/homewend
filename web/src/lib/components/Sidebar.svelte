@@ -140,6 +140,8 @@
 
 <nav class:rail>
 	<div class="scroll">
+		<!-- A section with nothing in it is not there, nor is its line. -->
+		{#if data.people.length > 0}
 		<div class="group">
 			{#each people as person (person.id)}
 				<button
@@ -165,9 +167,10 @@
 				</button>
 			{/if}
 		</div>
+		<hr />
+		{/if}
 
 		{#if cards.length > 0 && !rail}
-			<hr />
 			<div class="group">
 				<h2>{text.cards}</h2>
 				{#each cards as c (c.path)}
@@ -182,9 +185,8 @@
 					</div>
 				{/each}
 			</div>
+			<hr />
 		{/if}
-
-		<hr />
 
 		{#if !rail}
 			<div class="group">
@@ -210,8 +212,8 @@
 				{/if}
 			</div>
 
+			{#if data.years.length + data.missing > 0}
 			<hr />
-
 			<div class="group">
 				<h2>{text.years}</h2>
 				{#each years as year (year.label)}
@@ -243,7 +245,9 @@
 					</button>
 				{/if}
 			</div>
+			{/if}
 
+			{#if data.total + data.albums.length + data.folders.length > 0 || albums.naming}
 			<hr />
 			<div class="group">
 				<div class="albumhead">
@@ -328,6 +332,7 @@
 					{/each}
 				{/each}
 			</div>
+			{/if}
 		{/if}
 	</div>
 

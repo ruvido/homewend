@@ -3,8 +3,8 @@
 
 # The desktop app
 
-The same Homewend as the command line, in a window: sign in, choose what to
-bring home, and watch your library fill.
+The same Homewend as the command line, in a window: choose the
+library folder, import your photos, and watch your library fill.
 
 > **Homewend is in beta testing.** Keep a second copy of your photos. If
 > something goes wrong, [open an issue](https://github.com/ruvido/homewend/issues):
@@ -43,6 +43,23 @@ Google's sign-in opens in a window of its own, never inside the app.
 
 ## The first time
 
+Homewend asks for the library folder: imported photos are saved there, in
+folders by year and month. It proposes a `Homewend` folder in your Pictures;
+**Change…** picks another, on any disk. Nothing is made until you press
+**Create library**. In a folder that holds other files, the library gets a
+`Homewend` folder of its own. A folder that already has a Homewend library is
+opened as it is.
+
+**Settings** shows the library folder afterwards, and changes it.
+
+## Import your photos
+
+**Import**, in the middle of an empty library and at the top right afterwards,
+lists where from: a folder or a memory card, Google Photos, a Takeout already
+downloaded, an Aperture library.
+
+From Google Photos:
+
 1. **Sign in to Google.** A browser window opens on Google's sign-in. Homewend
    never sees your password.
 2. **Say whose photos they are.** The name is the folder of your library the
@@ -53,10 +70,10 @@ Google's sign-in opens in a window of its own, never inside the app.
    hours for everything; Homewend downloads it by itself when it is ready,
    part by part, and picks up where it was if the computer sleeps.
 
-## Where your photos go
+## The library folder
 
-Into the library folder you chose, one folder per person, then by year and
-month:
+Imported photos are saved in the library folder, one folder per person, then
+by year and month:
 
 ```text
 <library>/<name>/2025/07/IMG_4471.HEIC

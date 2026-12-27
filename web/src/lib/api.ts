@@ -354,6 +354,16 @@ export const getLibrary = () => call<{ dir: string; free: number; total?: number
 /** Takes out of its library the photo whose file is gone, or with none every one; keepOut keeps them out of the imports. */
 export const takeOutMissing = (photo: PhotoKey | undefined, keepOut: boolean) =>
 	call<{ taken: number }>('POST', '/api/missing/out', { photo: photo && keyOf(photo), keep_out: keepOut });
+/** A folder the library may be kept in, as the engine finds it (engine.Place). */
+export interface LibraryPlace {
+	dir: string;
+	free: number;
+	library: boolean;
+	apart: boolean;
+	writable: boolean;
+}
+/** Where the library would be kept, dir chosen; with none, the place proposed. */
+export const getPlace = (dir?: string) => call<LibraryPlace>('GET', `/api/library/place?${q({ dir })}`);
 export const putLibrary = (dir: string) => call<{ dir: string }>('PUT', '/api/library', { dir });
 export const startGet = (o: { account: string; year?: number; export?: string; fresh?: boolean; again?: boolean }) =>
 	call<JobState>(

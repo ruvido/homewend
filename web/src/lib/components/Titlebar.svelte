@@ -11,9 +11,10 @@
 
 	let {
 		menu = true,
+		bringIn = true,
 		open = false,
 		onmenu
-	}: { menu?: boolean; /** the sidebar is open */ open?: boolean; onmenu?: () => void } = $props();
+	}: { menu?: boolean; /** no Import before there is a library, or while the page has its own */ bringIn?: boolean; /** the sidebar is open */ open?: boolean; onmenu?: () => void } = $props();
 	let sources = $state(false);
 	// The grid searched again once the typing pauses; closed meanwhile, nothing.
 	const typed = settled((name: string) => finder.open && (finder.filter = { ...finder.filter, name }));
@@ -53,7 +54,9 @@
 		</div>
 	{/if}
 	<!-- I0: one way in, the sources in a dialog. -->
-	<button class="import" aria-label={text.bringIn} aria-haspopup="dialog" onclick={() => (sources = true)}><Icon name="plus-lg" size={14} /><span>{text.bringIn}</span></button>
+	{#if bringIn}
+		<button class="import" aria-label={text.bringIn} aria-haspopup="dialog" onclick={() => (sources = true)}><Icon name="plus-lg" size={14} /><span>{text.bringIn}</span></button>
+	{/if}
 </header>
 
 {#if sources}<ImportSources onclose={() => (sources = false)} />{/if}

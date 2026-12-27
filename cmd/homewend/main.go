@@ -626,7 +626,11 @@ func libraryFor(ctx context.Context, given string, asJSON bool, hint string) (st
 		return "", failed(text["no library"], nil, hint)
 	}
 	home, _ := os.UserHomeDir()
-	proposed := filepath.Join(home, "Pictures", "Homewend")
+	place, err := engine.PlaceFor("")
+	if err != nil {
+		return "", newPrinter(asJSON).fail(err)
+	}
+	proposed := place.Dir
 	cleanScreen(nil)
 	fmt.Println(lookFor(os.Stdout).header(typed()))
 	fmt.Println()

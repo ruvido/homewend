@@ -47,11 +47,17 @@ func DefaultLibrary() (string, error) {
 	return old, os.Remove(filepath.Join(dir, libraryFile))
 }
 
+// ErrNotWritable is a library folder chosen where no file can be made.
+var ErrNotWritable = errors.New("Homewend cannot write in this folder")
+
 // ChooseLibrary makes dir the library folder from now on, as a person
 // chooses it: a folder typed that does not exist yet is made. A library
 // kept from before is not made again when its disk is away
 // (LibraryGoneError): that is SetDefaultLibrary's.
 func ChooseLibrary(dir string) error {
+	if !writable(nearest(dir)) {
+		return ErrNotWritable
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

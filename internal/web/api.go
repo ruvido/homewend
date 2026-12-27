@@ -502,6 +502,12 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		disk, err := engine.LibraryDisk()
 		reply(w, disk, err)
 	})
+	// Where the library would be kept, before it is: the folder asked about,
+	// or with none the one proposed.
+	mux.HandleFunc("GET /api/library/place", func(w http.ResponseWriter, r *http.Request) {
+		p, err := engine.PlaceFor(r.URL.Query().Get("dir"))
+		reply(w, p, err)
+	})
 	mux.HandleFunc("PUT /api/library", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Dir string }
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Dir == "" {
@@ -700,6 +706,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 	switch {
 	case errors.Is(err, engine.ErrBadTheme), errors.Is(err, engine.ErrBadProfile), errors.Is(err, license.ErrBadWords), errors.Is(err, library.ErrBadAlbum), errors.Is(err, library.ErrNoFolder):
 		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, engine.ErrNotWritable):
+		http.Error(w, err.Error(), http.StatusForbidden)
 	case errors.Is(err, engine.ErrProfileCase):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	// A name in use is the one condition of a rename the page can meet.

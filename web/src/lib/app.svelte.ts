@@ -55,6 +55,8 @@ export const app = $state<{
 	/** The import with a screen to go back to, and whether that screen is open or was left with it: one read and turned down is not shown again. */
 	importing: ImportNow | null;
 	importScreen: 'open' | 'left' | null;
+	/** The page has the Import button itself: the titlebar has none. */
+	importHere: boolean;
 	/** The people hidden, clicked and not yet saved: the sidebar's ticks. */
 	hiding: string[] | null;
 	/** The raw files being developed, and the last developed: a photo open is shown again. */
@@ -79,6 +81,7 @@ export const app = $state<{
 	backups: [],
 	importing: null,
 	importScreen: null,
+	importHere: false,
 	hiding: null,
 	developing: { done: 0, of: 0, now: [], recent: [] },
 	developingLine: null
@@ -202,7 +205,7 @@ export async function startJob(o: Parameters<typeof startGet>[0]) {
 export function startFailure(e: unknown): string {
 	switch (e instanceof ApiError && e.status) {
 		case 404:
-			return text.noLibraryYet;
+			return text.libraryFirst;
 		case 409:
 			return text.alreadyBringing;
 		case 410:
