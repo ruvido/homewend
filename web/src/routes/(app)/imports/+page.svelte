@@ -183,7 +183,7 @@
 		if (job?.running && job.stage !== 'waiting' && job.export?.startsWith(t.id))
 			return { status: text.statusDownloading, detail: job.of > 0 ? text.partsOf(Math.max(job.parts - 1, 0), part(job).of) : '', tone: 'accent', act: '' };
 		if (t.status === 'preparing') return { status: text.statusPreparing, detail: '', tone: 'warn', act: 'timer' };
-		if (all && missing(t) > 0) return { status: text.statusMissing(missing(t).toLocaleString('en')), detail: until, tone: 'err', act: 'retry' };
+		if (all && missing(t) > 0) return { status: text.missing(missing(t).toLocaleString('en')), detail: until, tone: 'err', act: 'retry' };
 		if (all) return { status: text.statusAllHere, detail: until, tone: 'ok', act: 'more' };
 		if (l) return { status: text.paused, detail: text.partsOf(l.parts, l.of), tone: 'accent', act: 'resume' };
 		return { status: text.statusReady, detail: until, tone: 'ok', act: 'download' };
@@ -195,7 +195,7 @@
 		// Its library is away: what came is not known.
 		if (!l) return { status: app.overview?.gone ? '—' : text.statusNotDownloaded, tone: 'faint' };
 		if (!l.declared) return { status: l.of ? text.partsOf(l.parts, l.of) : text.parts(l.parts), tone: 'warn' };
-		return missing(t) > 0 ? { status: text.statusMissing(missing(t).toLocaleString('en')), tone: 'warn' } : { status: text.statusAllHere, tone: 'ok' };
+		return missing(t) > 0 ? { status: text.missing(missing(t).toLocaleString('en')), tone: 'warn' } : { status: text.statusAllHere, tone: 'ok' };
 	}
 
 	// Why the last download asked for did not start, said above the list.

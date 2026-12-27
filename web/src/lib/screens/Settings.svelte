@@ -40,7 +40,8 @@
 	const line = $derived.by(() => {
 		if (!l || l.plan === 'none') return '';
 		const people = text.planPeople(l.phones?.length ?? 0, l.seats);
-		if (l.plan === 'beta') return `${text.betaFree} · ${people}`;
+		// The strip above says the beta is free, when it has a day to say.
+		if (l.plan === 'beta') return l.expires ? people : `${text.betaFree} · ${people}`;
 		if (l.state === 'expired') return l.expires ? text.endedOn(on(l.expires)) : '';
 		if (l.plan === 'trial' && l.expires) return `${text.daysLeft(daysLeft(l.expires))} · ${people}`;
 		if (l.expires) return `${text.renews(on(l.expires))} · ${people}`;

@@ -502,7 +502,7 @@ func TestTheWindowChangesAnImportsAlbum(t *testing.T) {
 	empty := changed(t, c, AlbumChange{Name: called("Empty")})[0]
 	for _, p := range []string{"ron", "ann"} {
 		for _, id := range []string{both, empty} {
-			if there, err := c.HasAlbum(p, id); err != nil || !there {
+			if _, there, err := c.albumName(c.db, p, id); err != nil || !there {
 				t.Errorf("%s %s: %v %v", p, id, there, err)
 			}
 		}
@@ -522,7 +522,7 @@ func TestTheWindowChangesAnImportsAlbum(t *testing.T) {
 	}
 	if ids, err := c.ChangeAlbums([]AlbumChange{{Name: called("Ron's")}}, []string{"ann"}); err != nil {
 		t.Fatal(err)
-	} else if there, _ := c.HasAlbum("ann", ids[0]); there {
+	} else if _, there, _ := c.albumName(c.db, "ann", ids[0]); there {
 		t.Error("made in a library not shown")
 	}
 }

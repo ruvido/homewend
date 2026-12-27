@@ -63,10 +63,13 @@ export const app = $state<{
 	developing: Developing;
 	/** The same, when it takes a while: the sidebar says so. */
 	developingLine: Thumbs | null;
+	/** The download's strip as closed, by its kind, until it goes (Banner). */
+	stripClosed: string;
 	/** A thing just done, said for a few seconds (Toast); at tells two alike apart. */
 	toast: { text: string; at: number; undo?: () => void } | null;
 }>({
 	toast: null,
+	stripClosed: '',
 	settings: {},
 	overview: null,
 	jobs: {},

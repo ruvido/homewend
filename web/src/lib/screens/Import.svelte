@@ -220,8 +220,11 @@
 	// The engine keeps what was asked, and runs it again.
 	const carryOn = () => start(againImport);
 
+	// Why the engine did not take what was asked: a name it cannot use.
+	let refused = $state('');
 	async function start(call: () => Promise<ImportState>, keep?: ImportPlan) {
 		kept = keep;
+		refused = '';
 		choosing = false;
 		// A run measures its own pace, not the last one's.
 		forget('import');
@@ -230,8 +233,8 @@
 		} catch (e) {
 			// A second click while the first one runs: that run is the one shown.
 			if (e instanceof ApiError && e.status === 409) return load();
-			const said = e instanceof ApiError && e.status === 400 ? text.badProfile : e instanceof ApiError && e.status === 422 ? text.profileCase : (e as Error).message;
-			im = { running: false, n: 0, of: 0, done: 0, total: 0, moved: 0, bytes: 0, error: said };
+			refused = e instanceof ApiError && e.status === 400 ? text.badProfile : e instanceof ApiError && e.status === 422 ? text.profileCase : '';
+			im = { running: false, n: 0, of: 0, done: 0, total: 0, moved: 0, bytes: 0, error: (e as Error).message };
 		}
 	}
 	// The room left, read at each start: the last import took some.
@@ -345,7 +348,7 @@
 		o.year ? text.yearDayUnknown(o.first.slice(0, 4)) : takenSpan(new Date(o.first), new Date(o.last));
 	/** The days a source gives a group's photos, and how many of them when not all. */
 	function daysOf(d: GroupDating, o: GroupDating['options'][number]) {
-		return o.photos < d.undated ? `${days(o)} · ${text.nOfDates(o.photos, d.undated)}` : days(o);
+		return o.photos < d.undated ? `${days(o)} · ${text.ofTotal(o.photos, d.undated)}` : days(o);
 	}
 	/** What the row says: the source, and its days in grey. */
 	function datesSaid(d: GroupDating): [string, string] {
@@ -374,7 +377,7 @@
 		if (g.kind === 'project') return text.whyProject(g.mark ?? '');
 		if (g.kind === 'previews') return text.whyPreviews(g.mark ?? '');
 		if (g.dating && g.dating.undated >= total(g)) return '';
-		const what = g.mark ? text.appLibrary(g.mark) : text.whyPhotos;
+		const what = g.mark ? text.appLibrary(g.mark) : '';
 		return [
 			g.first && g.last ? text.takenDays(what, takenSpan(new Date(g.first), new Date(g.last))) : what,
 			g.only_here ? text.onlyPreviews(g.only_here) : '',
@@ -517,7 +520,7 @@
 	{#if years.length > 0}
 		<YearsPanel
 			title={text.whosePhotos(im?.profile || profile)}
-			legend={[text.kindPhotos, text.kindVideos]}
+			legend={[text.kindPhotos(0), text.kindVideos(0)]}
 			spacer={done}
 		>
 			{#each years as y (y)}
@@ -539,7 +542,7 @@
 	<!-- With no year to show, dates are still given: to photos already in the library, or given wrong before. -->
 	{#if years.length > 0 || coming.length > 0}
 		<div class="title">
-			{#if years.length > 0}<h2>{text.byYearImport}</h2>{/if}
+			{#if years.length > 0}<h2>{text.byYear}</h2>{/if}
 			<!-- A camera whose clock was reset: its photos given their day before the copy. -->
 			<span class="muted">
 				{#if redates.length > 0}{text.datesGiven(redates.reduce((n, r) => n + r.names.length, 0))}{/if}
@@ -611,32 +614,34 @@
 	{:else}{#key `${view}/${picking ?? ''}/${dating}`}<div class="step" in:swap out:swap={{ leaving: true }}>
 	{#if view === 'choose'}
 		<!-- J1: the library the photos go to, then a card or a folder, brought in at once. -->
-		<h1>{cards.length > 0 ? text.importChoose : text.importNoCard}</h1>
-		{#if cards.length === 0}<p class="lead">{text.importNoCardLead}</p>{/if}
+		<h1>{text.importChoose}</h1>
 		<!-- One grid: the buttons share one width and one edge. -->
 		<div class="sources">
 			{#each cards as c (c.path)}
-				<span class="tile"><Icon name="hdd" size={22} /></span>
-				<span class="what"><b>{c.name}</b><small class="mono">{c.path}</small></span>
-				<span class="act"><PrimaryButton onclick={() => (pending = c.path)}>{text.bringIn}</PrimaryButton></span>
+				<span class="tile"><Icon name="sd-card" size={22} /></span>
+				<span class="what" in:swap><b>{c.name}</b><small class="mono">{c.path}</small></span>
+				<span class="act" in:swap><PrimaryButton onclick={() => (pending = c.path)}>{text.bringIn}</PrimaryButton></span>
+			{:else}
+				<!-- The row a card takes when it comes, of the same height. -->
+				<span class="tile"><Icon name="sd-card" size={22} /></span>
+				<span class="what" in:swap><b>{text.sourceCard}</b><small>{text.insertCard}</small></span>
+				<span class="act"></span>
 			{/each}
 			<span class="tile"><Icon name="folder" size={22} /></span>
-			<span class="what"><b>{text.anotherFolder}</b><small>{text.anotherFolderDesc}</small></span>
+			<span class="what"><b>{text.anotherFolder}</b></span>
 			<!-- The system's own window picks the folder: the desktop app has it, a browser does not. -->
 			<span class="act"
-				><SecondaryButton disabled={!window.shell} onclick={() => (pending = FOLDER)}>{text.chooseFolderEllipsis}</SecondaryButton></span
+				><SecondaryButton disabled={!window.shell} onclick={() => (pending = FOLDER)}>{text.chooseFolder}</SecondaryButton></span
 			>
 		</div>
 	{:else if view === 'reading' && im}
 		<!-- I2: every file read once, to know it; nothing copied yet. -->
-		<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importReading(name)}</Pill>
+		<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{name}</Pill>
 		<h1>{text.importReadingTitle}</h1>
-		<p class="lead">{catalog ? text.importCatalogLead : comparing ? text.importCompareLead : text.importReadingLead}</p>
+		<p class="lead">{text.importReadingLead}</p>
 		<div class="progress"><b style:width="{share * 100}%"></b></div>
-		<!-- An app's library is read twice over, records then files: one number, as the bar, not a count started again; its pictures compared between them are a count of their own. -->
-		{#if comparing}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.picturesCompared}</span></div></div>
-		{:else if im.catalogued}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b><span>{text.lookDone}</span></div></div>
-		{:else if im.of > 0}<div class="numbers"><div><b>{text.nOf(im.n, im.of)}</b><span>{text.filesRead}</span></div></div>{/if}
+		<!-- One number, the bar's, in every phase of a look. -->
+		{#if im.of > 0}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b></div></div>{/if}
 		<div class="actions"><SecondaryButton onclick={() => stop(true)}>{text.importStop}</SecondaryButton></div>
 	{:else if view === 'plan' && plan && im && picking !== null && plan.groups.some((g) => g.folder === picking)}
 		<ImportPick
@@ -650,17 +655,28 @@
 	{:else if view === 'plan' && plan && im}
 		<!-- Some left out on a guess: an estimate, the copy reads them and may bring them. -->
 		{@const estimated = (plan.estimated ?? 0) > 0}
+		<!-- Nothing new, dates given aside: the copy may still find some. -->
+		{@const notYet = estimated && plan.photos + plan.videos === 0 && plan.outcome !== 'redated'}
 		<!-- I3: what comes in, folder by folder and by year, beside what happens. -->
 		<div class="plan" class:stacked class:tight>
 			<header class="head">
 				<Pill tone="accent">{name}</Pill>
-				<h1>{estimated && plan.photos + plan.videos > 0 ? text.toCopyEstimated(plan.photos, plan.videos) : text.toCopy(plan.photos, plan.videos)}</h1>
+				<h1>{plan.photos + plan.videos > 0
+					? (estimated ? text.toCopyEstimated : text.toCopy)(plan.photos, plan.videos)
+					: notYet
+						? text.nothingYet
+						: plan.outcome === 'left-out'
+							? text.nothingSelected
+							: text.importNothingNew}</h1>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
 				<!-- One lead: how it ends, then, when it is an estimate, that the copy checks. -->
 				{#if plan.outcome !== 'new' || estimated}
 					<p class="lead">
-						{plan.outcome !== 'new' ? text.planLead[plan.outcome](plan) : ''}
-						{estimated ? text.toCopyEstimatedLead : ''}
+						{#if notYet}{text.nothingYetLead}
+						{:else}
+							{plan.outcome !== 'new' ? text.planLead[plan.outcome](plan) : ''}
+							{estimated ? text.toCopyEstimatedLead : ''}
+						{/if}
 					</p>
 				{/if}
 			</header>
@@ -713,10 +729,9 @@
 				<dl>
 					<div><dt>{text.importSize}</dt><dd>{bytes(plan.bytes)}</dd></div>
 					<div><dt>{text.importInto}</dt><dd>{im.profile || profile}</dd></div>
-					{#if plan.replaced}<div><dt>{text.importReplaces}</dt><dd>{plan.replaced.toLocaleString('en')}</dd></div>{/if}
+					{#if plan.replaced}<div><dt>{text.importReplaces(plan.replaced)}</dt><dd>{plan.replaced.toLocaleString('en')}</dd></div>{/if}
 					{#each Object.entries(plan.shared ?? {}) as [person, n] (person)}<div><dt>{text.importShared(person)}</dt><dd>{n.toLocaleString('en')}</dd></div>{/each}
 					{#if plan.in_library > 0}<div><dt>{text.importInLibrary}</dt><dd>{plan.in_library.toLocaleString('en')}</dd></div>{/if}
-					{#if plan.other_files > 0}<div><dt>{text.importLeftOut}</dt><dd>{plan.other_files.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.missing_videos}<div title={plan.missing_videos.join(', ')}><dt>{text.importMissingVideos(plan.missing_videos.length)}</dt><dd>{plan.missing_videos.length.toLocaleString('en')}</dd></div>{/if}
 					{#if plan.unreadable > 0}<div class="warn"><dt>{text.importUnreadable}</dt><dd>{plan.unreadable.toLocaleString('en')}</dd></div>{/if}
 					{#if carried.length > 0}<div><dt>{text.importCarried}</dt><dd>{#each carried as c (c)}<span>{c}</span>{/each}</dd></div>{/if}
@@ -779,8 +794,7 @@
 				<div class="progress"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">
-					{#if finishing}<div><b>{im.n.toLocaleString('en')}</b><span>{text.importFinishingFiles(im.of.toLocaleString('en'))}</span></div>
-					{:else if im.of > 0}<div><b>{im.n.toLocaleString('en')}</b><span>{(takeout ? text.ofDownloaded : text.ofN)(im.of.toLocaleString('en'))}</span></div>{/if}
+					{#if im.of > 0}<div><b>{im.n.toLocaleString('en')}</b><span>{text.ofFiles(im.of.toLocaleString('en'))}</span></div>{/if}
 					{#if im.bytes > 0}<div><b>{bytes(im.moved)}</b><span>{text.ofN(bytes(im.bytes))}</span></div>{/if}
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
 				</div>
@@ -791,7 +805,6 @@
 		</div>
 	{:else if view === 'taken-out' && im}
 		<!-- I7: the card came out; put back, the copy carries on by itself. -->
-		<Pill tone="warn">{text.importWaitingFor(name)}</Pill>
 		<h1>{text.importTakenOut(name)}</h1>
 		<p class="lead">{im.kind === 'plan' ? text.importTakenOutReadingLead : text.importTakenOutLead}</p>
 		{#if im.imported}
@@ -801,12 +814,11 @@
 		{/if}
 		<div class="actions">
 			<!-- A card is found again by itself; a disk or a share, once back, is carried on from here. -->
-			{#if !isCard}<PrimaryButton onclick={carryOn}>{text.carryOn}</PrimaryButton>{/if}
+			{#if !isCard}<PrimaryButton onclick={carryOn}>{text.continue}</PrimaryButton>{/if}
 			<SecondaryButton onclick={() => stop()}
 				>{im.kind === 'plan' ? text.importStop : text.importEndWithout}</SecondaryButton
 			>
 		</div>
-		{#if im.kind !== 'plan'}<p class="note">{text.importEndWithoutDesc}</p>{/if}
 	{:else if (view === 'done' || view === 'stopped') && im}
 		<!-- J3: what came in, by kind and by year; what did not, each shown on asking. -->
 		{@const done = im.imported}
@@ -819,20 +831,21 @@
 					<h1 class="hero">{text.importStopped}</h1>
 					<p class="lead">{!placed ? text.importStoppedNothing : isCard ? text.importStoppedLead : text.importStoppedLeadFolder}</p>
 				{:else if done && done.outcome !== 'new'}
-					<h1 class="hero">{text.importNothingNew}</h1>
-					<p class="lead">{(text.doneLead[done.outcome as keyof typeof text.doneLead] ?? text.planLead[done.outcome])(done)}</p>
+					<h1 class="hero">{done.outcome === 'left-out' ? text.importStoppedNothing : text.importNothingNew}</h1>
+					<!-- What was in already, or deleted, is counted below. -->
+					{#if done.outcome !== 'known' && done.outcome !== 'deleted'}<p class="lead">{(text.doneLead[done.outcome as keyof typeof text.doneLead] ?? text.planLead[done.outcome])(done)}</p>{/if}
 				{:else}
 					<h1 class="hero">{text.imported}</h1>
 				{/if}
 				{#if done && placed > 0}
 					{@const photos = done.placed - done.videos}
 					<div class="numbers">
-						{#if photos > 0}<div><b>{photos.toLocaleString('en')}</b><span>{text.kindPhotos}</span></div>{/if}
+						{#if photos > 0}<div><b>{photos.toLocaleString('en')}</b><span>{text.kindPhotos(photos)}</span></div>{/if}
 						{#if done.raw > 0}<div><b>{done.raw.toLocaleString('en')}</b><span>{text.kindRawOf}</span></div>{/if}
-						{#if done.videos > 0}<div><b>{done.videos.toLocaleString('en')}</b><span>{text.kindVideos}</span></div>{/if}
+						{#if done.videos > 0}<div><b>{done.videos.toLocaleString('en')}</b><span>{text.kindVideos(done.videos)}</span></div>{/if}
 						{#each Object.entries(done.shared ?? {}) as [person, n] (person)}<div><b>{n.toLocaleString('en')}</b><span>{text.importShared(person)}</span></div>{/each}
-						{#if done.albums}<div><b>{done.albums.toLocaleString('en')}</b><span>{text.kindAlbums}</span></div>{/if}
-						{#if done.guessed}<div><b>{done.guessed.toLocaleString('en')}</b><span>{text.kindEstimated}</span></div>{/if}
+						{#if done.albums}<div><b>{done.albums.toLocaleString('en')}</b><span>{text.kindAlbums(done.albums)}</span></div>{/if}
+						{#if done.guessed}<div><b>{done.guessed.toLocaleString('en')}</b><span>{text.kindEstimated(done.guessed)}</span></div>{/if}
 						<div><b>{bytes(done.bytes)}</b><span>{text.onTheDisk}</span></div>
 						{#if done.unreadable > 0}<div class="warn"><b>{done.unreadable.toLocaleString('en')}</b><span>{text.importUnreadable}</span></div>{/if}
 					</div>
@@ -853,19 +866,19 @@
 						<div>
 							{#each done.left_out ?? [] as g (g.folder)}
 								<div class="outrow">
-									<b>{text.nPhotos(g.files)}</b><span>{text.outIn(g.folder === '.' ? name : g.folder, g.kind, g.mark)}</span>
+									<b>{text.itemsCount(g.files)}</b><span>{text.outIn(g.folder === '.' ? name : g.folder, g.kind, g.mark)}</span>
 									<button class="link" onclick={() => lookAt(g.folder)}>{text.show}</button>
 								</div>
 							{/each}
 							{#if done.deleted > 0}
 								<div class="outrow">
-									<b>{text.nPhotos(done.deleted)}</b><span>{text.youDeleted}</span>
+									<b>{text.itemsCount(done.deleted)}</b><span>{text.youDeleted}</span>
 									<button class="link" onclick={() => lookAt(null)}>{text.show}</button>
 								</div>
 							{/if}
 							{#if done.in_library > 0}
 								<div class="outrow">
-									<b>{text.nPhotos(done.in_library)}</b><span>{text.importInLibrary}</span>
+									<b>{text.itemsCount(done.in_library)}</b><span>{text.importInLibrary}</span>
 									<button class="link" onclick={() => lookAt(null)}>{text.show}</button>
 								</div>
 							{/if}
@@ -876,10 +889,8 @@
 			{@render filedYears(true)}
 		</div>
 	{:else if im}
-		<Pill tone="err">{name}</Pill>
-		<h1>{text.importFailed}</h1>
-		<p class="lead">
-			{im.problem === 'no-space'
+		{@const why =
+			im.problem === 'no-space'
 				? text.importNoRoom
 				: im.problem === 'no-link'
 					? text.importNoLink
@@ -887,9 +898,23 @@
 					? text.importBusy
 					: im.problem === 'library-gone'
 						? text.libraryGone
-						: im.error}
-		</p>
-		<div class="actions"><PrimaryButton onclick={() => (choosing = true)}>{text.lookAgain}</PrimaryButton></div>
+						: im.problem === 'no-photos'
+							? text.noGooglePhotos
+							: im.problem === 'not-a-part'
+								? text.notAPart(im.name ?? '')
+								: im.problem === 'damaged'
+									? text.damagedZip(im.name ?? '')
+									: im.problem === 'unknown-name'
+										? text.fileNotFound(im.name ?? '')
+										: im.problem === 'ambiguous-name'
+											? text.sameName(im.name ?? '')
+											: im.problem === 'no-permission'
+												? text.noPermission
+												: refused || text.importAgain}
+		<Pill tone="err">{name}</Pill>
+		<h1>{text.importFailed}</h1>
+		<p class="lead">{why}</p>
+		<div class="actions"><PrimaryButton onclick={() => (choosing = true)}>{text.retry}</PrimaryButton></div>
 	{/if}
 	</div>{/key}{/if}
 <!-- Outside the step: its cross-fade would hold the dialog in its box. -->
@@ -1060,6 +1085,11 @@
 	}
 	.act :global(button) {
 		width: 100%;
+	}
+	/* No card yet: the room its button will take. */
+	.act:empty::before {
+		content: '';
+		height: var(--size-list-line);
 	}
 	.numbers {
 		display: flex;

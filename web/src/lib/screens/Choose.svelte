@@ -95,7 +95,6 @@
 		<div role="radio" tabindex="0" aria-checked={kind === 'asked'} class="card" class:on={kind === 'asked'} onclick={() => (kind = 'asked')} onkeydown={(e) => e.key === 'Enter' && (kind = 'asked')}>
 			<span class="title"><span class="radio"></span><h2>{text.oneAsked}</h2></span>
 			<p>{text.oneAskedDesc}</p>
-			<span class="link">{text.seeTakeouts}<Icon name="arrow-right" size={14} /></span>
 		</div>
 	</div>
 
@@ -117,7 +116,7 @@
 			<PrimaryButton onclick={start}>
 				{kind === 'year' ? text.nextChooseYear : kind === 'asked' ? text.seeTakeouts : text.startEverything}
 			</PrimaryButton>
-			{#if failed}<span class="err">{failed}</span>{:else if kind !== 'asked'}<span class="hint">{kind === 'year' ? text.nextChooseYearHint : text.notifyWhenReady}</span>{/if}
+			{#if failed}<span class="err">{failed}</span>{:else if kind === 'everything'}<span class="hint">{text.notifyWhenReady}</span>{/if}
 		{/if}
 	</div>
 </div>
@@ -225,14 +224,6 @@
 		font-size: var(--text-callout);
 		font-weight: 600;
 		color: var(--fg);
-	}
-	.link {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		color: var(--accent);
-		font-weight: 600;
-		font-size: var(--text-callout);
 	}
 	.dest {
 		width: 100%;

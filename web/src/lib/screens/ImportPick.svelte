@@ -91,8 +91,7 @@
 <div class="pick">
 	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
 	<Pill tone="accent">{group.folder}</Pill>
-	<h1>{halves ? text.whichPhotos : text.whichAreYours}</h1>
-	{#if !halves}<p class="lead">{text.pickLead(group.folder, group.kind)}</p>{/if}
+	<h1>{text.whichAreYours}</h1>
 	{#each shown as k, i (k.name)}
 		{@const every = k.files.length > 0 && k.files.every((f) => picked.has(f.path))}
 		<section>
@@ -123,7 +122,7 @@
 	{#if limit < total}{#key limit}<div class="more" {@attach nearEnd}></div>{/key}{/if}
 	{#if !halves}<button class="link" onclick={() => (all = !all)}>{all ? text.pickOnlyPhotos : text.pickShowAll(mine.length)}</button>{/if}
 	<div class="bar">
-		<span><b>{text.nPicked(picked.size)}</b> {text.ofImagesIn(mine.length, group.folder)}</span>
+		<span><b>{text.nPicked(picked.size)}</b> {text.ofImages(mine.length)}</span>
 		<PrimaryButton onclick={() => onpick([...picked])}>{text.bringInThese(picked.size)}</PrimaryButton>
 	</div>
 </div>
@@ -150,10 +149,6 @@
 		font-size: var(--text-title-1);
 		font-weight: var(--weight-bold);
 		color: var(--fg);
-	}
-	.lead {
-		max-width: var(--size-lead);
-		color: var(--muted);
 	}
 	/* Each section's heading stays at the top while its photos scroll. */
 	section header {

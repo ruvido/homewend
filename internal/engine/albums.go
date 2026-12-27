@@ -3,11 +3,7 @@
 
 package engine
 
-import (
-	"slices"
-
-	"github.com/ruvido/homewend/internal/library"
-)
+import "github.com/ruvido/homewend/internal/library"
 
 // ChangeAlbums applies what the window did to the albums of the libraries
 // not hidden (library.ChangeAlbums), and wakes the phones waiting: their
@@ -19,25 +15,4 @@ func ChangeAlbums(hidden []string, changes []library.AlbumChange) (ids []string,
 	})
 	lookNow()
 	return ids, err
-}
-
-// AlbumOnPhone is whether a phone paired into a library not hidden has the
-// album id: deleted here, it leaves that phone too. A hidden one keeps it.
-func AlbumOnPhone(hidden []string, id string) (on bool, err error) {
-	phones, err := LoadPhones()
-	if err != nil || len(phones.Phones) == 0 {
-		return false, err
-	}
-	err = withCatalog(func(c *library.Catalog) error {
-		for _, p := range phones.Phones {
-			if slices.Contains(hidden, p.Profile) {
-				continue
-			}
-			if on, err = c.HasAlbum(p.Profile, id); on || err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return on, err
 }

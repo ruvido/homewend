@@ -400,7 +400,7 @@ const Browser = ({ frame }: { frame: number }) => {
           </svg>
           <div style={{ textAlign: "center", opacity: words, transform: `translateY(${8 * (1 - words)}px)` }}>
             <div style={{ color: site.fg, fontSize: 28, fontWeight: 700, marginBottom: 6 }}>Signed in.</div>
-            <div style={{ color: site.muted, fontSize: 15 }}>You're all set. This window closes by itself.</div>
+            <div style={{ color: site.muted, fontSize: 15 }}>This window will close automatically.</div>
           </div>
         </div>
       ) : (

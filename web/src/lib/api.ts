@@ -248,8 +248,6 @@ export const showFolder = (phone: string, id: string, shown: boolean) => call<ob
 
 export const changeAlbums = (changes: AlbumChange[]) =>
 	call<{ ids: string[] }>('POST', '/api/albums', { changes: changes.map((c) => ({ ...c, in: c.in?.map(fileOf), out: c.out?.map(fileOf), cover: c.cover?.map(fileOf) })) });
-/** Whether deleting the album takes it off a phone too. */
-export const albumOnPhone = (id: string) => call<{ phone: boolean }>('GET', `/api/albums/${encodeURIComponent(id)}/phone`);
 
 /** Photos shown in the Trash deleted for good; those that could not be are left in it. */
 export const emptyTrash = (photos: PhotoKey[]) => call<{ left: PhotoKey[] }>('POST', '/api/trash/empty', { photos: photos.map(keyOf) });
@@ -598,9 +596,8 @@ export interface ImportPlan extends Counts {
 	years: { year: string; photos: number; videos: number; months?: { month: number; photos: number; videos: number }[] }[];
 	/** What stays out, by its name at the folder's top: "FWUP0013.DAT", "FFDB/". */
 	others: { name: string; files: number; bytes: number }[];
-	/** Those left unnamed past the engine's limit; the files of all of them. */
+	/** Those left unnamed past the engine's limit. */
 	others_more?: number;
-	other_files: number;
 	/** Of those to copy, what the app they were kept in had set on them. */
 	hearts?: number;
 	archived?: number;
@@ -686,7 +683,7 @@ export interface ImportState extends Partial<ImportAsk> {
 	record?: string;
 	stopped?: boolean;
 	error?: string;
-	problem?: 'no-link' | 'taken-out' | 'no-space' | 'busy' | 'library-gone' | 'unknown-name' | 'ambiguous-name';
+	problem?: 'no-link' | 'taken-out' | 'no-space' | 'busy' | 'library-gone' | 'unknown-name' | 'ambiguous-name' | 'no-photos' | 'not-a-part' | 'damaged' | 'no-permission';
 	need?: number;
 	free?: number;
 }

@@ -66,9 +66,6 @@
 		else if (!when && first) when = first.toISOString().slice(0, 16);
 	});
 	const whenDate = $derived(when ? new Date(when + ':00Z') : null);
-	const goesTo = $derived(
-		whenDate ? `${whenDate.getUTCFullYear()}/${String(whenDate.getUTCMonth() + 1).padStart(2, '0')}` : ''
-	);
 
 	function use() {
 		if (!whenDate || chosen.length === 0) return;
@@ -119,17 +116,16 @@
 		</section>
 		{#if chosen.length > 0}
 			<aside class="panel">
-				<b class="picked">{text.photosPicked(chosen.length)}</b>
+				<b class="picked">{text.selected(chosen.length)}</b>
 				{#if first && last}
 					<span class="label">{text.cameraSays}</span>
-					<span>{first.getTime() === last.getTime() ? takenAt(first) : `${takenAt(first)} – ${takenTime(last)}`}</span>
+					<span>{first.getTime() === last.getTime() ? takenAt(first) : `${takenAt(first)} – ${takenDay(first) === takenDay(last) ? takenTime(last) : takenAt(last)}`}</span>
 				{/if}
 				<label class="label" for="when">{text.takenOn}</label>
 				<input id="when" type="datetime-local" bind:value={when} />
-				{#if goesTo}
+				{#if whenDate}
 					<p class="where">
-						{text.goInto}
-						<b>{goesTo}</b>{#if first && last && Math.round((last.getTime() - first.getTime()) / 1000) > 0}{text.keepingBetween(Math.round((last.getTime() - first.getTime()) / 1000))}{/if}.
+						{#if first && last && last > first}{text.keepingBetween}{/if}
 						{text.xmpBeside(chosen[0].path.split('/').pop() ?? '')}
 					</p>
 				{/if}
@@ -295,9 +291,6 @@
 		color: var(--muted);
 		font-size: var(--text-callout);
 		line-height: 1.5;
-	}
-	.where b {
-		color: var(--fg);
 	}
 	.actions {
 		display: flex;

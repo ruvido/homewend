@@ -56,8 +56,8 @@ rules.
 ## Import your photos
 
 **Import**, in the middle of an empty library and at the top right afterwards,
-lists where from: a folder or a memory card, Google Photos, a Takeout already
-downloaded, an Aperture library.
+lists where from: a camera card or a folder, Google Photos, a Google Takeout
+already downloaded, an Aperture or iPhoto library.
 
 From Google Photos:
 
@@ -65,8 +65,8 @@ From Google Photos:
    never sees your password.
 2. **Say whose photos they are.** The name is the folder of your library the
    photos go in, proposed from your address. It is asked once per account.
-3. **Choose what to bring home:** one year, everything, or a takeout you
-   already made on Google.
+3. **Choose what to download:** one year, everything, or an existing Google
+   Takeout.
 4. **Leave it.** Google prepares the takeout, minutes for a year and a few
    hours for everything; Homewend downloads it by itself when it is ready,
    part by part, and picks up where it was if the computer sleeps.
@@ -87,7 +87,7 @@ is. Drag a photo out of the window to drop the original file anywhere.
 ## Two Google accounts
 
 Use **Add a Google account**, beside the account on the screen where you
-choose what to bring home (**New takeout**). Each account signs in on its own and
+choose what to download. Each account signs in on its own and
 is asked whose photos it holds: give both the same name to keep them in one
 folder, or different names to keep them apart. The library shows every
 account; the boxes beside the accounts in the sidebar choose which ones you
@@ -104,10 +104,10 @@ you downloaded yourself.
 A takeout says what Google holds for the account, and what of it is already
 on your disk:
 
-- **All here**: every file the takeout lists was found in your library.
-- **Paused**: part of it is here; Resume carries on where it stopped.
-- **Missing**: some files are not here; while Google still keeps the takeout,
-  Retry downloads it again, and what you already have stays as it is.
+- **Complete**: every file the takeout lists was found in your library.
+- **Paused**: part of it is here; **Resume** continues where it stopped.
+- **Not downloaded**, with how many: some files are not here; while Google still
+  keeps the takeout, **Try again** downloads it again, and what you already have stays as it is.
 - **Ready**: on Google, not downloaded yet.
 
 ## Updates

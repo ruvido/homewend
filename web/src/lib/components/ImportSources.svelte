@@ -1,17 +1,22 @@
 <!-- homewend — Copyright (C) 2026 ruvido -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- I0: Import asks where the photos are, as a sign-in asks with whom: a card
-     put in first, then a folder, Google, an Aperture library. -->
+     first, then a folder, Google, an Aperture library. -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import Dialog from './Dialog.svelte';
 	import GoogleG from './GoogleG.svelte';
 	import Icon from './Icon.svelte';
 	import SecondaryButton from './SecondaryButton.svelte';
-	import { app, cards } from '#lib/app.svelte.js';
+	import { app, cards, watchCards } from '#lib/app.svelte.js';
+	import { swap } from '#lib/motion.js';
 	import { text } from '#lib/strings.js';
 
 	let { onclose }: { onclose: () => void } = $props();
+	// A card that comes while the dialog is open takes its row; the first
+	// run's pages have no sidebar to look for it.
+	onMount(watchCards);
 	const to = (url: string) => (onclose(), goto(url));
 	// Aperture's mark is a diaphragm, drawn here: Bootstrap Icons has none.
 	// Google Photos' pinwheel: four petals in Google's colours.
@@ -24,11 +29,15 @@
 </script>
 
 <Dialog title={text.importTitle} oncancel={onclose}>
-	<p class="where">{text.importWhere}</p>
 	<div class="sources">
 		{#each cards.list as c (c.path)}
-			<button onclick={() => to(`/import?card=${encodeURIComponent(c.path)}`)}
+			<button in:swap onclick={() => to(`/import?card=${encodeURIComponent(c.path)}`)}
 				><span class="tile"><Icon name="sd-card" size={20} /></span><span><b>{c.name}</b><small>{text.sourceCard}</small></span></button
+			>
+		{:else}
+			<!-- The row a card takes when it comes: said, not pressed. -->
+			<div class="row" in:swap
+				><span class="tile"><Icon name="sd-card" size={20} /></span><span><b>{text.sourceCard}</b><small>{text.insertCard}</small></span></div
 			>
 		{/each}
 		<button onclick={() => to('/import?folder')}
@@ -74,15 +83,13 @@
 </Dialog>
 
 <style>
-	.where {
-		color: var(--muted);
-	}
 	.sources {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-8);
 	}
-	button {
+	button,
+	.row {
 		display: flex;
 		align-items: center;
 		gap: var(--space-16);
@@ -94,6 +101,8 @@
 		color: var(--fg);
 		font: inherit;
 		text-align: left;
+	}
+	button {
 		cursor: pointer;
 		transition: background var(--motion-fast) var(--ease-out);
 	}

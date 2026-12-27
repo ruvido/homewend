@@ -108,8 +108,11 @@ type ImportState struct {
 	// "taken-out" (the folder went away: a card taken out), "no-space" (Need
 	// and Free say how much), "busy" (another run holds the library),
 	// "library-gone", "unknown-name" or "ambiguous-name" (a date given to a
-	// name the folder has not, or has twice), "no-link" (the disk refused a
-	// hard link).
+	// name the folder has not, or has twice; Name), "no-link" (the disk refused a
+	// hard link), "no-photos" (a takeout without Google Photos), "not-a-part"
+	// (a file, Name, that is no takeout's), "damaged" (a zip, Name, whose
+	// bytes are wrong), "no-permission" (the system does not let a file be read
+	// or written).
 	Problem string `json:"problem,omitempty"`
 	Need    int64  `json:"need,omitempty"`
 	Free    int64  `json:"free,omitempty"`
@@ -383,33 +386,42 @@ func countIn(m map[string]int, year string) map[string]int {
 func (s *ImportState) failed(err error) {
 	log.Printf("import %s: %v", s.Kind, err)
 	s.Error = err.Error()
-	s.Problem, s.Need, s.Free = importProblem(err)
+	importProblem(err, s)
 }
 
-// importProblem names an error a person can act on.
-func importProblem(err error) (problem string, need, free int64) {
+// importProblem names in s an error a person can act on.
+func importProblem(err error, s *ImportState) {
 	var gone FolderGoneError
 	var noLibrary LibraryGoneError
 	var space NoSpaceError
+	var other NotAPartError
+	var broken library.DamagedError
 	var unknown library.UnknownNameError
 	var ambiguous library.AmbiguousNameError
 	switch {
 	case errors.As(err, &gone):
-		return "taken-out", 0, 0
+		s.Problem = "taken-out"
 	case errors.As(err, &space):
-		return "no-space", space.Need, space.Free
+		s.Problem, s.Need, s.Free = "no-space", space.Need, space.Free
 	case errors.Is(err, ErrLibraryBusy):
-		return "busy", 0, 0
+		s.Problem = "busy"
 	case errors.As(err, &noLibrary):
-		return "library-gone", 0, 0
+		s.Problem = "library-gone"
 	case errors.As(err, &unknown):
-		return "unknown-name", 0, 0
+		s.Problem, s.Name = "unknown-name", unknown.Name
 	case errors.As(err, &ambiguous):
-		return "ambiguous-name", 0, 0
+		s.Problem, s.Name = "ambiguous-name", ambiguous.Name
 	case errors.Is(err, library.ErrNoLink):
-		return "no-link", 0, 0
+		s.Problem = "no-link"
+	case errors.Is(err, ErrNoPhotos):
+		s.Problem = "no-photos"
+	case errors.As(err, &other):
+		s.Problem, s.Name = "not-a-part", filepath.Base(other.Path)
+	case errors.As(err, &broken):
+		s.Problem, s.Name = "damaged", filepath.Base(broken.Path)
+	case errors.Is(err, fs.ErrPermission):
+		s.Problem = "no-permission"
 	}
-	return "", 0, 0
 }
 
 // Thumbnail is the thumbnail of a file of the folder last looked at, by

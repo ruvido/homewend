@@ -418,7 +418,7 @@
 {#if p}
 	<div class="viewer" data-theme="dark" in:swap out:swap={{ leaving: true }}>
 		<header>
-			<button class="pill icon" aria-label={text.backToLibrary} title={text.withKey(text.backToLibrary, text.keys.esc)} onclick={() => (index = null)}><Icon name="arrow-left" size={16} /></button>
+			<button class="pill icon" aria-label={text.back} title={text.withKey(text.back, text.keys.esc)} onclick={() => (index = null)}><Icon name="arrow-left" size={16} /></button>
 			<div class="meta">
 				<b><span class="line">{taken}</span>{#if developing}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{/if}</b>
 				<span>{p.name}{beside}</span>
@@ -436,7 +436,7 @@
 				<div class="whose"><span class="pill only"><Avatar account={{ id: p.profile, name: p.profile, email: p.profile }} index={personOf(p.profile)} size={20} />{p.profile}</span></div>
 			{/if}
 			{#if p.missing}
-				<button class="pill" onclick={() => (takingOut = true)}>{text.takeOutOne}</button>
+				<button class="pill" onclick={() => (takingOut = true)}>{text.removeFromLibrary}</button>
 			{:else}
 				<!-- Clicked, it gives the focus back: ←, → and Space are the viewer's keys. -->
 				{#if failed || notTurned === id}<span class="failed">{failed || text.notSaved}</span>{/if}
@@ -487,7 +487,7 @@
 							<!-- Its file is gone: what is left is its thumbnail, faded. -->
 							<img class="gone" src={pictureOf(p)} alt={p.name} />
 							<div class="said">
-								<span class="badge"><Icon name="file-earmark-x" size={16} />{text.notOnDisk}</span>
+								<span class="badge"><Icon name="file-earmark-x" size={16} />{text.missingFile}</span>
 								<span>{text.missingInViewer(wasAt)}</span>
 							</div>
 						{:else if video}
@@ -560,7 +560,7 @@
 								{#if about.keywords?.length}<div><dt>{text.infoKeywords}</dt><dd>{about.keywords.join(', ')}</dd></div>{/if}
 								{#if about.place || coordinates}<div><dt>{text.infoPlace}</dt><dd>{about.place || coordinates}{#if about.place && coordinates}<small>{coordinates}</small>{/if}</dd></div>{/if}
 								<div><dt>{text.infoSize}</dt><dd>{pixels}{bytes(about.bytes)}</dd></div>
-								{#if !p.video && !p.missing}<div><dt>{text.infoCamera}</dt><dd>{file ? file.camera || '—' : '\u00a0'}{#if file && !file.camera}<small in:swap>{text.infoNoCamera}</small>{/if}</dd></div>{/if}
+								{#if !p.video && !p.missing}<div><dt>{text.infoCamera}</dt><dd>{file ? file.camera || '—' : '\u00a0'}</dd></div>{/if}
 								{#if from.length}<div><dt>{text.infoFrom}</dt><dd>{from.join(', ')}</dd></div>{/if}
 								<div><dt>{text.infoFile}</dt><dd>{p.name}<small>{about.path.slice(0, about.path.lastIndexOf('/') + 1)}</small></dd></div>
 							{/if}

@@ -6,7 +6,7 @@
 // The sidebar shows each change at once; the engine's list follows.
 import { goto } from '$app/navigation';
 import { app, refresh, say } from '#lib/app.svelte.js';
-import { albumOnPhone, changeAlbums, photosIn, type PhotoKey } from '#lib/api.js';
+import { changeAlbums, photosIn, type PhotoKey } from '#lib/api.js';
 import type { Album } from '#lib/library.js';
 import type { MenuItem } from '#lib/components/Menu.svelte';
 import { urlOf } from '#lib/places.js';
@@ -48,8 +48,8 @@ function remembered(): string[] {
 export const albums = $state({
 	naming: null as Naming | null,
 	picking: null as Picking | null,
-	/** Delete asked of an album (AL4c, AL4d); phone: it leaves a phone too. */
-	deleting: null as { album: Album; phone: boolean } | null,
+	/** Delete asked of an album (AL4c). */
+	deleting: null as Album | null,
 	/** Add photos from an empty album (AL1b): Add to album puts them there. */
 	aimed: '',
 	/** The albums photos went in last, newest first: the menu's Recent. */
@@ -152,12 +152,9 @@ export async function moveTo(from: string, to: string, photos: PhotoKey[], done?
 	say(text.movedTo(albumOf(to)?.name ?? ''), undo(done?.(photos), () => move(photos, to, from)));
 }
 
-/** Delete asked: whether a phone has it is known before the question. */
-export async function askDelete(id: string) {
-	const album = albumOf(id);
-	if (!album) return;
-	const { phone } = await albumOnPhone(id).catch(() => ({ phone: false }));
-	albums.deleting = { album, phone };
+/** Delete asked of an album. */
+export function askDelete(id: string) {
+	albums.deleting = albumOf(id) ?? null;
 }
 
 /** The album deleted for good; its photos stay. */

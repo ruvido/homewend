@@ -13,7 +13,7 @@ export const seen = new Map<string, Takeout[]>();
 
 /** What a takeout holds: its year, all photos, or the years its list says. */
 function contents(t: Takeout, reading = false): string {
-	if (t.known) return t.year ? text.holdsYear(t.year) : text.holdsAll;
+	if (t.known) return t.year ? text.choseYear(t.year) : text.holdsAll;
 	const y = t.years ?? [];
 	if (y.length === 1) return y[0];
 	if (y.length > 1) return `${y[0]}–${y[y.length - 1]}`;

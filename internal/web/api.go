@@ -217,16 +217,6 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 		}
 		reply(w, struct{}{}, engine.ShowFolder(body.Phone, body.ID, body.Shown))
 	})
-	// Whether deleting the album takes it off a phone too.
-	mux.HandleFunc("GET /api/albums/{id}/phone", func(w http.ResponseWriter, r *http.Request) {
-		s, err := engine.LoadSettings()
-		if err != nil {
-			reply(w, nil, err)
-			return
-		}
-		on, err := engine.AlbumOnPhone(s.Hidden, r.PathValue("id"))
-		reply(w, map[string]bool{"phone": on}, err)
-	})
 	// A copy of each photo or copy picked, as it is shown: the copies made.
 	mux.HandleFunc("POST /api/copy", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

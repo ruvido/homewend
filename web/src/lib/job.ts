@@ -3,7 +3,6 @@
 
 // A job's state in words, the same in the status bar and on its own screen.
 import type { JobState } from './api.js';
-import { bytes } from './format.js';
 import { text } from './strings.js';
 
 /** The part being brought, and how many there are, as the person counts
@@ -20,6 +19,7 @@ export function headline(j: JobState): string {
 	if (j.finished) return text.finished;
 	// Paused before any part was known, Google preparing it: no part to name.
 	if (!j.running) return j.of > 0 ? text.pausedAt(part(j).n, part(j).of) : text.paused;
+	if (j.retry) return text.waitingForConnection;
 	switch (j.stage) {
 		case 'first-download':
 			return text.waitingForPassword;
@@ -45,17 +45,14 @@ export function headline(j: JobState): string {
 	return text.checking;
 }
 
-/** Why a job stopped, said as what the person can do. */
+/** A stop the strip explains, with its button. */
+export const inStrip = (j: JobState) => ['signed-out', 'no-space', 'expired'].includes(j.problem ?? '');
+
+/** Why a job stopped, said as what the person can do; what the strip explains is said there. */
 export function failure(j: JobState): string {
 	switch (j.problem) {
-		case 'signed-out':
-			return text.bannerSignedOutDesc(part(j).n);
-		case 'no-space':
-			return text.bannerNoSpaceDesc(bytes(j.need ?? 0), bytes(j.free ?? 0));
-		case 'expired':
-			return text.bannerExpiredDesc;
 		case 'not-offered':
-			return text.notOfferedLead;
+			return text.notOfferedTitle(j.year);
 		case 'password-closed':
 			return text.passwordClosedLead;
 	}
@@ -63,7 +60,7 @@ export function failure(j: JobState): string {
 }
 
 /** A wait on Google or on Homewend with nothing to count yet: it turns and
- *  says "please wait", as the command line does. Not the password, which is
+ *  says so. Not the password, which is
  *  the person's, nor Google preparing, hours long with a screen of its own. */
 export function busy(j: JobState): boolean {
 	return j.running && !j.retry && !['first-download', 'sign-in', 'waiting', 'download', 'receiving'].includes(j.stage ?? '');

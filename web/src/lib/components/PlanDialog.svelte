@@ -87,14 +87,19 @@
 	});
 
 	$effect(() => {
-		if (step === 'kit' && !words.length) getKit().then((k) => (words = k.words), () => (failed = text.planUnreached));
+		if (step === 'kit' && !words.length) getKit().then((k) => (words = k.words), () => (failed = text.kitUnread));
 	});
 
 	// The PDF is the sheet below, as print draws it; in a browser, its own
 	// print dialog saves it.
 	async function save() {
-		if (window.shell) saved = (await window.shell.savePdf(text.kitFile)) || saved;
-		else (window.print(), (saved = true));
+		failed = '';
+		try {
+			if (window.shell) saved = (await window.shell.savePdf(text.kitFile)) || saved;
+			else (window.print(), (saved = true));
+		} catch {
+			failed = text.notSaved;
+		}
 	}
 </script>
 

@@ -81,10 +81,20 @@ func User(ctx context.Context, sess *session.Session, export takeout.Export, emi
 			}
 		}
 		if id = takeout.UserFromDownload(from); id == "" {
-			return "", fmt.Errorf("the download came from an address with no user id: %s", from)
+			return "", fmt.Errorf("the download came from an address with no user id: %s", bare(from))
 		}
 	}
 	return id, os.WriteFile(path, []byte(id+"\n"), 0o600)
+}
+
+// bare is address without what follows its path, which can carry the account's
+// id and Google's token: an error is shown, and kept in the log.
+func bare(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return "an address that cannot be read"
+	}
+	return u.Host + u.Path
 }
 
 // ErrNoLink means the export's page has no download address on it.

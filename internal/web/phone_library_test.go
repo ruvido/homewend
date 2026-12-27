@@ -1090,26 +1090,6 @@ func TestTheWindowsAlbumsReachAPhone(t *testing.T) {
 	if m := ron.month("2026-11"); len(m.Photos) != 1 || !slices.Equal(m.Photos[0].Albums, []string{sea}) {
 		t.Errorf("month: %+v", m)
 	}
-	onPhone := func() string {
-		w := httptest.NewRecorder()
-		apiRoutes(nil, nil, nil, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/albums/"+sea+"/phone", nil))
-		return w.Body.String()
-	}
-	if got := onPhone(); !strings.Contains(got, `"phone":true`) {
-		t.Errorf("on a phone: %s", got)
-	}
-	// A person hidden: deleting here leaves their phone's album as it is.
-	hide := func(hidden []string) {
-		t.Helper()
-		if _, err := engine.UpdateSettings(func(s *engine.Settings) { s.Hidden = hidden }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	hide([]string{"ron"})
-	if got := onPhone(); !strings.Contains(got, `"phone":false`) {
-		t.Errorf("hidden: %s", got)
-	}
-	hide(nil)
 	windowAlbums(t, fmt.Sprintf(`[{"id":%q,"out":%s},{"id":%q,"in":%s}]`, sea, photo, lake, photo))
 	windowAlbums(t, fmt.Sprintf(`[{"id":%q,"name":"Pond"}]`, lake))
 	if got := albums(); got[sea] != "Sea 0" || got[lake] != "Pond 1" {

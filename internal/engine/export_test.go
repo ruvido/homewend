@@ -110,3 +110,16 @@ func TestADamagedPartIsDownloadedAgainOnce(t *testing.T) {
 		}
 	}
 }
+
+// An error with an address is shown and logged: the account's id and Google's
+// token, after the path, stay out of it.
+func TestAnAddressInAnErrorCarriesNoToken(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://example.com/download/1?user=42&rapt=secret#secret": "example.com/download/1",
+		"https://example.com/%zz?rapt=secret":                       "an address that cannot be read",
+	} {
+		if got := bare(address); got != want {
+			t.Errorf("%s: %q, want %q", address, got, want)
+		}
+	}
+}

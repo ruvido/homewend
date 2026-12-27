@@ -65,7 +65,7 @@ func requestExport(ctx context.Context, sess *session.Session, year int, emit pr
 	}
 	var where string
 	if err := page.Eval(`location.href`, &where); err == nil {
-		return "", fmt.Errorf("%w; the form was left at %s", ErrNotRequested, where)
+		return "", fmt.Errorf("%w; the form was left at %s", ErrNotRequested, bare(where))
 	}
 	return "", ErrNotRequested
 }

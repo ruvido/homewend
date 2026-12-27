@@ -8,7 +8,7 @@
 	import { getLatest, getTakeouts, stopJob, type GridPhoto, type Takeout } from '#lib/api.js';
 	import { onMount } from 'svelte';
 	import { ago, bytes, clock, day, roughly } from '#lib/format.js';
-	import { arrived, busy, failure, fraction, headline } from '#lib/job.js';
+	import { arrived, busy, failure, fraction, headline, inStrip } from '#lib/job.js';
 	import { mac, text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import { chooseUrl, urlOf } from '#lib/places.js';
@@ -29,46 +29,65 @@
 	const seen = $derived(job?.export ? urlOf({ kind: 'import', id: job.export }) : '/library');
 	const waiting = $derived(job?.stage === 'waiting');
 	// Before Google has the request: signing in checked, the export asked for.
-	// Which of the steps before Google's answer is going on: sign-in, set up, request.
+	// Which of those steps is going on: sign-in, set up, request. A takeout
+	// there already is not asked for.
 	const askingStep = $derived(
-		({ checking: 0, 'session-ready': 1, prepare: 1, request: 2 } as Record<string, number>)[job?.stage ?? ''] ?? -1
+		({ checking: 0, 'session-ready': 1, request: 2 } as Record<string, number>)[job?.stage ?? ''] ?? -1
 	);
-	const asking = $derived(!!job?.running && ['checking', 'session-ready', 'prepare', 'request'].includes(job.stage ?? ''));
+	const asking = $derived(!!job?.running && !job.export && askingStep >= 0);
 	const paused = $derived(job && !job.running && !job.finished && !job.error && job.stage);
 	// Google's password page is open in the browser: closing the window is
 	// not what to do now.
 	const password = $derived(job?.stage === 'first-download' && job.running);
 	// Google has no photos of the year asked: nothing to resume, another to choose.
 	const notOffered = $derived(job?.problem === 'not-offered');
+	// Nothing of the photos is coming yet.
+	const starting = $derived(!!job && (!job.stage || ['checking', 'session-ready', 'counting', 'prepare'].includes(job.stage)));
 	const title = $derived(
 		notOffered
 			? text.notOfferedTitle(job?.year ?? 0)
 			: job?.error
-				? text.bringingTitle
+				? text.stoppedTitle
 				: job?.finished
 					? text.finishedTitle
 					: paused
 						? text.pausedTitle
-						: waiting
-							? text.preparingTitle(job?.year ?? 0)
-							: job?.stage === 'request'
-								? text.askingTitle(job.year ?? 0)
-								: text.bringingTitle
+						: job?.retry
+							? text.connectionTitle
+							: waiting
+								? text.preparingTitle(job?.year ?? 0)
+								: job?.stage === 'request'
+									? text.askingTitle(job.year ?? 0)
+									: password
+										? text.passwordTitle
+										: starting
+											? text.gettingReadyTitle
+											: text.bringingTitle
 	);
 	const lead = $derived(
-		job?.finished
-			? text.finishedLead
-			: paused
-				? text.pausedLead
-				: password
-					? text.passwordLead
-					: waiting
-						? text.preparingLead
-						: job?.stage === 'request'
-							? text.askingLead
-							: job?.stage === 'prepare'
-								? text.prepareLead
-								: text.bringingLead
+		job?.error
+			? inStrip(job) || notOffered
+				? ''
+				: failure(job)
+			: job?.finished
+				? text.finishedLead
+				: paused
+					? text.pausedLead
+					: password
+						? text.passwordLead
+						: waiting
+							? text.preparingLead
+							: job?.stage === 'request'
+								? text.askingLead
+								: job?.stage === 'prepare'
+									? text.prepareLead
+									: starting
+										? ''
+										: text.bringingLead
+	);
+	// What is going on, above the title, where neither the title nor the steps say it.
+	const label = $derived(
+		!job || asking || password || job.finished || (job.error && !notOffered) || (paused && !job.of) || job.retry ? '' : headline(job)
 	);
 	const email = $derived(app.overview?.accounts.find((a) => a.id === shown?.account)?.email ?? '');
 
@@ -131,13 +150,13 @@
 		<!-- Known within a second: a download, or the page to start one. -->
 	{:else}
 		<div class="left">
-			<span class="pill" class:err={job.error && !notOffered} class:warn={notOffered} class:live={job.running}
-				>{#if busy(job) || (waiting && job.running)}<span class="spin"><Icon name="arrow-repeat" size={14} /></span>{headline(job)} · {waiting ? waited : elapsed}{:else}<i></i>{headline(job)}{/if}</span
-			>
+			{#if label}
+				<span class="pill" class:warn={notOffered} class:live={job.running}
+					>{#if busy(job) || (waiting && job.running)}<span class="spin"><Icon name="arrow-repeat" size={14} /></span>{:else}<i></i>{/if}{label}{busy(job) ? ` · ${elapsed}` : ''}</span
+				>
+			{/if}
 			<h1>{title}</h1>
-			<p class="lead">{job.error ? failure(job) : lead}</p>
-			<!-- A stop with no name of its own: Google's or the network's words, as they came. -->
-			{#if job.error && !job.problem}<p class="cause">{job.error}</p>{/if}
+			{#if lead}<p class="lead">{lead}</p>{/if}
 			{#if email}<span class="who"><Avatar account={{ id: shown.account, name: email, email, shown: true }} index={personOfAccount(shown.account)} />{email}</span>{/if}
 			{#if notOffered && job.offered?.length}
 				<div class="chips">
@@ -171,7 +190,7 @@
 				<div class="progress"><b style:width="{fraction(job) * 100}%"></b></div>
 				<div class="numbers">
 					<div><b>{text.gbOf(bytes(job.done), bytes(job.total))}</b><span>{text.downloaded}</span></div>
-					<div><b>{(app.overview?.total ?? 0).toLocaleString('en')}</b><span>{text.inFolder}</span></div>
+					<div><b>{(app.overview?.total ?? 0).toLocaleString('en')}</b><span>{text.inFolder(app.overview?.total ?? 0)}</span></div>
 					{#if left && !paused}<div><b>{left}</b><span>{text.leftAtSpeed}</span></div>{/if}
 					{#if paused && takeout?.Expires}<div><b>{day(new Date(takeout.Expires))}</b><span>{text.keepsUntil}</span></div>{/if}
 				</div>
@@ -181,7 +200,9 @@
 					<SecondaryButton onclick={() => stopJob(shown.account)}>{text.pause}</SecondaryButton>
 				{:else if notOffered}
 					<PrimaryButton onclick={() => goto(chooseUrl(shown.account, 0))}>{text.chooseAnother}</PrimaryButton>
-				{:else if !job.finished}
+				{:else if job.finished}
+					<PrimaryButton onclick={() => ((app.stripClosed = 'finished'), goto('/library'))}>{text.seeLibraryNow}</PrimaryButton>
+				{:else}
 					<PrimaryButton onclick={() => resumeJob(shown.account, job)}>{text.resume}</PrimaryButton>
 				{/if}
 			</div>
@@ -197,6 +218,7 @@
 					<div class="close"><SecondaryButton onclick={() => window.shell?.closeWindow()}><Icon name="x-lg" size={16} />{text.closeWindow}</SecondaryButton></div>
 					<p class="quit"><Icon name="arrow-counterclockwise" size={16} />{text.quitStops}</p>
 				{/if}
+				<p>{text.stepsNext}</p>
 				<ol>
 					{#if asking}<li class="now"><span class="spin"><Icon name="arrow-repeat" size={16} /></span>{text.stepAsks}</li>{/if}
 					<li class:now={waiting}>{#if waiting}<span class="spin"><Icon name="arrow-repeat" size={16} /></span>{:else}<Icon name="hourglass-split" size={16} />{/if}{text.stepPrepares}</li>
@@ -289,10 +311,6 @@
 		background: var(--warn-soft);
 		color: var(--warn);
 	}
-	.pill.err {
-		background: var(--err-soft);
-		color: var(--err);
-	}
 	h1 {
 		font-size: var(--text-hero);
 		font-weight: 700;
@@ -300,15 +318,6 @@
 		line-height: 1.05;
 		color: var(--fg);
 		white-space: pre-line;
-	}
-	.cause {
-		margin-top: 8px;
-		max-width: 560px;
-		font-family: var(--font-mono);
-		font-size: var(--text-footnote);
-		color: var(--muted);
-		overflow-wrap: anywhere;
-		user-select: text;
 	}
 	.lead {
 		font-size: var(--text-title-2);

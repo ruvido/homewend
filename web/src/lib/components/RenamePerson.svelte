@@ -35,7 +35,7 @@
 		} catch (e) {
 			const status = e instanceof ApiError ? e.status : 0;
 			failed =
-				{ 400: text.badProfile, 409: text.importBusy, 412: text.profileTaken, 422: text.profileCase, 423: text.renameInUse, 507: text.importNoRoom }[status] ??
+				{ 400: text.badProfile, 409: text.importBusy, 412: text.profileTaken, 422: text.renameCase, 423: text.renameInUse, 507: text.importNoRoom }[status] ??
 				text.markFailed;
 		} finally {
 			busy = false;

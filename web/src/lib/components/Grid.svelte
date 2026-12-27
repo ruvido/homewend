@@ -383,7 +383,7 @@
 							{#if p.favorite && !p.missing}
 								<span class="heart" in:swap out:swap={{ leaving: true }}><Icon name="heart-fill" size={14} /></span>
 							{/if}
-							{#if p.missing}<span class="gone" title={text.notOnDisk}><Icon name="file-earmark-x" size={14} /></span>{/if}
+							{#if p.missing}<span class="gone" title={text.missingFile}><Icon name="file-earmark-x" size={14} /></span>{/if}
 							<!-- Only where it can be seen: a tile is as little as it can be. -->
 							{#if onselect && (selecting || isOver(p.id))}
 								<span class="pick" in:swap>{#if selected?.has(p.id)}<Icon name="check-circle" size={20} />{:else}<Icon name="circle" size={20} />{/if}</span>

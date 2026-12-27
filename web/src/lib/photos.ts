@@ -44,7 +44,7 @@ export function photoItems(ps: GridPhoto[], on: PhotoActions): MenuItem[] {
 		[
 			!!window.shell && !ps.some((p) => p.missing) && { label: text.copyPhotos(ps.length, ps.every((p) => p.video)), trailing: text.keys.copy, run: () => copyPhotos(ps) },
 			// Its folder, opened with the photo picked in it; of a missing one, where it was.
-			one && { label: text.openInFolder, run: () => pathOf(one).then(({ path }) => window.shell?.showInFolder(path), () => {}) }
+			one && { label: text.showInFolder, run: () => pathOf(one).then(({ path }) => window.shell?.showInFolder(path), () => {}) }
 		],
 		[
 			one && on.info && { label: text.info, run: on.info },

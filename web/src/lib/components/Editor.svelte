@@ -655,7 +655,7 @@
 	{#if aspectAt}<Menu items={aspectItems()} anchor={aspectAt} pulldown onclose={() => (aspectAt = null)} />{/if}
 	{#if presetMenu}
 		{@const p = presetMenu.preset}
-		<Menu items={[{ label: text.deleteEllipsis, danger: true, run: () => void (deleting = p) }]} anchor={presetMenu.anchor} onclose={() => (presetMenu = null)} />
+		<Menu items={[{ label: text.deleteIt, danger: true, run: () => void (deleting = p) }]} anchor={presetMenu.anchor} onclose={() => (presetMenu = null)} />
 	{/if}
 	{#if naming !== null}
 		<Dialog title={text.savePreset} oncancel={() => (naming = null)}>

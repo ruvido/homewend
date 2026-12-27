@@ -3,10 +3,11 @@
 <!-- The download, in one line under every screen of the library. -->
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
+	import { page } from '$app/state';
 	import type { JobState } from '#lib/api.js';
 	import { stopJob } from '#lib/api.js';
 	import { bytes } from '#lib/format.js';
-	import { busy, failure, headline, fraction } from '#lib/job.js';
+	import { busy, failure, headline, fraction, inStrip } from '#lib/job.js';
 	import { text } from '#lib/strings.js';
 
 	import Avatar from './Avatar.svelte';
@@ -30,9 +31,8 @@
 		>{text.gbOf(bytes(job.done), bytes(job.total))}{left ? ` · ${text.aboutTime(text.left(roughly(left)))}` : ''}</span
 	>
 {/if}
-{#if job.retry}<span class="note">{text.retrying(job.retry)}</span>{/if}
-{#if job.error}<span class="note" class:err={job.problem !== 'not-offered'} title={failure(job)}>{failure(job)}</span>{/if}
-{#if job.running && !job.retry}<span class="note sleep">{text.pickUpAfterSleep}</span>{/if}
+<!-- Why it stopped, where neither the strip nor the page says it. -->
+{#if job.error && !inStrip(job) && page.url.pathname !== '/bringing'}<span class="note" class:err={job.problem !== 'not-offered'} title={failure(job)}>{failure(job)}</span>{/if}
 <span class="spacer"></span>
 <button class="details" onclick={ondetails}>{text.details}<Icon name="chevron-up" size={14} /></button>
 {#if job.running}
@@ -94,9 +94,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		min-width: 0;
-	}
-	.note.sleep {
-		order: 10;
 	}
 	.note.err {
 		color: var(--err);

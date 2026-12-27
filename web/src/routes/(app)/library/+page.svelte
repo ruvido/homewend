@@ -486,8 +486,9 @@
 	// they are is the sidebar's. The photos with no date say why they have none.
 	const subtitle = $derived.by(() => {
 		const n = photos.length.toLocaleString('en');
-		if (loaded && photos.length === 0 && (isFiltering(filter) || nobody)) return text.searchNone;
-		if (place.kind === 'missing') return text.missingDetail;
+		if (loaded && photos.length === 0 && nobody) return text.nobodyShown;
+		if (loaded && photos.length === 0 && isFiltering(filter)) return text.searchNone;
+		if (place.kind === 'missing') return loaded && !list.length ? '' : text.missingDetail;
 		if (place.kind === 'archive') return text.archiveSub(photos.length);
 		if (place.kind === 'trash') return text.trashSub(photos.length);
 		if (place.kind === 'year' && place.label === text.noDate) return text.noDateSub(n);
@@ -499,7 +500,7 @@
 		if (shownImport) {
 			const r = shownImport.record;
 			const from =
-				r.kind === 'takeout' && !r.name ? r.source.replace(/^google\//, '') || text.importFrom.takeout : r.kind === 'card' ? text.importFrom.card : r.source;
+				r.kind === 'takeout' && !r.name ? r.source.replace(/^google\//, '') || text.importFrom.takeout : r.kind === 'card' ? text.aCard : r.source;
 			return [text.importedFrom(day(new Date(r.at)), from), both].join(' · ');
 		}
 		return both;
@@ -673,7 +674,7 @@
 							<PrimaryButton danger onclick={() => (emptying = copiesOf(photos))}><Icon name="trash" size={16} />{text.emptyTrash}</PrimaryButton>
 						{/if}
 					</div>
-					<p aria-live={loaded ? 'polite' : 'off'} hidden={emptyAlbum}>
+					<p aria-live={loaded ? 'polite' : 'off'} hidden={emptyAlbum || !subtitle}>
 						<!-- The whole line cross-fades: nothing after it jumps as its width changes. -->
 						<span class="stack">{#key flips}<span in:swap out:swap={{ leaving: true }}>
 							{subtitle}{loaded ? '' : '…'}
@@ -688,8 +689,7 @@
 					</p>
 					{#if place.kind === 'missing' && list.length > 0}
 						<div class="out">
-							<PrimaryButton onclick={() => (takingOut = true)}>{text.takeOutAll}</PrimaryButton>
-							<span>{text.takeOutNote}</span>
+							<PrimaryButton onclick={() => (takingOut = true)}>{text.removeFromLibrary}</PrimaryButton>
 						</div>
 					{/if}
 				</div>
@@ -885,14 +885,7 @@
 		grid-area: 1 / 1;
 	}
 	.out {
-		display: flex;
-		gap: var(--space-16);
-		align-items: center;
 		margin-top: var(--space-16);
-	}
-	.out span {
-		font-size: var(--text-callout);
-		color: var(--muted);
 	}
 	.state {
 		display: inline-flex;

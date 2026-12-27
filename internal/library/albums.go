@@ -819,12 +819,6 @@ func (c *Catalog) ChangeAlbums(changes []AlbumChange, hidden []string) ([]string
 	return ids, err
 }
 
-// HasAlbum is whether profile's library has the album id.
-func (c *Catalog) HasAlbum(profile, id string) (bool, error) {
-	_, there, err := c.albumName(c.db, profile, id)
-	return there, err
-}
-
 // albumName is the name of the album id in profile's library, if it has it.
 func (c *Catalog) albumName(q querier, profile, id string) (string, bool, error) {
 	a, err := c.albumsIn(q, ofProfile(profile), []string{id}, "")

@@ -56,11 +56,11 @@ var (
 var text = map[string]map[string]string{
 	"ok": {
 		"title": "Signed in.",
-		"body":  "You're all set. This window closes by itself.",
+		"body":  "This window will close automatically.",
 	},
 	"cancelled": {
-		"title": "Sign-in cancelled.",
-		"body":  "Nothing was changed. This window closes by itself.",
+		"title": "Sign-in canceled.",
+		"body":  "This window will close automatically.",
 	},
 }
 

@@ -95,7 +95,7 @@ function menu() {
 		{
 			label: 'View',
 			submenu: [
-				{ label: 'Show Sidebar', accelerator: 'Ctrl+Cmd+S', click: () => win?.webContents.send('toggle-sidebar') },
+				{ label: 'Show or Hide Sidebar', accelerator: 'Ctrl+Cmd+S', click: () => win?.webContents.send('toggle-sidebar') },
 				{ type: 'separator' },
 				{ role: 'togglefullscreen' },
 				...dev
@@ -125,12 +125,22 @@ const env =
 // What stops the app is said in a box: opened from the Finder there is no
 // terminal, and the app would only vanish. Not showErrorBox, which holds this
 // process until it is clicked: under it neither closing the window nor
-// SIGTERM ended the app.
-const STOPPED = 'Homewend stopped';
-function fail(err) {
+// SIGTERM ended the app. It says what to do: why is in the log.
+const NOT_STARTED = 'Homewend couldn\'t start';
+const START_AGAIN = 'Restart your computer, then open Homewend again. If it still doesn\'t start, download it again.';
+const STOPPED = 'Homewend stopped working';
+const OPEN_AGAIN = 'Open Homewend again.';
+function fail(err, message, detail) {
 	console.error(err.message);
-	dialog.showMessageBox({ type: 'error', title: STOPPED, message: STOPPED, detail: err.message }).finally(() => app.quit());
+	dialog.showMessageBox({ type: 'error', title: message, message, detail }).finally(() => app.quit());
 }
+
+// Electron would show an error nobody caught in a box of its own, stack and
+// all. With a window open the app goes on, as it did under that box.
+process.on('uncaughtException', (err) => {
+	if (win) console.error(err);
+	else app.whenReady().then(() => fail(err, NOT_STARTED, START_AGAIN));
+});
 
 function startEngine() {
 	return new Promise((resolve, reject) => {
@@ -138,27 +148,24 @@ function startEngine() {
 		// window it would get a console window of its own on Windows (Node's
 		// child_process.spawn).
 		child = spawn(engine, ['ui'], { stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true });
-		// Its last words, still passed on, for the box if it stops.
-		let said = '';
 		child.stderr.on('data', (data) => {
 			process.stderr.write(data);
 			logStream.write(data);
-			said = (said + data).slice(-1000);
 		});
 		let up = false;
 		child.once('error', reject);
 		child.once('exit', (code, signal) => {
-			const err = new Error([`homewend ui exited with ${code ?? signal}`, said.trim()].filter(Boolean).join('\n\n'));
+			const err = new Error(`homewend ui exited with ${code ?? signal}`);
 			if (!up) reject(err);
 			else if (quitting) return;
 			// Under a page already open: nothing it shows works any more.
-			else if (code) fail(err);
+			else if (code) fail(err, STOPPED, OPEN_AGAIN);
 			// Stopped from outside, it has nothing to explain: the app goes
 			// with it. Killed, by the system out of memory say, a
 			// notification tells.
 			else {
 				console.error(err.message);
-				if (signal && Notification.isSupported()) notify(STOPPED, err.message, () => {});
+				if (signal && Notification.isSupported()) notify(STOPPED, OPEN_AGAIN, () => {});
 				app.quit();
 			}
 		});
@@ -451,7 +458,7 @@ function desktopEntry() {
 		'[Desktop Entry]',
 		'Type=Application',
 		'Name=Homewend',
-		'Comment=Google Photos, on your own disk.',
+		'Comment=Your photo library, on your own disk',
 		`Exec=${quoted} %U`,
 		`Icon=${name}`,
 		'Terminal=false',
@@ -483,7 +490,7 @@ function desktopEntry() {
 app.whenReady().then(() => {
 	desktopEntry();
 	return open();
-}).catch(fail);
+}).catch((err) => fail(err, NOT_STARTED, START_AGAIN));
 
 app.on('window-all-closed', () => app.quit());
 

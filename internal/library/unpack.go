@@ -77,7 +77,7 @@ func UnpackedBytes(path, folder string) (int64, error) {
 	}
 	reader, err := zip.OpenReader(path)
 	if err != nil {
-		return 0, damaged(fmt.Errorf("opening %s: %w", path, err))
+		return 0, damaged(path, fmt.Errorf("opening %s: %w", path, err))
 	}
 	defer reader.Close()
 	var n int64
@@ -102,7 +102,7 @@ func PhotosFolder(paths []string) (string, error) {
 		}
 		reader, err := zip.OpenReader(p)
 		if err != nil {
-			return "", damaged(fmt.Errorf("opening %s: %w", p, err))
+			return "", damaged(p, fmt.Errorf("opening %s: %w", p, err))
 		}
 		for _, entry := range reader.File {
 			switch {
@@ -138,11 +138,20 @@ func PhotosFolder(paths []string) (string, error) {
 // again is the cure.
 var ErrDamaged = errors.New("the part is damaged")
 
-// damaged marks err as ErrDamaged when it says the archive's bytes are wrong,
-// and leaves it alone otherwise: a full disk is not a reason to download again.
-func damaged(err error) error {
+// DamagedError is the part at Path found damaged, ErrDamaged, and how.
+type DamagedError struct {
+	Path string
+	Err  error
+}
+
+func (e DamagedError) Error() string   { return fmt.Sprintf("%v: %s: %v", ErrDamaged, e.Path, e.Err) }
+func (e DamagedError) Unwrap() []error { return []error{ErrDamaged, e.Err} }
+
+// damaged is err as path's DamagedError when it says the archive's bytes are
+// wrong, and as it is otherwise: a full disk is not a reason to download again.
+func damaged(path string, err error) error {
 	if errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrFormat) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("%w: %w", ErrDamaged, err)
+		return DamagedError{Path: path, Err: err}
 	}
 	return err
 }
@@ -150,7 +159,7 @@ func damaged(err error) error {
 func unpackOne(ctx context.Context, archivePath, dstDir, folder string) (files int, err error) {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
-		return 0, damaged(fmt.Errorf("opening %s: %w", archivePath, err))
+		return 0, damaged(archivePath, fmt.Errorf("opening %s: %w", archivePath, err))
 	}
 	defer reader.Close()
 
@@ -173,7 +182,7 @@ func unpackOne(ctx context.Context, archivePath, dstDir, folder string) (files i
 		// Go's zip reader checks each entry against its CRC-32 as it reads, so
 		// a part that unpacks without error arrived intact.
 		if err := extract(entry, target); err != nil {
-			return files, damaged(err)
+			return files, damaged(archivePath, err)
 		}
 		files++
 	}

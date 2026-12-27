@@ -396,13 +396,13 @@
 {#if opener.menu}<Menu items={items(opener.menu.key, opener.menu.path)} anchor={opener.menu.anchor} grow={opener.menu.key.startsWith('al:') || opener.menu.key.startsWith('pf:')} onclose={opener.close} />{/if}
 {#if renaming}<RenamePerson profile={renaming} onclose={() => (renaming = null)} />{/if}
 {#if albums.deleting}
-	<!-- AL4c, AL4d: asked first, Cancel the default; the second line only when a phone has it. -->
-	{@const d = albums.deleting}
-	<Dialog title={text.deleteAlbumAsk(d.album.name)} oncancel={() => (albums.deleting = null)}>
-		<p class="lead">{d.phone ? text.deleteAlbumPhoneLead : text.deleteAlbumLead}</p>
+	<!-- AL4c: asked first, Cancel the default. -->
+	{@const album = albums.deleting}
+	<Dialog title={text.deleteAlbumAsk(album.name)} oncancel={() => (albums.deleting = null)}>
+		<p>{text.deleteAlbumLead}</p>
 		{#snippet actions()}
 			<SecondaryButton onclick={() => (albums.deleting = null)}>{text.cancel}</SecondaryButton>
-			<PrimaryButton danger onclick={() => removeAlbum(d.album.id)}>{text.deleteAlbum}</PrimaryButton>
+			<PrimaryButton danger onclick={() => removeAlbum(album.id)}>{text.deleteAlbum}</PrimaryButton>
 		{/snippet}
 	</Dialog>
 {/if}
@@ -588,7 +588,7 @@
 		background: var(--secondary-container);
 		color: var(--on-secondary-container);
 	}
-	.lead {
+	p {
 		color: var(--muted);
 	}
 	.row.indent {

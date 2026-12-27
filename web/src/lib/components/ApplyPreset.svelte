@@ -3,7 +3,7 @@
 <!-- ED9: a preset on the photos picked, each keeping its crop. What each was
      comes back, for Undo. -->
 <script lang="ts">
-	import { adjustPhotos, getSettings, photosIn, type GridPhoto, type Preset, type Shown, type Undo } from '#lib/api.js';
+	import { adjustPhotos, getSettings, type GridPhoto, type Preset, type Shown, type Undo } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
 	import Choices from './Choices.svelte';
 	import Dialog from './Dialog.svelte';
@@ -32,7 +32,7 @@
 	}
 </script>
 
-<Dialog title={text.applyPresetTo(photosIn(photos))} oncancel={() => busy || onclose()}>
+<Dialog title={text.applyPresetTitle} oncancel={() => busy || onclose()}>
 	{#if presets.length}
 		<Choices label={text.presets} items={presets.map((p) => ({ key: p.id, label: p.name }))} chosen={picked?.id ?? ''} onpick={(k) => (picked = presets.find((p) => p.id === k))} />
 	{:else if !failed}<p class="none">{text.noPresets}</p>{/if}

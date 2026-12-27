@@ -90,16 +90,14 @@
 
 <div class="page">
 	<h1>{text.whichYear}</h1>
-	<p class="lead">
-		{years.counted && email ? text.whichYearLead(email, years.counted.length) : text.whichYearLeadUnknown}
-	</p>
+	{#if years.counted && email}<p class="lead">{text.whichYearLead(email)}</p>{/if}
 
 	<div class="list" class:finding={years.finding}>
 		{#if years.finding}
 			<div class="wait">
 				<span class="spin"><Icon name="arrow-repeat" size={28} /></span>
 				<b>{text.findingYears}</b>
-				<time>{text.pleaseWait} {text.elapsed(years.seconds)}</time>
+				<time>{text.elapsed(years.seconds)}</time>
 				<p>{text.findingYearsWhy}</p>
 			</div>
 		{:else}
@@ -137,13 +135,12 @@
 			<PrimaryButton onclick={() => goto('/bringing')}>{text.seeDownload}</PrimaryButton>
 			<span class="hint">{text.alreadyBringing}</span>
 		{:else}
-			<PrimaryButton onclick={start}>{year ? text.startYear(year) : text.startTakeout}</PrimaryButton>
+			<PrimaryButton onclick={start}>{year ? text.startYear(year) : text.download}</PrimaryButton>
 			{#if failed}<span class="err">{failed}</span>
-			{:else if years.finding}<span class="hint">{text.chooseOnceHere}</span>
 			{:else if year && years.itemsOf(year) !== undefined}<span class="hint"
 					>{text.itemsCount(years.itemsOf(year) ?? 0)}. {text.notifyWhenReady}</span
 				>
-			{:else}<span class="hint">{text.notifyWhenReady}</span>{/if}
+			{:else if !years.finding}<span class="hint">{text.notifyWhenReady}</span>{/if}
 		{/if}
 	</div>
 </div>

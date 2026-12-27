@@ -7,7 +7,7 @@
 	import Sidebar from './Sidebar.svelte';
 	import { app } from '#lib/app.svelte.js';
 	import type { Place, Sidebar as SidebarData } from '#lib/library.js';
-	import { mac } from '#lib/strings.js';
+	import { mac, text } from '#lib/strings.js';
 
 	let {
 		sidebar,
@@ -73,7 +73,7 @@
 		{#if narrow && open}
 			<!-- Open over the page, the sidebar closes with a click anywhere
 			     beside it, the titlebar included; choosing a row in it leaves it open. -->
-			<button class="scrim" aria-label="close" onclick={() => (open = false)}></button>
+			<button class="scrim" aria-label={text.close} onclick={() => (open = false)}></button>
 		{/if}
 		<div class="main">
 			<!-- A page replaces the last at once, as in a native app: a fade

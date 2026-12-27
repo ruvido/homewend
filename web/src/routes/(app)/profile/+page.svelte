@@ -39,13 +39,14 @@
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		failed = '';
+		if (!name.trim()) return void (failed = text.profileEmpty);
 		try {
 			await putProfile(id, name.trim());
 			await refresh();
 			goto(chooseUrl(id), { replaceState: true });
 		} catch (e) {
 			// No account to name: it signed out, or its folder went.
-			failed = e instanceof ApiError && e.status === 404 ? text.accountGone : e instanceof ApiError && e.status === 422 ? text.profileCase : text.badProfile;
+			failed = e instanceof ApiError && e.status === 404 ? text.accountGone : e instanceof ApiError && e.status === 422 ? text.profileCase : e instanceof ApiError && e.status === 400 ? text.badProfile : text.markFailed;
 		}
 	}
 </script>

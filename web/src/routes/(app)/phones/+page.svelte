@@ -86,8 +86,8 @@
 			unpaired = p.unpaired;
 			unreachable = !!p.unreachable;
 			failed = '';
-		} catch (e) {
-			if (n >= shown) failed = String(e);
+		} catch {
+			if (n >= shown) failed = text.phonesFailed;
 		}
 	}
 	// "5 min ago" is of when the page was opened.
@@ -119,7 +119,7 @@
 				// every seat another person's.
 				if (e instanceof ApiError && e.status === 409) {
 					(cancel(), (refused = { why: 'other_person', person: p }), lookLicense());
-				} else (cancel(), (failed = e instanceof ApiError && e.status === 422 ? text.profileCase : String(e)));
+				} else (cancel(), (failed = e instanceof ApiError && e.status === 422 ? text.profileCase : e instanceof ApiError && e.status === 400 ? text.badProfile : text.markFailed));
 			}
 		);
 	});
@@ -175,8 +175,8 @@
 		unpairing = null;
 		try {
 			await unpair(p.id);
-		} catch (e) {
-			return void (failed = String(e));
+		} catch {
+			return void (failed = text.markFailed);
 		}
 		await look();
 	}
@@ -188,8 +188,8 @@
 		full = null;
 		try {
 			await unpair(p.id);
-		} catch (e) {
-			return void (failed = String(e));
+		} catch {
+			return void (failed = text.markFailed);
 		}
 		makingRoom = { id, after: looks };
 		await look();
@@ -261,7 +261,7 @@
 			<div class="unpaired squeeze fit" in:reveal>
 				<table>
 					<thead>
-						<tr><th>{text.unpairedCol}</th><th>{text.accountCol}</th><th>{text.pairedCol}</th><th>{text.broughtCol}</th><th>{text.byCol}</th><th></th></tr>
+						<tr><th>{text.unpairedCol}</th><th>{text.accountCol}</th><th>{text.pairedCol}</th><th>{text.backedUpCol}</th><th>{text.byCol}</th><th></th></tr>
 					</thead>
 					<tbody>
 						{#each unpaired as p (p.unpaired)}
@@ -296,7 +296,7 @@
 	{@const l = plan.license}
 	<Dialog title={text.noRoom} oncancel={() => (full = null)}>
 		{#if l}<p class="lead">
-				{text.planCovers(text.planNames[l.plan], l.seats)}
+				{text.planCovers(l.seats)}
 				{text.noRoomLead(go)}
 			</p>{/if}
 		<Choices
@@ -314,8 +314,8 @@
 {#if refused?.why === 'other_person'}
 	<!-- LC5: unpairing would free no seat for another person: no Unpair here. -->
 	{@const l = plan.license}
-	<Dialog title={text.noRoomPerson} oncancel={() => (refused = null)}>
-		{#if l}<p class="lead">{text.planCovers(text.planNames[l.plan], l.seats)}</p>{/if}
+	<Dialog title={text.noRoom} oncancel={() => (refused = null)}>
+		{#if l}<p class="lead">{text.planCovers(l.seats)}</p>{/if}
 		{#snippet actions()}
 			<!-- Family already, or not on sale: nothing to buy. -->
 			{#if l?.plan === 'family' || !plan.prices.some((p) => p.plan === 'family')}

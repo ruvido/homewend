@@ -157,11 +157,28 @@ func TestATickIsCountedAtOnce(t *testing.T) {
 
 // A card gone is named, for the screen that waits for it to come back.
 func TestTheWindowNamesACardTakenOut(t *testing.T) {
-	if p, _, _ := importProblem(FolderGoneError{Dir: "/media/card"}); p != "taken-out" {
-		t.Errorf("problem %q", p)
+	var gone, space ImportState
+	if importProblem(FolderGoneError{Dir: "/media/card"}, &gone); gone.Problem != "taken-out" {
+		t.Errorf("problem %q", gone.Problem)
 	}
-	if p, need, _ := importProblem(NoSpaceError{Need: 5, Free: 1}); p != "no-space" || need != 5 {
-		t.Errorf("problem %q, need %d", p, need)
+	if importProblem(NoSpaceError{Need: 5, Free: 1}, &space); space.Problem != "no-space" || space.Need != 5 {
+		t.Errorf("problem %q, need %d", space.Problem, space.Need)
+	}
+}
+
+// Files that are not a takeout's photos are named, for the screen to say
+// what to choose instead: the one that is no part, by its name.
+func TestTheWindowNamesFilesThatAreNoTakeout(t *testing.T) {
+	var s, denied ImportState
+	if importProblem(&fs.PathError{Op: "mkdir", Path: "/library", Err: fs.ErrPermission}, &denied); denied.Problem != "no-permission" {
+		t.Errorf("denied: problem %q", denied.Problem)
+	}
+	if importProblem(ErrNoPhotos, &s); s.Problem != "no-photos" {
+		t.Errorf("problem %q", s.Problem)
+	}
+	s.failed(NotAPartError{Path: filepath.Join("downloads", "notes.txt")})
+	if s.Problem != "not-a-part" || s.Name != "notes.txt" {
+		t.Errorf("%+v", s)
 	}
 }
 
@@ -431,5 +448,35 @@ func TestTheKeptFilesReplaceThePhotosCount(t *testing.T) {
 	s.record(progress.Event{Stage: progress.Keep, N: 1, Of: 40})
 	if s.Stage != progress.Keep || s.N != 1 || s.Of != 40 || s.Name != "" || s.Done != 0 || s.Total != 0 {
 		t.Errorf("after the photos: %+v", s)
+	}
+}
+
+// A zip that does not open is named, and so is a photo the folder lost, or
+// has twice, since it was looked at.
+func TestTheWindowNamesTheFileThatStopsAnImport(t *testing.T) {
+	config(t)
+	if err := SetDefaultLibrary(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	zip := filepath.Join(t.TempDir(), "takeout-002.zip")
+	if err := os.WriteFile(zip, []byte("cut short"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var im Importing
+	if err := im.Takeout(ImportAsk{Zips: []string{zip}, Profile: "ron"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := importEnded(t, &im); s.Problem != "damaged" || s.Name != "takeout-002.zip" {
+		t.Errorf("damaged: %q %q", s.Problem, s.Name)
+	}
+	for problem, err := range map[string]error{
+		"unknown-name":   library.UnknownNameError{Name: "DCIM/IMG_1.JPG"},
+		"ambiguous-name": library.AmbiguousNameError{Name: "DCIM/IMG_1.JPG"},
+	} {
+		var s ImportState
+		s.failed(err)
+		if s.Problem != problem || s.Name != "DCIM/IMG_1.JPG" {
+			t.Errorf("%s: %q %q", problem, s.Problem, s.Name)
+		}
 	}
 }
