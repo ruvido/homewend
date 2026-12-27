@@ -17,7 +17,7 @@
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import PlanDialog from '#lib/components/PlanDialog.svelte';
 	import RestoreDialog from '#lib/components/RestoreDialog.svelte';
-	import { dayOf as on, daysLeft, planAction } from '#lib/license.js';
+	import { dayOf as on, daysLeft, ON_SALE, planAction } from '#lib/license.js';
 	import { plan, lookLicense, onSale } from '#lib/license.svelte.js';
 	import { reveal, swap } from '#lib/motion.js';
 
@@ -87,6 +87,17 @@
 	{#if dir}
 		<section>
 			<h2>{text.plan}</h2>
+			{#if !ON_SALE}
+				<!-- Nothing on sale yet: what is free now, and what a plan will be for. -->
+				<div class="card">
+					<div class="item">
+						<div class="text">
+							<h3>{text.betaFree}</h3>
+							<p>{text.betaThen}</p>
+						</div>
+					</div>
+				</div>
+			{:else}
 			<div class="card">
 				<div class="item">
 					<!-- LC1d: a plan bought cross-fades over the one before. -->
@@ -116,6 +127,7 @@
 					<SecondaryButton onclick={() => (open = 'restore')}>{text.restoreOpen}</SecondaryButton>
 				</div>
 			</div>
+			{/if}
 		</section>
 	{/if}
 

@@ -2,13 +2,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- LC4, LC4b, LC7: over Phones, in the strip under the titlebar, a trial's
      days left, or a plan or trial ended, with the way to buy. LC1f: over
-     Phones and Settings, the day the beta ends. -->
+     Phones and Settings, the day the beta ends. With nothing on sale yet, over
+     Phones, that a plan will come. -->
 <script lang="ts">
 	import Icon from './Icon.svelte';
 	import Strip from './Strip.svelte';
 	import PlanDialog from './PlanDialog.svelte';
 	import type { Place } from '#lib/library.js';
-	import { dayOf as on, daysLeft } from '#lib/license.js';
+	import { dayOf as on, daysLeft, ON_SALE } from '#lib/license.js';
 	import { plan, lookLicense, onSale } from '#lib/license.svelte.js';
 	import { text } from '#lib/strings.js';
 
@@ -23,6 +24,10 @@
 
 {#if beta?.plan === 'beta' && beta.expires}
 	<Strip tone="neutral" title={text.betaStrip(on(beta.expires))} detail={text.betaStripDesc}>
+		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
+	</Strip>
+{:else if !ON_SALE && place.kind === 'phones'}
+	<Strip tone="neutral" title={text.betaPhones} detail={text.betaPhonesDesc}>
 		{#snippet icon()}<Icon name="hourglass-split" size={18} />{/snippet}
 	</Strip>
 {:else if days}
