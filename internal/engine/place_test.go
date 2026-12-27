@@ -87,6 +87,28 @@ func TestAPlaceWithALibraryIsThatLibrary(t *testing.T) {
 	}
 }
 
+// Chosen from any page, the folder kept is the place it was shown as.
+func TestTheFolderChosenIsThePlaceForIt(t *testing.T) {
+	root, _, _, _, _ := twoPhones(t)
+	busy := t.TempDir()
+	os.WriteFile(filepath.Join(busy, "taxes.pdf"), nil, 0o600)
+	for dir, want := range map[string]string{
+		busy:                       filepath.Join(busy, "Homewend"),
+		filepath.Join(root, "ron"): root,
+	} {
+		got, err := ChooseLibrary(dir)
+		if err != nil || got != want {
+			t.Errorf("%s: %s, %v, want %s", dir, got, err, want)
+		}
+		if kept, _ := DefaultLibrary(); kept != want {
+			t.Errorf("%s: kept %s, want %s", dir, kept, want)
+		}
+		if _, err := os.Stat(want); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestAPlaceNobodyCanWriteIsNotChosen(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("no folder is closed by its mode here")
@@ -99,7 +121,7 @@ func TestAPlaceNobodyCanWriteIsNotChosen(t *testing.T) {
 		if p := placeOf(t, d); p.Writable {
 			t.Errorf("%+v", p)
 		}
-		if err := ChooseLibrary(d); !errors.Is(err, ErrNotWritable) {
+		if _, err := ChooseLibrary(d); !errors.Is(err, ErrNotWritable) {
 			t.Errorf("%s chosen: %v", d, err)
 		}
 	}

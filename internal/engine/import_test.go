@@ -149,7 +149,7 @@ func TestTheTopIsNamedAfterTheFolder(t *testing.T) {
 func TestAChosenLibraryIsMade(t *testing.T) {
 	config(t)
 	root := filepath.Join(t.TempDir(), "new", "lib")
-	if err := ChooseLibrary(root); err != nil {
+	if _, err := ChooseLibrary(root); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(root); err != nil {

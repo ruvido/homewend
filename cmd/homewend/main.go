@@ -644,10 +644,11 @@ func libraryFor(ctx context.Context, given string, asJSON bool, hint string) (st
 	if answer == "" {
 		answer = proposed
 	}
-	if err := engine.ChooseLibrary(answer); err != nil {
+	dir, err := engine.ChooseLibrary(answer)
+	if err != nil {
 		return "", newPrinter(asJSON).fail(err)
 	}
-	return answer, exitOK
+	return dir, exitOK
 }
 
 // tilde writes path under home with ~, as a person types it.

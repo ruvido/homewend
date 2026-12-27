@@ -50,7 +50,8 @@ folders by year and month. It proposes a `Homewend` folder in your Pictures;
 `Homewend` folder of its own. A folder that already has a Homewend library is
 opened as it is.
 
-**Settings** shows the library folder afterwards, and changes it.
+**Settings** shows the library folder afterwards, and changes it by the same
+rules.
 
 ## Import your photos
 
