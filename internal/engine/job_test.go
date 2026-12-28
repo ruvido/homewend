@@ -168,6 +168,23 @@ func TestAJobWaitsForTheCountToLetGoOfTheProfile(t *testing.T) {
 	}
 }
 
+// A count takes minutes: a download asked for meanwhile does not wait for it.
+func TestADownloadEndsTheCountUnderWay(t *testing.T) {
+	var j Jobs
+	if err := j.count("a", func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }); err != nil {
+		t.Fatal(err)
+	}
+	ran := make(chan struct{})
+	if err := j.start("a", Get{}, func(context.Context, progress.Func) error { close(ran); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the download waited for the count")
+	}
+}
+
 // While a takeout is prepared, the account's years can still be counted: the
 // person opens New takeout to see them.
 func TestAnAccountBringingPhotosHomeIsCountedToo(t *testing.T) {

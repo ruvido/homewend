@@ -5,24 +5,21 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
-	import { ApiError, getLibrary, putProfile } from '#lib/api.js';
+	import { ApiError, putProfile } from '#lib/api.js';
 	import { app, refresh } from '#lib/app.svelte.js';
 	import { chooseUrl } from '#lib/places.js';
 	import { text } from '#lib/strings.js';
+	import Foot from '#lib/components/Foot.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
+	import StepPage from '#lib/components/StepPage.svelte';
 
 	// From the address, which may change under the same page: a second new
 	// account comes here while the first's question is still open.
 	const id = $derived(page.url.searchParams.get('account') ?? '');
 	const account = $derived(app.overview?.accounts.find((a) => a.id === id));
 	let name = $state('');
-	let dir = $state('');
 	let failed = $state('');
 
-	onMount(() => {
-		getLibrary().then((l) => (dir = l.dir), () => {});
-	});
 	// The address's name is proposed once for each account; the person may
 	// clear it.
 	let proposedFor = '';
@@ -33,9 +30,6 @@
 			proposedFor = account.id;
 		}
 	});
-	// As the engine keeps it: one name, a folder, no separators.
-	const sep = $derived(dir.includes('\\') ? '\\' : '/');
-
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		failed = '';
@@ -51,58 +45,26 @@
 	}
 </script>
 
-<!-- C5: the dialog of "Add a Google account", its next step. -->
-<div class="page">
-	<form class="dialog" onsubmit={save}>
-		<div class="head">
-			<h1>{text.askProfile}</h1>
-			<p>{text.askProfileLead(account?.email ?? '')}</p>
-		</div>
+<form onsubmit={save}>
+	<StepPage title={text.askProfile} lead={text.askProfileLead(account?.email ?? '')}>
 		<label>
 			<span>{text.askProfileField}</span>
 			<!-- svelte-ignore a11y_autofocus -->
-			<input bind:value={name} autofocus spellcheck="false" autocomplete="off" />
-			<small class:err={failed}>{failed || (dir ? `${dir}${dir.endsWith(sep) ? '' : sep}${name.trim()}` : '')}</small>
+			<input bind:value={name} oninput={() => (failed = '')} autofocus spellcheck="false" autocomplete="off" />
 		</label>
-		<PrimaryButton>{text.continue}</PrimaryButton>
-	</form>
-</div>
+		{#snippet foot()}
+			<Foot hint={failed} err><PrimaryButton>{text.continue}</PrimaryButton></Foot>
+		{/snippet}
+	</StepPage>
+</form>
 
 <style>
-	.page {
+	form {
 		height: 100%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 40px;
-	}
-	.dialog {
-		width: 440px;
-		display: flex;
-		flex-direction: column;
-		gap: 24px;
-		padding: 32px;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 16px;
-		box-shadow: 0 24px 64px #0a0a1a33;
-	}
-	.head {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-	h1 {
-		font-size: var(--text-title-2);
-		font-weight: 700;
-		letter-spacing: -0.2px;
-		color: var(--fg);
-	}
-	p {
-		color: var(--muted);
-		line-height: 1.5;
 	}
 	label {
+		width: 440px;
+		max-width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
@@ -125,18 +87,5 @@
 	input:focus {
 		outline: none;
 		border-color: var(--accent);
-	}
-	small {
-		font-family: var(--font-mono);
-		font-size: var(--text-callout);
-		color: var(--muted);
-		overflow-wrap: anywhere;
-	}
-	small.err {
-		font-family: inherit;
-		color: var(--err);
-	}
-	.dialog :global(button) {
-		width: 100%;
 	}
 </style>

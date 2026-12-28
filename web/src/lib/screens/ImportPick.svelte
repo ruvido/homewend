@@ -6,6 +6,7 @@
      a photo, then its originals. Each with its size. A folder with photos of
      no camera's date: those, then the others, each with its day. -->
 <script lang="ts">
+	import Foot from '#lib/components/Foot.svelte';
 	import Pill from '#lib/components/Pill.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { untrack } from 'svelte';
@@ -89,9 +90,10 @@
 </script>
 
 <div class="pick">
-	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
-	<Pill tone="accent">{group.folder}</Pill>
-	<h1>{text.whichAreYours}</h1>
+	<div class="head">
+		<h1>{text.whichAreYours}</h1>
+		<Pill tone="accent">{group.folder}</Pill>
+	</div>
 	{#each shown as k, i (k.name)}
 		{@const every = k.files.length > 0 && k.files.every((f) => picked.has(f.path))}
 		<section>
@@ -121,32 +123,26 @@
 	<!-- Watched anew at each step: still in view after one, it brings the next. -->
 	{#if limit < total}{#key limit}<div class="more" {@attach nearEnd}></div>{/key}{/if}
 	{#if !halves}<button class="link" onclick={() => (all = !all)}>{all ? text.pickOnlyPhotos : text.pickShowAll(mine.length)}</button>{/if}
-	<div class="bar">
-		<span><b>{text.nPicked(picked.size)}</b> {text.ofImages(mine.length)}</span>
-		<PrimaryButton onclick={() => onpick([...picked])}>{text.bringInThese(picked.size)}</PrimaryButton>
-	</div>
 </div>
+<Foot {onback} hint={`${text.nPicked(picked.size)} ${text.ofImages(mine.length)}`}>
+	<PrimaryButton onclick={() => onpick([...picked])}>{text.bringInThese(picked.size)}</PrimaryButton>
+</Foot>
 
 <style>
 	.pick {
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-16);
+		gap: var(--space-24);
 	}
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-4);
-		align-self: flex-start;
-		color: var(--accent);
-		font-weight: var(--weight-semibold);
-	}
-	.back :global(svg) {
-		transform: rotate(180deg);
+	.head {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-8);
 	}
 	h1 {
-		font-size: var(--text-title-1);
+		font-size: var(--text-display);
 		font-weight: var(--weight-bold);
 		color: var(--fg);
 	}
@@ -241,32 +237,6 @@
 	.link {
 		align-self: flex-start;
 		color: var(--accent);
-		font-weight: var(--weight-semibold);
-	}
-	/* At the window's foot whatever the scroll: past the page's padding,
-	   which would leave photos showing under it, and its ground and line
-	   drawn out to the page's sides, which clip them. */
-	.bar {
-		position: sticky;
-		bottom: calc(-1 * var(--page-foot));
-		z-index: 1;
-		margin-bottom: calc(-1 * var(--page-foot));
-		padding: var(--space-16) 0;
-		box-shadow:
-			0 0 0 100vmax var(--bg),
-			0 calc(-1 * var(--size-hairline)) 0 100vmax var(--line);
-		clip-path: inset(calc(-1 * var(--size-hairline)) -100vmax 0);
-		display: flex;
-		align-items: center;
-		gap: var(--space-16);
-		background: var(--bg);
-		color: var(--muted);
-	}
-	.bar span {
-		flex: 1;
-	}
-	.bar b {
-		color: var(--fg);
 		font-weight: var(--weight-semibold);
 	}
 	.more {

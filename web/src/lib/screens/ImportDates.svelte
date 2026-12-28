@@ -8,6 +8,7 @@
 	import { importThumbUrl, type ImportFile, type Redate } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
 	import { takenAt, takenDay, takenTime } from '#lib/format.js';
+	import Foot from '#lib/components/Foot.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 
@@ -79,9 +80,10 @@
 </script>
 
 <div class="dates">
-	<button class="back" onclick={onback}><Icon name="chevron-right" size={14} />{text.backToPlan}</button>
-	<h1>{text.anyDatesWrong}</h1>
-	<p class="lead">{text.anyDatesWrongLead}</p>
+	<div class="head">
+		<h1>{text.anyDatesWrong}</h1>
+		<p class="lead">{text.anyDatesWrongLead}</p>
+	</div>
 	<div class="split">
 		<section class="days">
 			{#each days as [day, list] (day)}
@@ -137,31 +139,27 @@
 		{/if}
 	</div>
 </div>
+<Foot {onback} />
 
 <style>
 	.dates {
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-16);
+		gap: var(--space-24);
 	}
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-4);
-		align-self: flex-start;
-		color: var(--accent);
-		font-weight: var(--weight-semibold);
-	}
-	.back :global(svg) {
-		transform: rotate(180deg);
+	.head {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-8);
 	}
 	h1 {
-		font-size: var(--text-title-1);
+		font-size: var(--text-display);
 		font-weight: var(--weight-bold);
 		color: var(--fg);
 	}
 	.lead {
+		line-height: 1.5;
 		max-width: var(--size-lead);
 		color: var(--muted);
 	}

@@ -13,6 +13,8 @@
 	import { text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
+	import Foot from '#lib/components/Foot.svelte';
+	import StepPage from '#lib/components/StepPage.svelte';
 	import { bytes } from '#lib/format.js';
 	import { sidebarOf } from '#lib/app.svelte.js';
 
@@ -68,10 +70,7 @@
 	}
 </script>
 
-<div class="page">
-	<h1>{text.chooseTitle}</h1>
-	<p class="lead">{text.chooseLead}</p>
-
+<StepPage title={text.chooseTitle} lead={text.chooseLead}>
 	<div class="accounts" role="radiogroup">
 		{#each accounts as a (a.id)}
 			<button role="radio" aria-checked={account === a.id} class:on={account === a.id} onclick={() => (account = a.id)}>
@@ -106,46 +105,25 @@
 		<button class="change" onclick={change}>{dir ? text.change : text.chooseFolder}</button>
 	</div>
 
-	<div class="go">
-		<!-- One download at a time for each account: the one running is shown
-		     instead of a start the engine would refuse. -->
-		{#if running}
-			<PrimaryButton onclick={() => goto('/bringing')}>{text.seeDownload}</PrimaryButton>
-			<span class="hint">{text.alreadyBringing}</span>
-		{:else}
-			<PrimaryButton onclick={start}>
-				{kind === 'year' ? text.nextChooseYear : kind === 'asked' ? text.seeTakeouts : text.startEverything}
-			</PrimaryButton>
-			{#if failed}<span class="err">{failed}</span>{:else if kind === 'everything'}<span class="hint">{text.notifyWhenReady}</span>{/if}
-		{/if}
-	</div>
-</div>
+	{#snippet foot()}
+		<Foot hint={failed || (running ? text.alreadyBringing : kind === 'everything' ? text.notifyWhenReady : '')} err={!!failed}>
+			<!-- One download at a time for each account: the one running is shown
+			     instead of a start the engine would refuse. -->
+			{#if running}
+				<PrimaryButton onclick={() => goto('/bringing')}>{text.seeDownload}</PrimaryButton>
+			{:else}
+				<PrimaryButton onclick={start}>
+					{kind === 'year' ? text.nextChooseYear : kind === 'asked' ? text.seeTakeouts : text.startEverything}
+				</PrimaryButton>
+			{/if}
+		</Foot>
+	{/snippet}
+</StepPage>
 
 <style>
-	.page {
-		max-width: 1000px;
-		margin: 0 auto;
-		padding: 40px;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 24px;
-		text-align: center;
-	}
-	h1 {
-		font-size: var(--text-display);
-		font-weight: 700;
-		color: var(--fg);
-	}
-	.lead {
-		margin-top: -12px;
-		font-size: var(--text-title-2);
-		color: var(--muted);
-	}
 	.accounts {
 		display: flex;
 		flex-wrap: wrap;
-		justify-content: center;
 		gap: 8px;
 	}
 	.accounts button {
@@ -255,29 +233,14 @@
 		font-size: var(--text-callout);
 		white-space: nowrap;
 	}
-	.hint {
-		color: var(--faint);
-		font-size: var(--text-callout);
-	}
 	.path {
 		flex: 1;
 		min-width: 0;
-		font-family: var(--font-mono);
 		font-size: var(--text-callout);
 		color: var(--fg);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		user-select: text;
-	}
-	/* At the left edge, where the hint beside it cannot move it. */
-	.go {
-		align-self: stretch;
-		display: flex;
-		align-items: center;
-		gap: 16px;
-	}
-	.err {
-		color: var(--err);
 	}
 </style>

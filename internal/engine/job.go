@@ -219,13 +219,15 @@ func (j *Jobs) start(account string, g Get, run func(context.Context, progress.F
 	j.jobs[account] = jb
 	j.keep(account, g)
 	// A count holds the account's browser profile, which one browser at a
-	// time may open: the job begins once it has let go.
+	// time may open, for minutes: the download asked for goes first, the
+	// count is given up and made again when the years are next looked at.
 	var counted <-chan struct{} = ended
 	if c := j.counts[account]; c != nil {
 		counted = c.done
 		select {
 		case <-counted:
 		default:
+			c.cancel()
 			jb.record(progress.Event{Stage: progress.Counting})
 		}
 	}
@@ -368,6 +370,9 @@ func (j *Jobs) count(account string, run func(context.Context) error) error {
 	j.counts[account] = c
 	go func() {
 		err := run(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("%s: counting: %v", account, err)
+		}
 		j.mu.Lock()
 		c.err = err
 		j.mu.Unlock()

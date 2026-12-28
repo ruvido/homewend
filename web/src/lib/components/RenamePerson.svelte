@@ -82,13 +82,11 @@
 		user-select: text;
 	}
 	small {
-		font-family: var(--font-mono);
 		font-size: var(--text-callout);
 		color: var(--muted);
 		overflow-wrap: anywhere;
 	}
 	small.err {
-		font-family: inherit;
 		color: var(--err);
 	}
 </style>

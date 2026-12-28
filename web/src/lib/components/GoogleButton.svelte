@@ -37,7 +37,7 @@
 		opacity: 0.5;
 	}
 	button {
-		height: 52px;
+		height: 44px;
 		padding: 0 24px 0 8px;
 		display: inline-flex;
 		align-items: center;

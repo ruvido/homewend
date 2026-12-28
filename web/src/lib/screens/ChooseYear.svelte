@@ -12,7 +12,8 @@
 	import { day } from '#lib/format.js';
 	import { text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
-	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
+	import Foot from '#lib/components/Foot.svelte';
+	import StepPage from '#lib/components/StepPage.svelte';
 
 	// The account the address names; one that is gone, the first.
 	const accounts = $derived(app.overview ? sidebarOf(app.overview).accounts : []);
@@ -25,17 +26,22 @@
 	let year = $state(Number(page.url.searchParams.get('year')) || 0);
 	let failed = $state('');
 
-	// Without a count, every year from this one back: Google says which it
-	// has only when asked.
+	// Until the count is in, every year from this one back, to choose from at
+	// once: a count takes minutes. A year Google has nothing from is said so,
+	// here once counted, else when the download asks for it.
 	const thisYear = new Date().getFullYear();
 	const list = $derived(
 		years.counted ?? Array.from({ length: thisYear - 1990 + 1 }, (_, n) => ({ year: thisYear - n, items: -1, videos: 0 }))
 	);
-	// The year picked, or the one named, is one the account has; else none.
-	$effect(() => {
-		if (years.counted && !years.counted.some((c) => c.year === year)) year = 0;
-	});
+	const empty = $derived(!!year && !!years.counted && !years.counted.some((c) => c.year === year));
 	const running = $derived(app.jobs[account]?.running ?? false);
+	const hint = $derived.by(() => {
+		if (failed) return failed;
+		if (running) return text.alreadyBringing;
+		if (empty) return text.notOfferedTitle(year);
+		const items = year ? years.itemsOf(year) : undefined;
+		return items === undefined ? text.notifyWhenReady : `${text.itemsCount(items)}. ${text.notifyWhenReady}`;
+	});
 
 	// The years already asked of Google, each as its last takeout stands: so
 	// that one is not asked twice without knowing it.
@@ -88,129 +94,55 @@
 	}
 </script>
 
-<div class="page">
-	<h1>{text.whichYear}</h1>
-	{#if years.counted && email}<p class="lead">{text.whichYearLead(email)}</p>{/if}
-
-	<div class="list" class:finding={years.finding}>
-		{#if years.finding}
-			<div class="wait">
-				<span class="spin"><Icon name="arrow-repeat" size={28} /></span>
-				<b>{text.findingYears}</b>
-				<time>{text.elapsed(years.seconds)}</time>
-				<p>{text.findingYearsWhy}</p>
-			</div>
-		{:else}
-			<header><span>{text.yearsHead}</span><span>{years.counted ? text.yearsLegend : ''}</span></header>
-			<div class="rows" role="radiogroup">
-				{#each list as y (y.year)}
-					<button role="radio" aria-checked={year === y.year} class:on={year === y.year} onclick={() => (year = y.year)} use:reveal={year === y.year}>
-						<span class="radio"></span>
-						<span class="folder"><Icon name="folder-fill" size={18} /></span>
-						<span class="name">{y.year}</span>
-						{#if asked.get(y.year)}
-							{@const a = asked.get(y.year)!}
-							<span class="asked {a.state}">
-								{#if a.state === 'downloaded'}<Icon name="check-circle" size={12} />{:else if a.state === 'expired'}<Icon name="calendar-x" size={12} />{:else if a.state === 'preparing'}<Icon name="hourglass-split" size={12} />{:else}<Icon name="cloud-arrow-down" size={12} />{/if}
-								{text.askedYear[a.state]} · {text.askedOn(a.day)}
-							</span>
-						{/if}
-						<span class="videos">{y.videos > 0 ? text.videosCount(y.videos) : ''}</span>
-						<span class="count">{y.items >= 0 ? y.items.toLocaleString('en') : ''}</span>
-					</button>
-				{/each}
-			</div>
-		{/if}
+<StepPage title={text.whichYear} lead={email ? text.whichYearLead(email) : ''}>
+	<div class="list">
+		<header><span>{text.yearsHead}</span><span>{years.counted ? text.yearsLegend : years.finding ? text.countingPhotos : ''}</span></header>
+		<div class="rows" role="radiogroup">
+			{#each list as y (y.year)}
+				<button role="radio" aria-checked={year === y.year} class:on={year === y.year} onclick={() => (year = y.year)} use:reveal={year === y.year}>
+					<span class="radio"></span>
+					<span class="folder"><Icon name="folder-fill" size={18} /></span>
+					<span class="name">{y.year}</span>
+					{#if asked.get(y.year)}
+						{@const a = asked.get(y.year)!}
+						<span class="asked {a.state}">
+							{#if a.state === 'downloaded'}<Icon name="check-circle" size={12} />{:else if a.state === 'expired'}<Icon name="calendar-x" size={12} />{:else if a.state === 'preparing'}<Icon name="hourglass-split" size={12} />{:else}<Icon name="cloud-arrow-down" size={12} />{/if}
+							{text.askedYear[a.state]} · {text.askedOn(a.day)}
+						</span>
+					{/if}
+					<span class="videos">{y.videos > 0 ? text.videosCount(y.videos) : ''}</span>
+					<span class="count">{y.items >= 0 ? y.items.toLocaleString('en') : ''}</span>
+				</button>
+			{/each}
+		</div>
 	</div>
 	<!-- An old count stays offered when counting again fails: said so, with its day. -->
-	{#if years.counts?.error}<p class="note">
-			{years.counted && years.counts.counted
-				? text.recountFailed(day(new Date(years.counts.counted)))
-				: text.countFailed}
-		</p>{/if}
+	{#if years.counts?.error && years.counted && years.counts.counted}<p class="note">{text.recountFailed(day(new Date(years.counts.counted)))}</p>{/if}
 
-	<div class="go">
-		<SecondaryButton onclick={() => goto(chooseUrl(account))}><Icon name="arrow-left" size={16} />{text.back}</SecondaryButton>
-		{#if running}
-			<PrimaryButton onclick={() => goto('/bringing')}>{text.seeDownload}</PrimaryButton>
-			<span class="hint">{text.alreadyBringing}</span>
-		{:else}
-			<PrimaryButton onclick={start}>{year ? text.startYear(year) : text.download}</PrimaryButton>
-			{#if failed}<span class="err">{failed}</span>
-			{:else if year && years.itemsOf(year) !== undefined}<span class="hint"
-					>{text.itemsCount(years.itemsOf(year) ?? 0)}. {text.notifyWhenReady}</span
-				>
-			{:else if !years.finding}<span class="hint">{text.notifyWhenReady}</span>{/if}
-		{/if}
-	</div>
-</div>
+	{#snippet foot()}
+		<Foot onback={() => goto(chooseUrl(account))} {hint} err={!!failed}>
+			{#if running}
+				<PrimaryButton onclick={() => goto('/bringing')}>{text.seeDownload}</PrimaryButton>
+			{:else}
+				<PrimaryButton disabled={!year || empty} onclick={start}>{year && !empty ? text.startYear(year) : text.download}</PrimaryButton>
+			{/if}
+		</Foot>
+	{/snippet}
+</StepPage>
 
 <style>
-	.page {
-		height: 100%;
-		max-width: 1000px;
-		margin: 0 auto;
-		padding: 40px;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 20px;
-		text-align: center;
-	}
-	h1 {
-		font-size: var(--text-display);
-		font-weight: 700;
-		color: var(--fg);
-	}
-	.lead {
-		margin-top: -8px;
-		max-width: 640px;
-		font-size: var(--text-title-2);
-		color: var(--muted);
-	}
 	.list {
-		width: 640px;
-		max-width: 100%;
+		width: 100%;
 		flex: 1;
 		min-height: 240px;
 		display: flex;
 		flex-direction: column;
-		padding: 16px 24px;
+		padding: 16px 24px 0;
 		border: 1px solid var(--border);
 		border-radius: 16px;
 		background: var(--surface);
 		text-align: left;
 		overflow: hidden;
-	}
-	.list.finding {
-		justify-content: center;
-		align-items: center;
-	}
-	.wait {
-		max-width: 420px;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 10px;
-		text-align: center;
-	}
-	.wait b {
-		font-size: var(--text-title-3);
-		color: var(--fg);
-	}
-	.wait time {
-		font-family: var(--font-mono);
-		color: var(--muted);
-	}
-	.wait p {
-		color: var(--muted);
-		line-height: 1.4;
-	}
-	.wait :global(svg) {
-		color: var(--accent);
-	}
-	.spin {
-		display: inline-flex;
 	}
 	header {
 		display: flex;
@@ -298,21 +230,5 @@
 	.note {
 		color: var(--muted);
 		font-size: var(--text-callout);
-	}
-	/* Under the list's left edge, where the hint beside it cannot move it. */
-	.go {
-		width: 640px;
-		max-width: 100%;
-		text-align: left;
-		display: flex;
-		align-items: center;
-		gap: 16px;
-	}
-	.hint {
-		color: var(--faint);
-		font-size: var(--text-callout);
-	}
-	.err {
-		color: var(--err);
 	}
 </style>

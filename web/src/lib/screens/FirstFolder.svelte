@@ -94,7 +94,6 @@
 		gap: var(--space-4);
 	}
 	.path {
-		font-family: var(--font-mono);
 		overflow-wrap: anywhere;
 		user-select: text;
 	}

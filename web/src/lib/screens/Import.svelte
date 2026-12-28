@@ -40,6 +40,7 @@
 	import { forget, pace } from '#lib/pace.js';
 	import { text } from '#lib/strings.js';
 	import { urlOf } from '#lib/places.js';
+	import Foot from '#lib/components/Foot.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import DatePicker from '#lib/components/DatePicker.svelte';
@@ -581,7 +582,7 @@
 	{@const said = about(g)}
 	<div class="row group" class:stays={!g.in && !some}>
 		<button class="box" role="checkbox" aria-checked={some ? 'mixed' : g.in} aria-label={path} onclick={() => tick(g)}><Check on={g.in} some={some > 0} /></button>
-		<span class="mono path" title={path}>{shortPath(path, pathRoom)}</span>
+		<span class="path-text path" title={path}>{shortPath(path, pathRoom)}</span>
 		<span class="kind">{#each kinds(g) as k (k.label)}<Pill tone={k.tone}>{k.label}</Pill>{/each}</span>
 		<span class="n count">{some ? `${some.toLocaleString('en')} / ` : ''}{total(g).toLocaleString('en')}</span>
 		<p class="about">{said}{#if g.dating}{said ? ' · ' : ''}<span class="missing"><Icon name="calendar-x" size={14} />{text.nUndated(g.dating.undated)}</span>{/if}</p>
@@ -619,7 +620,7 @@
 		<div class="sources">
 			{#each cards as c (c.path)}
 				<span class="tile"><Icon name="sd-card" size={22} /></span>
-				<span class="what" in:swap><b>{c.name}</b><small class="mono">{c.path}</small></span>
+				<span class="what" in:swap><b>{c.name}</b><small class="path-text">{c.path}</small></span>
 				<span class="act" in:swap><PrimaryButton onclick={() => (pending = c.path)}>{text.bringIn}</PrimaryButton></span>
 			{:else}
 				<!-- The row a card takes when it comes, of the same height. -->
@@ -636,13 +637,15 @@
 		</div>
 	{:else if view === 'reading' && im}
 		<!-- I2: every file read once, to know it; nothing copied yet. -->
-		<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{name}</Pill>
-		<h1>{text.importReadingTitle}</h1>
-		<p class="lead">{text.importReadingLead}</p>
+		<div class="head">
+			<h1>{text.importReadingTitle}</h1>
+			<p class="lead">{text.importReadingLead}</p>
+			<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{name}</Pill>
+		</div>
 		<div class="progress"><b style:width="{share * 100}%"></b></div>
 		<!-- One number, the bar's, in every phase of a look. -->
 		{#if im.of > 0}<div class="numbers"><div><b>{Math.floor(share * 100)}%</b></div></div>{/if}
-		<div class="actions"><SecondaryButton onclick={() => stop(true)}>{text.importStop}</SecondaryButton></div>
+		<Foot><SecondaryButton onclick={() => stop(true)}>{text.importStop}</SecondaryButton></Foot>
 	{:else if view === 'plan' && plan && im && picking !== null && plan.groups.some((g) => g.folder === picking)}
 		<ImportPick
 			group={plan.groups.find((g) => g.folder === picking)!}
@@ -660,7 +663,6 @@
 		<!-- I3: what comes in, folder by folder and by year, beside what happens. -->
 		<div class="plan" class:stacked class:tight>
 			<header class="head">
-				<Pill tone="accent">{name}</Pill>
 				<h1>{plan.photos + plan.videos > 0
 					? (estimated ? text.toCopyEstimated : text.toCopy)(plan.photos, plan.videos)
 					: notYet
@@ -668,6 +670,7 @@
 						: plan.outcome === 'left-out'
 							? text.nothingSelected
 							: text.importNothingNew}</h1>
+				<Pill tone="accent">{name}</Pill>
 				<!-- How it ends, as the engine says it, for this screen and the command line alike. -->
 				<!-- One lead: how it ends, then, when it is an estimate, that the copy checks. -->
 				{#if plan.outcome !== 'new' || estimated}
@@ -694,7 +697,7 @@
 						<button class="th" role="checkbox" aria-checked={all} onclick={() => backAll(!all)}><Check on={all} /><span class="grow">{text.bringAllBack}</span></button>
 						{#each named as n (n)}
 							{@const on = bringBack.includes(n)}
-							<button class="row" role="checkbox" aria-checked={on} onclick={() => back(n)}><Check {on} /><span class="grow mono">{n}</span></button>
+							<button class="row" role="checkbox" aria-checked={on} onclick={() => back(n)}><Check {on} /><span class="grow path-text">{n}</span></button>
 						{/each}
 						{#if plan.deleted_more}<div class="row"><span class="grow muted">{text.othersMore(plan.deleted_more)}</span></div>{/if}
 					</div>
@@ -703,7 +706,7 @@
 					<!-- I4: one row per group, with why; a project is one row, not its folders. -->
 					<div class="table folders" bind:this={folders}>
 						<div class="th">
-							<span class="name" bind:clientWidth={nameWidth}>{text.colFolder}<span class="mono ten" aria-hidden="true" bind:clientWidth={tenChars}>0000000000</span></span>
+							<span class="name" bind:clientWidth={nameWidth}>{text.colFolder}<span class="path-text ten" aria-hidden="true" bind:clientWidth={tenChars}>0000000000</span></span>
 							<span class="kind">{text.colWhat}</span>
 							<span class="n">{text.colFiles}</span>
 						</div>
@@ -716,7 +719,7 @@
 					<div class="table">
 						<div class="th"><span class="grow">{text.leftOutLead}</span><span>{text.colFiles}</span></div>
 						{#each plan.others as o (o.name)}
-							<div class="row"><span class="grow mono">{o.name}</span><span class="count">{o.files.toLocaleString('en')} · {bytes(o.bytes)}</span></div>
+							<div class="row"><span class="grow path-text">{o.name}</span><span class="count">{o.files.toLocaleString('en')} · {bytes(o.bytes)}</span></div>
 						{/each}
 						{#if plan.others_more}<div class="row"><span class="grow muted">{text.othersMore(plan.others_more)}</span></div>{/if}
 					</div>
@@ -724,7 +727,7 @@
 			</section>
 			<!-- Taller than the window, it stops at its foot, not at its top: all of it is
 			     reached. The page's padding counts in where it stops. -->
-			<aside class="panel" bind:offsetHeight={panelHeight} style:top="calc(min(var(--space-16), {pageHeight - panelHeight}px - var(--space-16)) - var(--page-top))">
+			<aside class="panel" bind:offsetHeight={panelHeight} style:top="calc(min(var(--space-16), {pageHeight - panelHeight - (actions?.offsetHeight ?? 0)}px - var(--space-16)) - var(--page-top))">
 				<h2>{text.importSummary}</h2>
 				<dl>
 					<div><dt>{text.importSize}</dt><dd>{bytes(plan.bytes)}</dd></div>
@@ -773,24 +776,24 @@
 						>
 					</fieldset>
 				{:else}{@render noSpace()}{/if}
-				<div class="actions" bind:this={actions}>
-					<PrimaryButton
-						small
-						disabled={(!fits && !linking) || (plan.outcome !== 'new' && plan.outcome !== 'redated' && !estimated)}
-						onclick={() => start(() => startImport({ ...asking(), link: linking }))}>{text.bringIn}</PrimaryButton
-					>
-					<SecondaryButton small onclick={() => (choosing = true)}>{text.back}</SecondaryButton>
-				</div>
 			</aside>
 			</div>
 		</div>
+		<Foot bind:element={actions} onback={() => (choosing = true)}>
+			<PrimaryButton
+				disabled={(!fits && !linking) || (plan.outcome !== 'new' && plan.outcome !== 'redated' && !estimated)}
+				onclick={() => start(() => startImport({ ...asking(), link: linking }))}>{text.bringIn}</PrimaryButton
+			>
+		</Foot>
 	{:else if view === 'copying' && im}
 		<!-- J2: each file copied and read back, one at a time; the years fill beside, as a download's. -->
 		<div class="end">
 			<div class="main">
+				<div class="head">
+				<h1>{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
 				<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importBringing(name)}</Pill>
-				<h1 class="hero">{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
 				{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
+				</div>
 				<div class="progress"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">
@@ -798,45 +801,49 @@
 					{#if im.bytes > 0}<div><b>{bytes(im.moved)}</b><span>{text.ofN(bytes(im.bytes))}</span></div>{/if}
 					{#if run}<div><b>{text.aboutTime(roughly(run.left))}</b><span>{text.leftAtSpeed}</span></div>{/if}
 				</div>
-				<div class="actions"><SecondaryButton onclick={() => stop()}>{text.importStop}</SecondaryButton></div>
 				{#if latest.length > 0 && Object.keys(im.filed ?? {}).length > 0}<Arrived label={text.importArrived} photos={latest} to={seen} />{/if}
 			</div>
 			{@render filedYears(false)}
 		</div>
+		<Foot><SecondaryButton onclick={() => stop()}>{text.importStop}</SecondaryButton></Foot>
 	{:else if view === 'taken-out' && im}
 		<!-- I7: the card came out; put back, the copy carries on by itself. -->
-		<h1>{text.importTakenOut(name)}</h1>
-		<p class="lead">{im.kind === 'plan' ? text.importTakenOutReadingLead : text.importTakenOutLead}</p>
+		<div class="head">
+			<h1>{text.importTakenOut(name)}</h1>
+			<p class="lead">{im.kind === 'plan' ? text.importTakenOutReadingLead : text.importTakenOutLead}</p>
+		</div>
 		{#if im.imported}
 			<div class="numbers">
 				<div><b>{im.imported.placed.toLocaleString('en')}</b><span>{text.importPlaced}</span></div>
 			</div>
 		{/if}
-		<div class="actions">
-			<!-- A card is found again by itself; a disk or a share, once back, is carried on from here. -->
-			{#if !isCard}<PrimaryButton onclick={carryOn}>{text.continue}</PrimaryButton>{/if}
+		<Foot>
 			<SecondaryButton onclick={() => stop()}
 				>{im.kind === 'plan' ? text.importStop : text.importEndWithout}</SecondaryButton
 			>
-		</div>
+			<!-- A card is found again by itself; a disk or a share, once back, is carried on from here. -->
+			{#if !isCard}<PrimaryButton onclick={carryOn}>{text.continue}</PrimaryButton>{/if}
+		</Foot>
 	{:else if (view === 'done' || view === 'stopped') && im}
 		<!-- J3: what came in, by kind and by year; what did not, each shown on asking. -->
 		{@const done = im.imported}
 		{@const placed = done?.placed ?? 0}
 		<div class="end">
 			<div class="main">
-				<Pill tone={view === 'done' ? 'ok' : 'accent'}>{#if view === 'done'}<Icon name="check-circle" />{/if}{name}</Pill>
+				<div class="head">
 				<!-- How it ended, as the engine says it. -->
 				{#if view === 'stopped'}
-					<h1 class="hero">{text.importStopped}</h1>
+					<h1>{text.importStopped}</h1>
 					<p class="lead">{!placed ? text.importStoppedNothing : isCard ? text.importStoppedLead : text.importStoppedLeadFolder}</p>
 				{:else if done && done.outcome !== 'new'}
-					<h1 class="hero">{done.outcome === 'left-out' ? text.importStoppedNothing : text.importNothingNew}</h1>
+					<h1>{done.outcome === 'left-out' ? text.importStoppedNothing : text.importNothingNew}</h1>
 					<!-- What was in already, or deleted, is counted below. -->
 					{#if done.outcome !== 'known' && done.outcome !== 'deleted'}<p class="lead">{(text.doneLead[done.outcome as keyof typeof text.doneLead] ?? text.planLead[done.outcome])(done)}</p>{/if}
 				{:else}
-					<h1 class="hero">{text.imported}</h1>
+					<h1>{text.imported}</h1>
 				{/if}
+				<Pill tone={view === 'done' ? 'ok' : 'accent'}>{#if view === 'done'}<Icon name="check-circle" />{/if}{name}</Pill>
+				</div>
 				{#if done && placed > 0}
 					{@const photos = done.placed - done.videos}
 					<div class="numbers">
@@ -850,15 +857,6 @@
 						{#if done.unreadable > 0}<div class="warn"><b>{done.unreadable.toLocaleString('en')}</b><span>{text.importUnreadable}</span></div>{/if}
 					</div>
 				{/if}
-				<div class="actions">
-					<!-- IM3: what it placed, on its own (IM2); nothing placed, the library. -->
-					{#if placed > 0 && im.record}
-						<PrimaryButton onclick={() => goto(seen)}>{text.seeLibrary}</PrimaryButton>
-					{:else}
-						<PrimaryButton onclick={() => goto('/library')}>{text.seeLibraryNow}</PrimaryButton>
-					{/if}
-					{#if done && placed > 0}<SecondaryButton onclick={() => lookAt(null, true)}>{text.anyDatesWrong}</SecondaryButton>{/if}
-				</div>
 				{#if done && placed > 0 && latest.length > 0}<Arrived label={text.importArrived} photos={latest} more={false} to={seen} />{/if}
 				{#if done && ((done.left_out?.length ?? 0) > 0 || done.deleted > 0 || done.in_library > 0)}
 					<div class="out">
@@ -888,6 +886,15 @@
 			</div>
 			{@render filedYears(true)}
 		</div>
+		<Foot>
+			{#if done && placed > 0}<SecondaryButton onclick={() => lookAt(null, true)}>{text.anyDatesWrong}</SecondaryButton>{/if}
+			<!-- IM3: what it placed, on its own (IM2); nothing placed, the library. -->
+			{#if placed > 0 && im.record}
+				<PrimaryButton onclick={() => goto(seen)}>{text.seeLibrary}</PrimaryButton>
+			{:else}
+				<PrimaryButton onclick={() => goto('/library')}>{text.seeLibraryNow}</PrimaryButton>
+			{/if}
+		</Foot>
 	{:else if im}
 		{@const why =
 			im.problem === 'no-space'
@@ -911,10 +918,12 @@
 											: im.problem === 'no-permission'
 												? text.noPermission
 												: refused || text.importAgain}
-		<Pill tone="err">{name}</Pill>
-		<h1>{text.importFailed}</h1>
-		<p class="lead">{why}</p>
-		<div class="actions"><PrimaryButton onclick={() => (choosing = true)}>{text.retry}</PrimaryButton></div>
+		<div class="head">
+			<h1>{text.importFailed}</h1>
+			<p class="lead">{why}</p>
+			<Pill tone="err">{name}</Pill>
+		</div>
+		<Foot><PrimaryButton onclick={() => (choosing = true)}>{text.retry}</PrimaryButton></Foot>
 	{/if}
 	</div>{/key}{/if}
 <!-- Outside the step: its cross-fade would hold the dialog in its box. -->
@@ -953,7 +962,7 @@
 		display: grid;
 		grid-template: minmax(100%, max-content) / 100%;
 		/* Its padding, for what sticks to its edges in ImportPick. */
-		--page-top: var(--space-64);
+		--page-top: var(--space-32);
 		--page-foot: var(--space-40);
 		padding: var(--page-top) var(--space-40) var(--page-foot);
 	}
@@ -962,12 +971,12 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: var(--space-16);
+		gap: var(--space-24);
 	}
 	/* The page scrolls whole, its scrollbar at the window's edge; what is
 	   read stays a column a line can be followed across. Picking dates
 	   takes more: the photos and the panel beside them. */
-	.step > :global(*) {
+	.step > :global(:not(.foot)) {
 		max-width: var(--size-import-column);
 	}
 	/* The end: the column beside the years, as at the end of a download (J3, A4). */
@@ -986,12 +995,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: var(--space-16);
-	}
-	.hero {
-		font-size: var(--text-hero);
-		letter-spacing: var(--tracking-hero);
-		line-height: 1.05;
+		gap: var(--space-24);
 	}
 	.out {
 		width: 100%;
@@ -1032,6 +1036,7 @@
 	}
 	.lead {
 		max-width: var(--size-lead);
+		line-height: 1.5;
 		color: var(--muted);
 	}
 	.spin {
@@ -1160,10 +1165,6 @@
 		color: var(--muted);
 		font-size: var(--text-callout);
 	}
-	.actions {
-		display: flex;
-		gap: var(--space-12);
-	}
 	.problem {
 		display: flex;
 		align-items: center;
@@ -1186,14 +1187,8 @@
 	   them what happens. The list takes the window's width, as Imports does, and
 	   the page the margins of the pages that list. */
 	.step > .plan {
-		--out: 0px;
 		max-width: none;
-		width: calc(100% + 2 * var(--out));
-		margin: calc(var(--space-32) - var(--page-top)) calc(-1 * var(--out)) 0;
-	}
-	.step > .plan.tight {
-		--out: calc(var(--space-40) - var(--space-24));
-		margin-top: calc(var(--space-24) - var(--page-top));
+		width: 100%;
 	}
 	.plan {
 		display: flex;
@@ -1203,11 +1198,8 @@
 	.head {
 		display: flex;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: var(--space-8);
-	}
-	.tight .head h1 {
-		font-size: var(--text-large-title);
-		line-height: var(--lh-large-title);
 	}
 	.both {
 		display: flex;
@@ -1286,8 +1278,7 @@
 	.muted {
 		color: var(--muted);
 	}
-	.mono {
-		font-family: var(--font-mono);
+	.path-text {
 		font-size: var(--text-callout);
 		overflow-wrap: anywhere;
 	}
@@ -1546,18 +1537,6 @@
 	}
 	/* Always in reach: in a low window they stay at its foot, past the page's
 	   padding, while the panel goes under it. */
-	.panel .actions {
-		position: sticky;
-		bottom: calc(-1 * var(--page-foot));
-		display: flex;
-		gap: var(--space-8);
-		margin-block: calc(-1 * var(--space-16));
-		padding-block: var(--space-16);
-		background: var(--surface);
-	}
-	.panel .actions > :global(:first-child) {
-		flex: 1;
-	}
 	/* No room for both: the panel goes under the list. */
 	.stacked .both {
 		flex-direction: column;

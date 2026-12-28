@@ -14,6 +14,8 @@
 	import { chooseUrl, urlOf } from '#lib/places.js';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
+	import Foot from '#lib/components/Foot.svelte';
+	import StepPage from '#lib/components/StepPage.svelte';
 	import Arrived from '#lib/components/Arrived.svelte';
 	import YearsPanel from '#lib/components/YearsPanel.svelte';
 
@@ -145,18 +147,16 @@
 	);
 </script>
 
-<div class="page">
-	{#if !shown || !job}
-		<!-- Known within a second: a download, or the page to start one. -->
-	{:else}
+<!-- Known within a second: a download, or the page to start one. -->
+{#if shown && job}
+<StepPage {title} {lead}>
+	<div class="both">
 		<div class="left">
 			{#if label}
 				<span class="pill" class:warn={notOffered} class:live={job.running}
 					>{#if busy(job) || (waiting && job.running)}<span class="spin"><Icon name="arrow-repeat" size={14} /></span>{:else}<i></i>{/if}{label}{busy(job) ? ` · ${elapsed}` : ''}</span
 				>
 			{/if}
-			<h1>{title}</h1>
-			{#if lead}<p class="lead">{lead}</p>{/if}
 			{#if email}<span class="who"><Avatar account={{ id: shown.account, name: email, email, shown: true }} index={personOfAccount(shown.account)} />{email}</span>{/if}
 			{#if notOffered && job.offered?.length}
 				<div class="chips">
@@ -195,17 +195,6 @@
 					{#if paused && takeout?.Expires}<div><b>{day(new Date(takeout.Expires))}</b><span>{text.keepsUntil}</span></div>{/if}
 				</div>
 			{/if}
-			<div class="actions">
-				{#if job.running}
-					<SecondaryButton onclick={() => stopJob(shown.account)}>{text.pause}</SecondaryButton>
-				{:else if notOffered}
-					<PrimaryButton onclick={() => goto(chooseUrl(shown.account, 0))}>{text.chooseAnother}</PrimaryButton>
-				{:else if job.finished}
-					<PrimaryButton onclick={() => ((app.stripClosed = 'finished'), goto('/library'))}>{text.seeLibraryNow}</PrimaryButton>
-				{:else}
-					<PrimaryButton onclick={() => resumeJob(shown.account, job)}>{text.resume}</PrimaryButton>
-				{/if}
-			</div>
 			{#if !waiting && latest.length > 0 && arrived(job)}
 				<Arrived label={paused ? text.lastArrived : text.justArrived} photos={latest} to={seen} />
 			{/if}
@@ -256,17 +245,30 @@
 				{/if}
 			</YearsPanel>
 		{/if}
-	{/if}
-</div>
+	</div>
+	{#snippet foot()}
+		<Foot>
+			{#if job.running}
+				<SecondaryButton onclick={() => stopJob(shown.account)}>{text.pause}</SecondaryButton>
+			{:else if notOffered}
+				<PrimaryButton onclick={() => goto(chooseUrl(shown.account, 0))}>{text.chooseAnother}</PrimaryButton>
+			{:else if job.finished}
+				<PrimaryButton onclick={() => ((app.stripClosed = 'finished'), goto('/library'))}>{text.seeLibraryNow}</PrimaryButton>
+			{:else}
+				<PrimaryButton onclick={() => resumeJob(shown.account, job)}>{text.resume}</PrimaryButton>
+			{/if}
+		</Foot>
+	{/snippet}
+</StepPage>
+{/if}
 
 <style>
 	/* In a narrow window the card goes under the text rather than squeeze it. */
-	.page {
-		height: 100%;
+	.both {
+		width: 100%;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 40px;
-		padding: 64px 40px 40px;
 		align-items: flex-start;
 	}
 	.left {
@@ -311,20 +313,6 @@
 		background: var(--warn-soft);
 		color: var(--warn);
 	}
-	h1 {
-		font-size: var(--text-hero);
-		font-weight: 700;
-		letter-spacing: -2px;
-		line-height: 1.05;
-		color: var(--fg);
-		white-space: pre-line;
-	}
-	.lead {
-		font-size: var(--text-title-2);
-		line-height: 1.5;
-		color: var(--muted);
-		max-width: 560px;
-	}
 	.who {
 		display: inline-flex;
 		align-items: center;
@@ -367,7 +355,7 @@
 		color: var(--accent);
 	}
 	.steps time {
-		font-family: var(--font-mono);
+		font-variant-numeric: tabular-nums;
 		font-weight: normal;
 		color: var(--muted);
 	}
@@ -402,11 +390,6 @@
 	.numbers span {
 		font-size: var(--text-callout);
 		color: var(--muted);
-	}
-	.actions {
-		display: flex;
-		align-items: center;
-		gap: 24px;
 	}
 	.link {
 		display: inline-flex;

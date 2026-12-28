@@ -137,7 +137,7 @@
 			<div class="item">
 				<div class="text">
 					<h3>{text.libraryFolder}</h3>
-					<p class="mono">{dir || text.noLibraryYet}</p>
+					<p class="folder">{dir || text.noLibraryYet}</p>
 					{#if refused}<p class="failed" in:reveal>{text.placeRefused(refused)}</p>{/if}
 				</div>
 				{#if dir && free}<span class="free">{text.free(bytes(free))}</span>{/if}
@@ -271,8 +271,7 @@
 		line-height: 1.5;
 		color: var(--muted);
 	}
-	.mono {
-		font-family: var(--font-mono);
+	.folder {
 		overflow-wrap: anywhere;
 		user-select: text;
 	}
