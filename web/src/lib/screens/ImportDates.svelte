@@ -8,6 +8,7 @@
 	import { importThumbUrl, type ImportFile, type Redate } from '#lib/api.js';
 	import { text } from '#lib/strings.js';
 	import { takenAt, takenDay, takenTime } from '#lib/format.js';
+	import Check from '#lib/components/Check.svelte';
 	import Foot from '#lib/components/Foot.svelte';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
 	import SecondaryButton from '#lib/components/SecondaryButton.svelte';
@@ -88,15 +89,16 @@
 		<section class="days">
 			{#each days as [day, list] (day)}
 				{@const all = list.every((f) => picked.has(f.path))}
+				{@const some = !all && list.some((f) => picked.has(f.path))}
 				{@const open = opened.has(day)}
 				<div class="day" class:open>
-					<input
-						type="checkbox"
-						checked={all}
-						indeterminate={!all && list.some((f) => picked.has(f.path))}
-						onchange={(e) => (picked = flip(picked, list.map((f) => f.path), e.currentTarget.checked))}
+					<button
+						class="box"
+						role="checkbox"
+						aria-checked={all ? true : some ? 'mixed' : false}
 						aria-label={day ? takenDay(utc(day)) : text.noDate}
-					/>
+						onclick={() => (picked = flip(picked, list.map((f) => f.path), !all))}><Check on={all} {some} /></button
+					>
 					<button class="name" onclick={() => (opened = flip(opened, [day], !open))}>
 						<Icon name="chevron-right" size={16} />{day ? takenDay(utc(day)) : text.noDate}
 					</button>
@@ -106,7 +108,7 @@
 					<div class="tiles">
 						{#each list as f (f.path)}
 							{@const on = picked.has(f.path)}
-							<button class="tile" class:on title={f.path} onclick={() => (picked = flip(picked, [f.path], !on))}>
+							<button class="tile" class:on aria-pressed={on} title={f.path} onclick={() => (picked = flip(picked, [f.path], !on))}>
 								{#if f.video}<span class="video"><Icon name="film" size={20} /></span>{:else}<img src={importThumbUrl(f.path)} alt={f.path} loading="lazy" />{/if}
 								<span class="tick"><Icon name={on ? 'check-circle' : 'circle'} size={20} /></span>
 								{#if given.has(f.path)}<span class="given">{takenDay(utc(given.get(f.path)!))}</span>{/if}
@@ -131,15 +133,16 @@
 						{text.xmpBeside(chosen[0].path.split('/').pop() ?? '')}
 					</p>
 				{/if}
-				<div class="actions">
-					<PrimaryButton disabled={!whenDate} onclick={use}>{text.useThisDate}</PrimaryButton>
-					<SecondaryButton onclick={() => ((picked = new Set()), (when = ''))}>{text.cancel}</SecondaryButton>
-				</div>
 			</aside>
 		{/if}
 	</div>
 </div>
-<Foot {onback} />
+<Foot {onback}>
+	{#if chosen.length > 0}
+		<SecondaryButton onclick={() => ((picked = new Set()), (when = ''))}>{text.cancel}</SecondaryButton>
+		<PrimaryButton disabled={!whenDate} onclick={use}>{text.useThisDate}</PrimaryButton>
+	{/if}
+</Foot>
 
 <style>
 	.dates {
@@ -180,8 +183,10 @@
 		min-height: var(--size-list-line);
 		border-bottom: var(--size-hairline) solid var(--line);
 	}
-	.day input {
-		accent-color: var(--accent);
+	.box {
+		display: flex;
+		padding: var(--space-4);
+		margin: calc(-1 * var(--space-4));
 	}
 	.day .name {
 		flex: 1;
@@ -278,6 +283,7 @@
 		color: var(--muted);
 	}
 	.panel input {
+		font: inherit;
 		height: var(--size-control);
 		padding: 0 var(--control-pad-x);
 		border: var(--size-hairline) solid var(--border);
@@ -289,10 +295,5 @@
 		color: var(--muted);
 		font-size: var(--text-callout);
 		line-height: 1.5;
-	}
-	.actions {
-		display: flex;
-		gap: var(--space-12);
-		margin-top: var(--space-8);
 	}
 </style>

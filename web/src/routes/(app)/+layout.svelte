@@ -113,7 +113,7 @@
 		{place}
 		onplace={(p) => goto(urlOf(p))}
 		ontoggle={togglePerson}
-		status={job ? bar : undefined}
+		status={job && page.url.pathname !== '/bringing' ? bar : undefined}
 		banner={strip}
 	>
 		{@render children()}

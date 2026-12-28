@@ -195,6 +195,7 @@ export const text = {
 	countingPhotos: 'Counting your photos',
 	nextChooseYear: 'Choose a year',
 	whichYear: 'Which year?',
+	whichAccount: 'Google account',
 	whichYearLead: (email: string) => `Photos from ${email}`,
 	yearsHead: 'Year',
 	yearsLegend: 'Photos and videos',

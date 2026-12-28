@@ -334,7 +334,7 @@
 		gap: 14px;
 		padding: 16px 0 0;
 		font-size: var(--text-title-3);
-		color: var(--faint);
+		color: var(--muted);
 	}
 	.steps li {
 		display: flex;
@@ -385,6 +385,7 @@
 		display: block;
 		font-size: var(--text-title-1);
 		font-weight: 700;
+		font-variant-numeric: tabular-nums;
 		color: var(--fg);
 	}
 	.numbers span {
@@ -458,7 +459,7 @@
 	}
 	.sorting small {
 		font-size: var(--text-callout);
-		color: var(--faint);
+		color: var(--muted);
 		font-weight: 400;
 	}
 	/* Above the panel's green: still arriving. */

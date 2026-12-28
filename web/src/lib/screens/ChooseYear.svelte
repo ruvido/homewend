@@ -9,6 +9,7 @@
 	import { getLibrary, getTakeouts, type Takeout } from '#lib/api.js';
 	import { Years } from '#lib/years.svelte.js';
 	import { chooseUrl } from '#lib/places.js';
+	import { radios } from '#lib/radios.js';
 	import { day } from '#lib/format.js';
 	import { text } from '#lib/strings.js';
 	import PrimaryButton from '#lib/components/PrimaryButton.svelte';
@@ -23,16 +24,30 @@
 	});
 	const email = $derived(app.overview?.accounts.find((a) => a.id === account)?.email ?? '');
 	const years = new Years(() => account);
-	let year = $state(Number(page.url.searchParams.get('year')) || 0);
+	// The year the address names keeps its row, whatever Google has of it.
+	const named = Number(page.url.searchParams.get('year')) || 0;
+	let year = $state(named);
 	let failed = $state('');
 
 	// Until the count is in, every year from this one back, to choose from at
 	// once: a count takes minutes. A year Google has nothing from is said so,
 	// here once counted, else when the download asks for it.
 	const thisYear = new Date().getFullYear();
-	const list = $derived(
-		years.counted ?? Array.from({ length: thisYear - 1990 + 1 }, (_, n) => ({ year: thisYear - n, items: -1, videos: 0 }))
-	);
+	const every = Array.from({ length: thisYear - 1990 + 1 }, (_, n) => thisYear - n);
+	// Rows shown before the count stay where they are when it comes, the
+	// empty years with their 0: nothing moves under the pointer.
+	let uncounted = $state(false);
+	$effect(() => {
+		if (years.counts?.counting && !years.counted) uncounted = true;
+	});
+	const list = $derived.by(() => {
+		// Nothing for the instant before the engine says whether it has a count.
+		if (!years.counts) return [];
+		const counted = years.counted;
+		const known = new Map((counted ?? []).map((c) => [c.year, c]));
+		const more = !counted || uncounted ? every : named ? [named] : [];
+		return [...new Set([...known.keys(), ...more])].sort((a, b) => b - a).map((y) => known.get(y) ?? { year: y, items: counted ? 0 : -1, videos: 0 });
+	});
 	const empty = $derived(!!year && !!years.counted && !years.counted.some((c) => c.year === year));
 	const running = $derived(app.jobs[account]?.running ?? false);
 	const hint = $derived.by(() => {
@@ -97,9 +112,9 @@
 <StepPage title={text.whichYear} lead={email ? text.whichYearLead(email) : ''}>
 	<div class="list">
 		<header><span>{text.yearsHead}</span><span>{years.counted ? text.yearsLegend : years.finding ? text.countingPhotos : ''}</span></header>
-		<div class="rows" role="radiogroup">
+		<div class="rows" role="radiogroup" aria-label={text.whichYear} {@attach radios(() => (running ? goto('/bringing') : !empty && start()))}>
 			{#each list as y (y.year)}
-				<button role="radio" aria-checked={year === y.year} class:on={year === y.year} onclick={() => (year = y.year)} use:reveal={year === y.year}>
+				<button role="radio" tabindex={y.year === (year || list[0]?.year) ? 0 : -1} aria-checked={year === y.year} class:on={year === y.year} onclick={() => (year = y.year)} use:reveal={year === y.year}>
 					<span class="radio"></span>
 					<span class="folder"><Icon name="folder-fill" size={18} /></span>
 					<span class="name">{y.year}</span>
@@ -137,7 +152,7 @@
 		min-height: 240px;
 		display: flex;
 		flex-direction: column;
-		padding: 16px 24px 0;
+		padding: var(--space-16) 0 0;
 		border: 1px solid var(--border);
 		border-radius: 16px;
 		background: var(--surface);
@@ -147,12 +162,17 @@
 	header {
 		display: flex;
 		justify-content: space-between;
+		margin: 0 var(--space-24);
 		padding: 0 12px 10px;
 		border-bottom: 1px solid var(--line);
 		font-size: var(--text-callout);
-		color: var(--faint);
+		color: var(--muted);
 	}
+	/* Its bar at the card's edge, thin as a panel's. */
 	.rows {
+		padding: 0 var(--space-24);
+		scrollbar-width: thin;
+		scrollbar-color: var(--field) transparent;
 		flex: 1;
 		overflow-y: auto;
 	}
@@ -165,6 +185,8 @@
 		padding: 0 12px;
 		border-bottom: 1px solid var(--line);
 		text-align: left;
+		/* Inside: the list clips what is out of a row. */
+		outline-offset: calc(-1 * var(--size-focus));
 	}
 	.rows button.on {
 		border-radius: 10px;
@@ -201,7 +223,7 @@
 		gap: 6px;
 		padding: 3px 8px;
 		border-radius: 999px;
-		font-size: var(--text-footnote);
+		font-size: var(--text-callout);
 		font-weight: 600;
 		white-space: nowrap;
 		color: var(--accent);
@@ -219,7 +241,7 @@
 		width: 100px;
 		text-align: right;
 		font-size: var(--text-callout);
-		color: var(--faint);
+		color: var(--muted);
 	}
 	.count {
 		width: 64px;

@@ -32,25 +32,23 @@
 </button>
 
 <style>
+	/* The primary button, with Google's tile in it. */
 	/* Not pressable while another sign-in is open, as a native button shows it. */
 	button:disabled {
 		opacity: 0.5;
 	}
 	button {
 		height: 44px;
-		padding: 0 24px 0 8px;
+		padding: 0 var(--space-20) 0 var(--space-4);
 		display: inline-flex;
 		align-items: center;
-		gap: 16px;
-		border-radius: 10px;
-		background: var(--accent);
-		color: var(--on-accent);
-		box-shadow:
-			inset 0 1px 0 #ffffff2e,
-			0 1px 2px #0a0a1a26;
-		font-size: var(--text-title-3);
-		font-weight: 600;
-		letter-spacing: -0.1px;
+		gap: var(--space-12);
+		border-radius: var(--radius-12);
+		background: var(--action);
+		color: var(--on-action);
+		box-shadow: inset 0 0 0 1px #00000026;
+		font-size: var(--text-body);
+		font-weight: var(--weight-medium);
 		white-space: nowrap;
 	}
 	button:hover {
@@ -69,7 +67,7 @@
 		height: 36px;
 		display: grid;
 		place-items: center;
-		border-radius: 6px;
+		border-radius: var(--radius-8);
 		background: #ffffff;
 	}
 </style>

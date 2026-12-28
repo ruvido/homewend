@@ -397,8 +397,8 @@
 		lit = true;
 	}
 	let lit = $state(false);
-	// The room a folder's path has, in characters of its fixed-width font: its
-	// column's width by ten of them, measured.
+	// The room a folder's path has, in characters: its column's
+	// width by ten digits, wide ones, measured.
 	let nameWidth = $state(0);
 	let tenChars = $state(0);
 	const pathRoom = $derived(tenChars ? Math.floor((nameWidth * 10) / tenChars) : Infinity);
@@ -787,13 +787,13 @@
 		</Foot>
 	{:else if view === 'copying' && im}
 		<!-- J2: each file copied and read back, one at a time; the years fill beside, as a download's. -->
+		<div class="head">
+			<h1>{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
+			<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importBringing(name)}</Pill>
+			{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
+		</div>
 		<div class="end">
 			<div class="main">
-				<div class="head">
-				<h1>{finishing ? text.importFinishing : takeout ? text.importUnpacking : isCard ? text.importCopying : im.link ? text.importLinking : text.importCopyingFolder}</h1>
-				<Pill tone="accent"><span class="spin"><Icon name="arrow-repeat" /></span>{text.importBringing(name)}</Pill>
-				{#if !takeout}<p class="lead">{im.link ? text.importHowLinkDesc : text.importCopyingLead}</p>{/if}
-				</div>
 				<div class="progress"><b style:width="{share * 100}%"></b></div>
 				<!-- Nothing counted while the folder is listed, before the first file. -->
 				<div class="numbers">
@@ -828,22 +828,22 @@
 		<!-- J3: what came in, by kind and by year; what did not, each shown on asking. -->
 		{@const done = im.imported}
 		{@const placed = done?.placed ?? 0}
+		<div class="head">
+			<!-- How it ended, as the engine says it. -->
+			{#if view === 'stopped'}
+				<h1>{text.importStopped}</h1>
+				<p class="lead">{!placed ? text.importStoppedNothing : isCard ? text.importStoppedLead : text.importStoppedLeadFolder}</p>
+			{:else if done && done.outcome !== 'new'}
+				<h1>{done.outcome === 'left-out' ? text.importStoppedNothing : text.importNothingNew}</h1>
+				<!-- What was in already, or deleted, is counted below. -->
+				{#if done.outcome !== 'known' && done.outcome !== 'deleted'}<p class="lead">{(text.doneLead[done.outcome as keyof typeof text.doneLead] ?? text.planLead[done.outcome])(done)}</p>{/if}
+			{:else}
+				<h1>{text.imported}</h1>
+			{/if}
+			<Pill tone={view === 'done' ? 'ok' : 'accent'}>{#if view === 'done'}<Icon name="check-circle" />{/if}{name}</Pill>
+		</div>
 		<div class="end">
 			<div class="main">
-				<div class="head">
-				<!-- How it ended, as the engine says it. -->
-				{#if view === 'stopped'}
-					<h1>{text.importStopped}</h1>
-					<p class="lead">{!placed ? text.importStoppedNothing : isCard ? text.importStoppedLead : text.importStoppedLeadFolder}</p>
-				{:else if done && done.outcome !== 'new'}
-					<h1>{done.outcome === 'left-out' ? text.importStoppedNothing : text.importNothingNew}</h1>
-					<!-- What was in already, or deleted, is counted below. -->
-					{#if done.outcome !== 'known' && done.outcome !== 'deleted'}<p class="lead">{(text.doneLead[done.outcome as keyof typeof text.doneLead] ?? text.planLead[done.outcome])(done)}</p>{/if}
-				{:else}
-					<h1>{text.imported}</h1>
-				{/if}
-				<Pill tone={view === 'done' ? 'ok' : 'accent'}>{#if view === 'done'}<Icon name="check-circle" />{/if}{name}</Pill>
-				</div>
 				{#if done && placed > 0}
 					{@const photos = done.placed - done.videos}
 					<div class="numbers">
@@ -1026,7 +1026,8 @@
 	.outrow .link {
 		font-size: var(--text-callout);
 	}
-	.step > :global(.dates) {
+	.step > :global(.dates),
+	.step > :global(.pick) {
 		max-width: var(--size-import-wide);
 	}
 	h1 {
@@ -1335,10 +1336,10 @@
 	}
 	.box {
 		display: flex;
+		padding: var(--space-4);
+		margin: calc(-1 * var(--space-4));
 	}
 	.path {
-		/* The fixed-width face stands high beside the other. */
-		padding-top: var(--space-2);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;

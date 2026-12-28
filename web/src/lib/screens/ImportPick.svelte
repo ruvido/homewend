@@ -109,7 +109,7 @@
 			<div class="tiles" class:icons={k.name === text.pickIcons}>
 				{#each k.files.slice(0, Math.max(0, limit - before[i])) as f (f.path)}
 					{@const on = picked.has(f.path)}
-					<button class="cell" title={f.path} onclick={() => flip(f.path)}>
+					<button class="cell" aria-pressed={picked.has(f.path)} title={f.path} onclick={() => flip(f.path)}>
 						<span class="tile" class:on>
 							{#if f.video}<span class="video"><Icon name="film" size={20} /></span>{:else}<img src={importThumbUrl(f.path)} alt={f.path} loading="lazy" />{/if}
 							<span class="tick"><Icon name={on ? 'check-circle' : 'circle'} size={20} /></span>

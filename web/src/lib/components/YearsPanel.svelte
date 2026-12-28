@@ -48,7 +48,7 @@
 	}
 	header span {
 		font-size: var(--text-callout);
-		color: var(--faint);
+		color: var(--muted);
 	}
 	.years :global(.year) {
 		height: var(--size-list-line);

@@ -15,7 +15,8 @@
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Foot from '#lib/components/Foot.svelte';
 	import StepPage from '#lib/components/StepPage.svelte';
-	import { bytes } from '#lib/format.js';
+	import { bytes, shortPath } from '#lib/format.js';
+	import { radios } from '#lib/radios.js';
 	import { sidebarOf } from '#lib/app.svelte.js';
 
 	type Kind = 'year' | 'everything' | 'asked';
@@ -23,6 +24,8 @@
 	let dir = $state('');
 	let free = $state(0);
 	let failed = $state('');
+	let room = $state(0);
+	let tenChars = $state(0);
 
 	const accounts = $derived(app.overview ? sidebarOf(app.overview).accounts : []);
 	let account = $state('');
@@ -41,6 +44,8 @@
 	const years = new Years(() => account);
 
 	onMount(async () => ({ dir, free } = await getLibrary()));
+
+	const proceed = () => (running ? goto('/bringing') : start());
 
 	async function change() {
 		const picked = await window.shell?.chooseFolder(dir);
@@ -71,27 +76,32 @@
 </script>
 
 <StepPage title={text.chooseTitle} lead={text.chooseLead}>
-	<div class="accounts" role="radiogroup">
+	<div class="accounts">
+		<div role="radiogroup" aria-label={text.whichAccount} {@attach radios(proceed)}>
 		{#each accounts as a (a.id)}
-			<button role="radio" aria-checked={account === a.id} class:on={account === a.id} onclick={() => (account = a.id)}>
+			<button role="radio" tabindex={account === a.id ? 0 : -1} aria-checked={account === a.id} class:on={account === a.id} onclick={() => (account = a.id)}>
 				<Avatar account={a} index={personOfAccount(a.id)} />
 				<b>{a.email}</b>
 			</button>
 		{/each}
+		</div>
 		<button class="add" onclick={() => goto('/add')}><Icon name="plus-lg" size={14} />{text.addAccount}</button>
 	</div>
 
-	<div class="cards" role="radiogroup">
-		<div role="radio" tabindex="0" aria-checked={kind === 'year'} class="card" class:on={kind === 'year'} onclick={() => (kind = 'year')} onkeydown={(e) => e.key === 'Enter' && (kind = 'year')}>
+	<div class="cards" role="radiogroup" {@attach radios(proceed)} aria-label={text.chooseTitle}>
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<div role="radio" tabindex={kind === 'year' ? 0 : -1} aria-checked={kind === 'year'} class="card" class:on={kind === 'year'} onclick={() => (kind = 'year')}>
 			<span class="title"><span class="radio"></span><h2>{text.oneYear}</h2></span>
 			<p>{text.oneYearDesc}</p>
 		</div>
-		<div role="radio" tabindex="0" aria-checked={kind === 'everything'} class="card" class:on={kind === 'everything'} onclick={() => (kind = 'everything')} onkeydown={(e) => e.key === 'Enter' && (kind = 'everything')}>
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<div role="radio" tabindex={kind === 'everything' ? 0 : -1} aria-checked={kind === 'everything'} class="card" class:on={kind === 'everything'} onclick={() => (kind = 'everything')}>
 			<span class="title"><span class="radio"></span><h2>{text.everything}</h2></span>
 			<p>{text.everythingDesc}</p>
-			{#if years.counted}<span class="total">{text.itemsCount(years.counted.reduce((n, c) => n + c.items, 0))}</span>{/if}
+			<span class="total">{years.counted ? text.itemsCount(years.counted.reduce((n, c) => n + c.items, 0)) : ''}</span>
 		</div>
-		<div role="radio" tabindex="0" aria-checked={kind === 'asked'} class="card" class:on={kind === 'asked'} onclick={() => (kind = 'asked')} onkeydown={(e) => e.key === 'Enter' && (kind = 'asked')}>
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<div role="radio" tabindex={kind === 'asked' ? 0 : -1} aria-checked={kind === 'asked'} class="card" class:on={kind === 'asked'} onclick={() => (kind = 'asked')}>
 			<span class="title"><span class="radio"></span><h2>{text.oneAsked}</h2></span>
 			<p>{text.oneAskedDesc}</p>
 		</div>
@@ -100,7 +110,7 @@
 	<div class="dest">
 		<span class="folder"><Icon name="folder-fill" size={20} /></span>
 		<span class="label">{text.libraryFolder}</span>
-		<span class="path" title={dir}>{dir || text.noLibraryYet}</span>
+		<span class="path" title={dir} bind:clientWidth={room}>{dir ? shortPath(dir, tenChars ? Math.floor((room * 10) / tenChars) : Infinity) : text.noLibraryYet}<span class="ten" aria-hidden="true" bind:clientWidth={tenChars}>0000000000</span></span>
 		{#if dir && free}<span class="free">{text.free(bytes(free))}</span>{/if}
 		<button class="change" onclick={change}>{dir ? text.change : text.chooseFolder}</button>
 	</div>
@@ -109,19 +119,16 @@
 		<Foot hint={failed || (running ? text.alreadyBringing : kind === 'everything' ? text.notifyWhenReady : '')} err={!!failed}>
 			<!-- One download at a time for each account: the one running is shown
 			     instead of a start the engine would refuse. -->
-			{#if running}
-				<PrimaryButton onclick={() => goto('/bringing')}>{text.seeDownload}</PrimaryButton>
-			{:else}
-				<PrimaryButton onclick={start}>
-					{kind === 'year' ? text.nextChooseYear : kind === 'asked' ? text.seeTakeouts : text.startEverything}
-				</PrimaryButton>
-			{/if}
+			<PrimaryButton onclick={proceed}>
+				{running ? text.seeDownload : kind === 'year' ? text.nextChooseYear : kind === 'asked' ? text.seeTakeouts : text.startEverything}
+			</PrimaryButton>
 		</Foot>
 	{/snippet}
 </StepPage>
 
 <style>
-	.accounts {
+	.accounts,
+	.accounts > div {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
@@ -130,7 +137,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 6px 12px 6px 6px;
+		padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: 999px;
 		text-align: left;
@@ -150,6 +157,7 @@
 	.accounts b {
 		display: block;
 		font-size: var(--text-body);
+		font-weight: var(--weight-semibold);
 		color: var(--fg);
 	}
 	.cards {
@@ -176,10 +184,12 @@
 	}
 	.title {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: 12px;
 	}
 	.radio {
+		flex: none;
+		margin-top: var(--space-2);
 		width: 16px;
 		height: 16px;
 		border-radius: 50%;
@@ -198,7 +208,9 @@
 		line-height: 1.5;
 		color: var(--muted);
 	}
+	/* Its line is there before the count is: the cards do not grow. */
 	.total {
+		min-height: 1lh;
 		font-size: var(--text-callout);
 		font-weight: 600;
 		color: var(--fg);
@@ -232,6 +244,11 @@
 		font-weight: 600;
 		font-size: var(--text-callout);
 		white-space: nowrap;
+	}
+	/* Ten characters, to measure the path's room by. */
+	.ten {
+		position: absolute;
+		visibility: hidden;
 	}
 	.path {
 		flex: 1;
