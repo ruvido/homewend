@@ -58,9 +58,10 @@ var pollStall = time.Minute
 //	        button with jsaction h5M12e is "Next step". The content picker's
 //	        button, jsname DNRMdf, is hidden and disabled until Google has
 //	        sent the list of albums; then Google shows and enables it.
-//	picker: a role=dialog, jsname XweNkc; one checkbox per album or year,
-//	        its value Google's id for it; "Deselect all" is jsname Si7An; OK
-//	        is data-id EBS5u, the id Google's own handler checks for.
+//	picker: a role=dialog, jsname XweNkc, or since 2026-12-28 inside the
+//	        element so named; one checkbox per album or year, its value
+//	        Google's id for it; "Deselect all" is jsname Si7An; OK is data-id
+//	        EBS5u, or since 2026-12-28 data-mdc-dialog-action "ok".
 //	step 2: radios named scheduleoptions, value 1 "Export once" (the
 //	        default), 5 every month, 2 every two months; three comboboxes,
 //	        jsname oYxtQd, for destination, file type (".zip" by default) and
@@ -90,7 +91,7 @@ const formScript = `
     && el.getAttribute('jsname') === 'oYxtQd' && visible(el))
   const pickers = () => deep(el => el.getAttribute('jsname') === 'DNRMdf' && visible(el) && !el.disabled)
   const dialogs = () => deep(el => el.getAttribute('role') === 'dialog'
-    && el.getAttribute('jsname') === 'XweNkc' && visible(el))
+    && el.closest('[jsname="XweNkc"]') && visible(el))
   const entries = (dialog) => deep(el => el.tagName === 'INPUT' && el.type === 'checkbox' && el.value, dialog)
 `
 
@@ -307,7 +308,7 @@ func choose(d Driver, year int) error {
 
 // confirm presses the content picker's OK and waits for it to close.
 func confirm(d Driver) error {
-	if err := press(d, "OK", `deep(el => el.getAttribute('data-id') === 'EBS5u' && visible(el), dialogs()[0])[0]`); err != nil {
+	if err := press(d, "OK", `deep(el => el.matches('[data-id=EBS5u], [data-mdc-dialog-action=ok]') && visible(el), dialogs()[0])[0]`); err != nil {
 		return err
 	}
 	var open int

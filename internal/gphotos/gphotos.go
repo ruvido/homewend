@@ -56,11 +56,20 @@ const count = `(async () => {
     const body = 'f.req=' + encodeURIComponent(JSON.stringify([[['lcxiM', JSON.stringify(data), null, 'generic']]])) +
       '&at=' + encodeURIComponent(g.SNlM0e) + '&'
     const q = new URLSearchParams({ rpcids: 'lcxiM', 'source-path': location.pathname, 'f.sid': g.FdrFJe, bl: g.cfb2h, pageId: 'none', rt: 'c' })
-    const r = await fetch(location.origin + g.eptZe + 'data/batchexecute?' + q, { method: 'POST', credentials: 'include',
-      headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body })
-    const line = (await r.text()).split('\n').find(l => l.includes('"wrb.fr"'))
-    if (!line) throw new Error('answer ' + r.status + ' without wrb.fr')
-    return JSON.parse(JSON.parse(line)[0][2])
+    // One request that fails, of the many a count makes, is asked again: the
+    // network drops for a moment, Google answers busy.
+    for (let wait = 1000; ; wait *= 2) {
+      try {
+        const r = await fetch(location.origin + g.eptZe + 'data/batchexecute?' + q, { method: 'POST', credentials: 'include',
+          headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body })
+        const line = (await r.text()).split('\n').find(l => l.includes('"wrb.fr"'))
+        if (!line) throw new Error('answer ' + r.status + ' without wrb.fr')
+        return JSON.parse(JSON.parse(line)[0][2])
+      } catch (e) {
+        if (wait > 16000) throw e
+        await new Promise(done => setTimeout(done, wait))
+      }
+    }
   }
   const years = {}
   let token = null, pages = 0
