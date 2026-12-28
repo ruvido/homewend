@@ -216,9 +216,29 @@ func (s *Session) drive(ctx context.Context, flags []string, open chromedp.Actio
 	p.ctx, p.cancel = tabCtx, func() { cancelTab(); cancelRoot(); cancelAlloc() }
 	if err := chromedp.Run(p.ctx, open); err != nil {
 		p.Close()
-		return nil, err
+		return nil, unreached(err)
 	}
 	return p, nil
+}
+
+// ErrUnreached means the network failed before the page answered: trying
+// again later cures it.
+var ErrUnreached = errors.New("the page could not be reached")
+
+// unreached is err, as ErrUnreached when the browser says the network failed.
+// It says so in words alone, "net::ERR_NAME_NOT_RESOLVED"; a load given up, a
+// page refused or a bad certificate is not the network's.
+func unreached(err error) error {
+	_, code, ok := strings.Cut(err.Error(), "net::ERR_")
+	if !ok {
+		return err
+	}
+	for _, other := range []string{"ABORTED", "BLOCKED", "CERT_", "SSL_", "UNSAFE_", "INVALID_", "TOO_MANY_REDIRECTS"} {
+		if strings.HasPrefix(code, other) {
+			return err
+		}
+	}
+	return fmt.Errorf("%w: %w", ErrUnreached, err)
 }
 
 // browserStart is how long a browser just started is waited for: a cold

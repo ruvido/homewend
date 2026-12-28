@@ -5,6 +5,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -64,5 +65,29 @@ func TestHiddenPageStillStartsItsDownload(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(landing); len(files) != 1 {
 		t.Errorf("%d files landed", len(files))
+	}
+}
+
+// A page the network does not reach is told from any other failure, by
+// either way of opening one: whoever waits for it tries again.
+func TestAPageOutOfReachIsTheNetworks(t *testing.T) {
+	if _, err := findBrowser(); err != nil {
+		t.Skip("no Chromium-based browser here")
+	}
+	sess, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	for name, open := range map[string]func(context.Context, string) (*Page, error){"Headless": sess.Headless, "Glimpse": sess.Glimpse} {
+		if _, err := open(ctx, gone.URL); !errors.Is(err, ErrUnreached) {
+			t.Errorf("%s: %v; want ErrUnreached", name, err)
+		}
+	}
+	if err := unreached(errors.New("net::ERR_ABORTED")); errors.Is(err, ErrUnreached) {
+		t.Error("a load given up is not the network's")
 	}
 }

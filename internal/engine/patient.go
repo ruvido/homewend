@@ -11,6 +11,7 @@ import (
 
 	"github.com/ruvido/homewend/internal/download"
 	"github.com/ruvido/homewend/internal/progress"
+	"github.com/ruvido/homewend/internal/session"
 )
 
 // Patiently runs fn again for as long as it fails on the network, with a
@@ -37,10 +38,11 @@ func Patiently(ctx context.Context, emit progress.Func, fn func() error) error {
 }
 
 // transient reports whether err came from the network: a connection that
-// failed, timed out or was reset, or a part that stopped bringing bytes.
+// failed, timed out or was reset, a page the browser could not reach, or a
+// part that stopped bringing bytes.
 func transient(err error) bool {
 	var netErr net.Error
-	return errors.As(err, &netErr) || errors.Is(err, download.ErrIncomplete)
+	return errors.As(err, &netErr) || errors.Is(err, download.ErrIncomplete) || errors.Is(err, session.ErrUnreached)
 }
 
 // after is time.After, replaced in tests.
