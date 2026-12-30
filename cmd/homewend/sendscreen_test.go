@@ -97,7 +97,7 @@ func TestWhatGoesIsChosen(t *testing.T) {
 					t.Errorf("%s %v: %d columns: %q", when, size, w, ansi.Strip(line))
 				}
 			}
-			if all := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(all, "│ "+signCursor+"  ") {
+			if all := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(all, "│ "+signCursor+" ") {
 				t.Errorf("%s %v: no cursor in\n%s", when, size, all)
 			}
 		}

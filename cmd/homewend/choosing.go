@@ -442,20 +442,15 @@ func (c *choosing) name(group int) string {
 	return fmt.Sprintf(text["pick top"], engine.TopName(c.look.Dir()))
 }
 
-// mark is a tick: whole, in part, none. A filled box, as in the window; in
-// brackets where there are no colours.
+// mark is a tick: whole, in part, none; the signs of every other screen.
 func (l look) mark(n, of int) string {
-	sign, colour := "✓", okColour
 	switch {
 	case n == 0:
-		sign, colour = " ", faintColour
+		return l.paint("·", mutedColour, false)
 	case n < of:
-		sign, colour = "–", warnColour
+		return l.paint("–", warnColour, true)
 	}
-	if !l.on {
-		return "[" + sign + "]"
-	}
-	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#000000")).Background(colour).Render(" " + sign + " ")
+	return l.paint(signDone, okColour, true)
 }
 
 // window is the part of n rows shown so that at is among them.
