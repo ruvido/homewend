@@ -23,9 +23,8 @@ const Computer = "computer"
 // the window that answers it: kept in a file, its hash alone, and only for
 // computers.
 type computerCode struct {
-	Code    string    `json:"code"` // SHA-256, hex
-	Profile string    `json:"profile"`
-	Until   time.Time `json:"until"`
+	Code    string `json:"code"` // SHA-256, hex
+	Profile string `json:"profile"`
 }
 
 func computerCodePath() (string, error) {
@@ -34,7 +33,8 @@ func computerCodePath() (string, error) {
 }
 
 // StartComputerPairing makes the code another computer sends to pair, for
-// profile. The one before is forgotten.
+// profile: good once, and until another is made. It has no time of its own,
+// as it is on no screen for others to read, unlike a phone's QR.
 func StartComputerPairing(profile string) (string, error) {
 	if err := CheckProfile(profile); err != nil {
 		return "", err
@@ -44,7 +44,7 @@ func StartComputerPairing(profile string) (string, error) {
 		return "", err
 	}
 	code := rand.Text()
-	return code, writeJSONAs(path, computerCode{Code: hashText(code), Profile: profile, Until: time.Now().Add(codeLife)}, 0o600)
+	return code, writeJSONAs(path, computerCode{Code: hashText(code), Profile: profile}, 0o600)
 }
 
 // takeComputerCode is the profile that code was made for, once, and an id
@@ -57,7 +57,7 @@ func takeComputerCode(code string) (profile, id string, ok bool) {
 		return "", "", false
 	}
 	c, err := readJSON[computerCode](path)
-	if err != nil || c.Code == "" || !time.Now().Before(c.Until) || subtle.ConstantTimeCompare([]byte(hashText(code)), []byte(c.Code)) != 1 {
+	if err != nil || c.Code == "" || subtle.ConstantTimeCompare([]byte(hashText(code)), []byte(c.Code)) != 1 {
 		return "", "", false
 	}
 	// Not taken away, it could be used twice.

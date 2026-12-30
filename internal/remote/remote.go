@@ -28,8 +28,8 @@ import (
 var (
 	// ErrBadPairing is a text that is no pairing's.
 	ErrBadPairing = errors.New("this is not a pairing text of Homewend")
-	// ErrBadCode is a code the library does not take: used, or too old.
-	ErrBadCode = errors.New("the pairing code was used already, or is too old")
+	// ErrBadCode is a code the library does not take: used, or not the last made.
+	ErrBadCode = errors.New("the pairing code was used already, or a newer one was made")
 	// ErrNotPaired is a library that no longer knows this computer.
 	ErrNotPaired = errors.New("the library no longer knows this computer")
 	// ErrNoSpace is the library's disk full.

@@ -61,7 +61,7 @@ Usage:
   homewend pair TEXT [--name LIBRARY] [--host HOST:PORT]
 
 On the computer with the library, with Homewend open, it shows a text, good
-once and for five minutes. On the computer with the photos, given that text,
+once. On the computer with the photos, given that text,
 it pairs the two and keeps it. From then on: homewend import DIR
 
 With a library of its own too, or paired with more than one, that computer
@@ -477,7 +477,7 @@ Examples:
 	"away":              "The library does not answer: trying again",
 	"result sent":       "%s sent, %s, to %s",
 	"result sent dry":   "%s to send, %s, to %s",
-	"pair text":         "On the computer with the photos, within five minutes, run:",
+	"pair text":         "On the computer with the photos, run:",
 	"paired":            "Paired with **%s**, for %s's photos",
 	"after pair":        "to send photos, run: **homewend import DIR --to %s**",
 	"after pair only":   "to send photos, run: **homewend import DIR**",
@@ -488,7 +488,7 @@ Examples:
 	"to no zips hint":   "import them on the computer with the library",
 	"bad pairing":       "this is not a pairing text of Homewend",
 	"bad pairing hint":  "it begins with homewend://pair and goes between quotes: its & would end the command",
-	"used pairing":      "the pairing text was used already, or is older than five minutes",
+	"used pairing":      "the pairing text was used already, or a newer one was made",
 	"used pairing hint": "to pair, run **homewend pair** on the computer with the library",
 	"old library":       "the library's Homewend is too old to pair with a computer",
 	"old library hint":  "update it, then pair again",
