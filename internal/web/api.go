@@ -444,7 +444,7 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 				return
 			}
 			cacheFor(w, kept)
-			http.ServeFile(w, r, file)
+			sendFile(w, r, file)
 		})
 	}
 	mux.HandleFunc("GET /api/original/{hash}", func(w http.ResponseWriter, r *http.Request) {
@@ -453,7 +453,7 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 			reply(w, nil, err)
 			return
 		}
-		http.ServeFile(w, r, path)
+		sendFile(w, r, path)
 	})
 	// Where a photo is on disk, for the shell to show it in the file manager.
 	mux.HandleFunc("GET /api/path/{hash}", func(w http.ResponseWriter, r *http.Request) {
@@ -654,7 +654,7 @@ func apiRoutes(jobs *engine.Jobs, importing *engine.Importing, phones func() *ph
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-cache")
-		http.ServeFile(w, r, path)
+		sendFile(w, r, path)
 	})
 	mux.HandleFunc("GET /api/import", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, importing.State(), nil)

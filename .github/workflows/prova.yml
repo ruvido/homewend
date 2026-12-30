@@ -1,0 +1,24 @@
+name: prova
+on: push
+permissions:
+  contents: read
+jobs:
+  prova:
+    strategy:
+      matrix:
+        how: [before, after]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - if: matrix.how == 'before'
+        run: git checkout 615f9a3e -- internal
+      - shell: bash
+        run: |
+          export TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP"
+          go test ./internal/web -run TestAFloodIsAnswered -count=40 > out.txt 2>&1 || true
+          echo "RESULT failed runs: $(grep -c -- '--- FAIL' out.txt)"; grep -E 'phone_library_test|^ok|^FAIL|panic|left open' out.txt | cut -c1-150 | sort | uniq -c | tail -12
