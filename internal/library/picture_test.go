@@ -112,6 +112,7 @@ func appPreview(t *testing.T, seed int, x0, y0, x1, y1 float64) []byte {
 // compressed again, cropped as the app framed it, turned; never another
 // photo of the same name.
 func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 1))
 	write(t, dir, "other/DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 2))
@@ -185,6 +186,7 @@ func TestAPreviewIsOfItsOriginalByItsPicture(t *testing.T) {
 // A camera's small picture that is not the photo (cut short, or dark at its
 // bars) does not decide: the pictures themselves do.
 func TestAPoorThumbnailIsNotTheLastWord(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "DSCF0001.JPG", misthumbed(t, "2013:08:15 12:00:00", 1, 2))
 	write(t, dir, "preview.jpg", appPreview(t, 1, 0, 0, 1, 1))
@@ -197,6 +199,7 @@ func TestAPoorThumbnailIsNotTheLastWord(t *testing.T) {
 // A picture seen once, whole or framed, is not seen again while its file
 // is the same: a look again costs nothing more.
 func TestAPictureIsSeenOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "DSCF0001.JPG", cameraPhoto(t, "2013:08:15 12:00:00", 1))
 	path := filepath.Join(dir, "DSCF0001.JPG")

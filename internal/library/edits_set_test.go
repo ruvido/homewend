@@ -16,6 +16,7 @@ import (
 // An edit made in the window is kept, read back and shown; removed, the
 // photo's own turn is drawn again; one this program cannot draw is refused.
 func TestEditsSetInTheWindow(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestEditsSetInTheWindow(t *testing.T) {
 // A preset on a selection sets the tools, keeps each crop and the computer's
 // turn, says what was there to put back, and leaves a video alone.
 func TestAPresetOnASelection(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +122,7 @@ func TestAPresetOnASelection(t *testing.T) {
 // Every edit given is a version, unless it draws as the last; none is not
 // one. A catalog from before versions starts them from the edits it has.
 func TestVersions(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	c, err := OpenCatalog(path)
 	if err != nil {

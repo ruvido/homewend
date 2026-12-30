@@ -43,6 +43,7 @@ func cameraCard(t *testing.T) string {
 }
 
 func TestAFolderListsItsMediaAndWhatElseIsThere(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
@@ -58,6 +59,7 @@ func TestAFolderListsItsMediaAndWhatElseIsThere(t *testing.T) {
 }
 
 func TestThePlanCountsByYearAndFindsWhatIsAlreadyThere(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	// The library already holds the photo of 2026, under another name.
 	lib := t.TempDir()
@@ -105,6 +107,7 @@ func TestThePlanCountsByYearAndFindsWhatIsAlreadyThere(t *testing.T) {
 }
 
 func TestAnEmptyLibraryTakesEverything(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
@@ -121,6 +124,7 @@ func TestAnEmptyLibraryTakesEverything(t *testing.T) {
 
 // A card with one damaged file still says what the rest holds.
 func TestAFileThatCannotBeReadIsPassedOver(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every file")
 	}
@@ -151,6 +155,7 @@ func TestAFileThatCannotBeReadIsPassedOver(t *testing.T) {
 // A folder copied out of a Takeout is not read by Takeout's rules: a folder
 // named for a year is not a date.
 func TestAFolderNameIsNotADate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "Photos from 2019/IMG_1.jpg", []byte("no camera date"))
 	folder, err := ReadFolder(context.Background(), dir, nil, nil)
@@ -170,6 +175,7 @@ func TestAFolderNameIsNotADate(t *testing.T) {
 
 // Looking at the library before an import writes nothing into it.
 func TestTheCatalogIsOnlyRead(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	catalog, err := OpenCatalog(path)
 	if err != nil {
@@ -213,6 +219,7 @@ func TestTheCatalogIsOnlyRead(t *testing.T) {
 // file's content is taken from the first look while it has not changed.
 // The files are listed with their camera's dates.
 func TestASecondLookReadsNothingAgain(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	folder, err := ReadFolder(context.Background(), card, nil, nil)
 	if err != nil {
@@ -254,6 +261,7 @@ func TestASecondLookReadsNothingAgain(t *testing.T) {
 
 // What stays out is named ten at most; the rest are counted.
 func TestWhatStaysOutIsNamedTenAtMost(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for i := range 12 {
 		write(t, dir, fmt.Sprintf("doc%02d.pdf", i), []byte("not a photo"))
@@ -273,6 +281,7 @@ func TestWhatStaysOutIsNamedTenAtMost(t *testing.T) {
 // unread, two files of the folder of a size for twins by their ends; both
 // are said estimated.
 func TestALookReadsOnlyWhatCouldBeAnother(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/alone.jpg", exifPhoto("2026:08:15 18:23:12", "a photo no other is"))
 	write(t, card, "DCIM/in.jpg", exifPhoto("2026:08:16 10:00:00", "in the library"))
@@ -335,6 +344,7 @@ func TestALookReadsOnlyWhatCouldBeAnother(t *testing.T) {
 // What a look guessed is not kept for the next: after the copy, a look
 // again, as for dates given, finds the photos in the library.
 func TestALookAfterTheCopyFindsThePhotosIn(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -367,6 +377,7 @@ func TestALookAfterTheCopyFindsThePhotosIn(t *testing.T) {
 // app's preview, still has its camera's date: a folder of them is photos,
 // not unsure.
 func TestAGlancedPhotoKeepsItsCameraDate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "fuji-x100/DSCF0001.JPG", exifPhoto("2012:06:07 11:49:05", "one"))
 	path := filepath.Join(dir, "fuji-x100", "DSCF0001.JPG")

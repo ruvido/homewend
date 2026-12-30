@@ -16,6 +16,7 @@ import (
 // An older catalog kept Google's dates as instants in UTC: opened, they
 // become the clock of this computer's zone, once, with a copy kept first.
 func TestAnOlderCatalogsGoogleDatesBecomeClocks(t *testing.T) {
+	t.Parallel()
 	instant := time.Date(2019, 12, 31, 23, 30, 0, 0, time.UTC)
 	path := older(t, 0, fmt.Sprintf(`INSERT INTO photos (hash, path, name, bytes, taken, source, kind, origin) VALUES
 		('g', '2019/12/a.jpg', 'a.jpg', 1, %[1]d, 'sidecar', '', ''), ('e', '2019/12/b.jpg', 'b.jpg', 1, %[1]d, 'exif', '', '')`, instant.Unix()))
@@ -49,6 +50,7 @@ func TestAnOlderCatalogsGoogleDatesBecomeClocks(t *testing.T) {
 // A download keeps Google's date as the clock its folder is chosen by, and
 // a date read back from the catalog is not moved a second time.
 func TestGooglesDateIsKeptAsItsFoldersClock(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Photos from 2019/IMG_1.jpg", []byte("a photo"))
 	// 22:30 UTC on 31 December is 23:30 in Rome: still 2019.
@@ -145,6 +147,7 @@ func TestAnOlderCatalogOpenedManyTimesAtOnceTurnsOnce(t *testing.T) {
 // The one statement that turns an older catalog gives each instant what
 // asClock gives it: across summer time, and at the very second it changes.
 func TestTheOffsetsAreAsClocksAre(t *testing.T) {
+	t.Parallel()
 	rome, err := time.LoadLocation("Europe/Rome")
 	if err != nil {
 		t.Skip(err)

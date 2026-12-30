@@ -151,6 +151,7 @@ func (l *trashing) isErased(k Key) {
 // A photo put in the Trash has its file there, with what goes with it;
 // restored, back where it was; emptied, nowhere, and nothing else is touched.
 func TestAPhotoGoesInTheTrashAndOut(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b := l.add("ron/2024/01/a.jpg", "a photo"), l.add("ron/2024/01/b.jpg", "another")
 	write(t, l.root, "ron/2024/01/a.jpg.xmp", []byte("date"))
@@ -197,6 +198,7 @@ func TestAPhotoGoesInTheTrashAndOut(t *testing.T) {
 // Only what was shown is emptied: one put in the Trash meanwhile stays, and
 // one restored meanwhile.
 func TestEmptyTakesOnlyWhatWasShown(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third")
 	l.trash(a, d)
@@ -213,6 +215,7 @@ func TestEmptyTakesOnlyWhatWasShown(t *testing.T) {
 // Restored, or changed, after Empty read it and before it claimed it: it is
 // not deleted, and neither is the last of a content that was to go with it.
 func TestAPhotoRestoredAsEmptyReads(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third")
 	l.add("ann/d.jpg", "a third")
@@ -239,6 +242,7 @@ func TestAPhotoRestoredAsEmptyReads(t *testing.T) {
 
 // A name taken meanwhile, in either direction: the other photo keeps it.
 func TestAPlaceTakenMeanwhile(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a := l.add("ron/a.jpg", "a photo")
 	l.trash(a)
@@ -261,6 +265,7 @@ func TestAPlaceTakenMeanwhile(t *testing.T) {
 // photo is known where its file is, whatever the person does; then it is where
 // it belongs with what goes with it.
 func TestAMoveKilledIsFinished(t *testing.T) {
+	t.Parallel()
 	const home, in = "ron/a.jpg", ".trash/ron/a.jpg"
 	for _, where := range []string{"not moved", "two names", "moved", "what goes with it moved", "recorded"} {
 		for _, then := range []string{"nothing", "restored", "put in the Trash", "emptied"} {
@@ -347,6 +352,7 @@ func (l *trashing) finish() {
 // A move whose folder is away is kept for when it is back, and its photo stays
 // in the Trash meanwhile; one whose file is an edit is not deleted.
 func TestAMoveOfAFolderAway(t *testing.T) {
+	t.Parallel()
 	for _, out := range []bool{false, true} {
 		l := newTrashing(t)
 		a := l.add("ron/a.jpg", "a photo")
@@ -395,6 +401,7 @@ func TestAMoveOfAFolderAway(t *testing.T) {
 
 // A live photo whose place another file took is missing, in transit or not.
 func TestAnotherFileInAPlaceInTransit(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a := l.add("ron/a.jpg", "a photo")
 	l.trash(a)
@@ -411,6 +418,7 @@ func TestAnotherFileInAPlaceInTransit(t *testing.T) {
 
 // A folder of the Trash's own that is a link is not gone through.
 func TestALinkInTheTrash(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a := l.add("ron/a.jpg", "a photo")
 	l.trash(a)
@@ -428,6 +436,7 @@ func TestALinkInTheTrash(t *testing.T) {
 // An Empty killed after its claim is finished, the file deleted or not yet,
 // or edited since; one whose file is now a link is back in the Trash, untouched.
 func TestAnEmptyKilledIsFinished(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d, e := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third"), l.add("ron/e.jpg", "a fourth")
 	l.trash(a, b, d, e)
@@ -457,6 +466,7 @@ func TestAnEmptyKilledIsFinished(t *testing.T) {
 // An older program puts a file that comes in at an emptied photo's place: the
 // next Empty deletes it, when it is the photo.
 func TestAnOlderProgramsFileOfAnEmptiedPhoto(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third")
 	l.trash(a, b, d)
@@ -475,6 +485,7 @@ func TestAnOlderProgramsFileOfAnEmptiedPhoto(t *testing.T) {
 
 // What one does to a photo two libraries have is never done to the other's.
 func TestTheOthersPhotoIsNotTouched(t *testing.T) {
+	t.Parallel()
 	const content = "a photo of two"
 	for name, do := range map[string]func(l *trashing, rons, anns Key){
 		"one file": func(l *trashing, rons, anns Key) {
@@ -609,6 +620,7 @@ func TestTheOthersPhotoIsNotTouched(t *testing.T) {
 
 // What is not surely the photo's own file is left where it is.
 func TestAFileNotItsOwnIsLeft(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	for name, set := range map[string]func(l *trashing) (file string){
 		"another file in its place": func(l *trashing) string {
@@ -671,6 +683,7 @@ func TestAFileNotItsOwnIsLeft(t *testing.T) {
 // A file gone is deleted for good only where the folder that should hold it is
 // there to say so: one only away, a disk or a mount of it, is still the photo's.
 func TestAFileGoneAlready(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d := l.add("ron/a.jpg", "a photo"), l.add("ann/b.jpg", "another"), l.add("ron/d.jpg", "a third")
 	os.Remove(under(l.root, "ron/a.jpg"))
@@ -736,6 +749,7 @@ func TestAFileGoneAlready(t *testing.T) {
 // Its names in its albums go with it, and no other's: not another photo's,
 // nor the album of another library.
 func TestAnAlbumsNamesGoToo(t *testing.T) {
+	t.Parallel()
 	for _, links := range []bool{true, false} {
 		l := newTrashing(t)
 		a, b := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "b photo")
@@ -795,6 +809,7 @@ func TestTheTrashOfADiskWithNoHardLinks(t *testing.T) {
 // Where nothing can be written nothing is lost: what could not be moved or
 // deleted is still recorded where it is, in the Trash.
 func TestAFolderThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		t.Skip("a mode takes no one's writing away")
 	}
@@ -847,6 +862,7 @@ func TestAFolderThatCannotBeWritten(t *testing.T) {
 // An emptied photo is skipped by a Takeout and by a card, and comes back only
 // asked for by name; its mark was kept as a photo kept out keeps it.
 func TestAnEmptiedPhotoIsSkipped(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	takeout, card := t.TempDir(), t.TempDir()
 	write(t, takeout, "Takeout/Google Photos/Photos from 2019/A.jpg", []byte("a photo"))
@@ -919,6 +935,7 @@ func TestAnEmptiedPhotoIsSkipped(t *testing.T) {
 // What was deleted from the Trash came: an export's count says it is here, and
 // the Trash's folder is not walked.
 func TestAnExportsCountKnowsTheTrash(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "2019/07/a.jpg", []byte("a"))
 	write(t, dir, ".trash/ron/b.jpg", []byte("b"))
@@ -935,6 +952,7 @@ func TestAnExportsCountKnowsTheTrash(t *testing.T) {
 // An older program leaves the files where they are: one it restored is brought
 // home, one it put in the Trash goes in, at the next look, Empty's too.
 func TestAnOlderProgramsTrash(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another")
 	l.trash(a)
@@ -962,6 +980,7 @@ func TestAnOlderProgramsTrash(t *testing.T) {
 // A library from before profiles is moved into them, its Trash and what was
 // emptied from it too.
 func TestAnOldLibrarysTrashFolder(t *testing.T) {
+	t.Parallel()
 	root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "a photo", "2019/07/b.jpg": "another"})
 	l := &trashing{t, root, c}
 	os.MkdirAll(filepath.Join(root, WorkDir), 0o755)
@@ -1001,6 +1020,7 @@ func TestAnOldLibrarysTrashFolder(t *testing.T) {
 // photo: each is in the library, or in the Trash, with its file, or was
 // emptied, and then is in nobody's way.
 func TestKilledAtAnyMoment(t *testing.T) {
+	t.Parallel()
 	const photos = 30
 	if root := os.Getenv("HOMEWEND_TEST_TRASH"); root != "" {
 		c, err := OpenCatalog(filepath.Join(root, WorkDir, "catalog.db"))
@@ -1076,6 +1096,7 @@ func TestKilledAtAnyMoment(t *testing.T) {
 // Empty reads with nothing held and takes the library's turn for a few photos
 // at a time: what others place waits for no whole Trash.
 func TestEmptyTakesItsTurnForAFew(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	var keys []Key
 	for i := range 2*fewErased + 1 {
@@ -1118,6 +1139,7 @@ func TestEmptyTakesItsTurnForAFew(t *testing.T) {
 // A library from before profiles, its photo killed on its way to the Trash and
 // another library's hard-linked to it: its only file is not cleared away.
 func TestAnOldPhotoInTransitKeepsItsFile(t *testing.T) {
+	t.Parallel()
 	for _, moved := range []bool{false, true} {
 		root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "a photo"})
 		l := &trashing{t, root, c}
@@ -1151,6 +1173,7 @@ func TestAnOldPhotoInTransitKeepsItsFile(t *testing.T) {
 // The look at the whole library finishes the journal before it picks what to
 // move: a photo restored on its way in is home after one look.
 func TestALookFinishesTheJournalFirst(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a := l.add("ron/a.jpg", "a photo")
 	if err := keepMoves(l.root, []transit{{a, "ron/a.jpg", ".trash/ron/a.jpg"}}); err != nil {
@@ -1165,6 +1188,7 @@ func TestALookFinishesTheJournalFirst(t *testing.T) {
 // What a journal says is recorded only when the file is the photo's, and no
 // other photo's; an entry of a photo forgotten or filed elsewhere is dropped.
 func TestAJournalIsNotBelieved(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d, e := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third"), l.add("ron/e.jpg", "a fourth")
 	l.mark(true, a)
@@ -1204,6 +1228,7 @@ func TestAJournalIsNotBelieved(t *testing.T) {
 // A journal that does not read is set aside and the turn goes on; the look at
 // the whole library finds what it held.
 func TestAJournalThatDoesNotRead(t *testing.T) {
+	t.Parallel()
 	for _, bytes := range []string{"", "{}", `[{"hash":"ab`} {
 		l := newTrashing(t)
 		a, b, d := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third")
@@ -1232,6 +1257,7 @@ func TestAJournalThatDoesNotRead(t *testing.T) {
 // put it in the Trash's folder at its own path: the person deleted it. Not
 // moved yet, at another photo's path, or where one deleted for good was, it stays.
 func TestAnEditedPhotoIsEmptied(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, b, d := l.add("ron/a.jpg", "a photo"), l.add("ron/b.jpg", "another"), l.add("ron/d.jpg", "a third")
 	l.trash(a, d)
@@ -1261,6 +1287,7 @@ func TestAnEditedPhotoIsEmptied(t *testing.T) {
 // that is another photo's, holding the same bytes as the edit, stays; a copy
 // of the photo as it came goes.
 func TestTheAlbumOfAnEditedPhoto(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a, q := l.add("ron/a.jpg", "a photo"), l.add("ron/q.jpg", "a photo, edit")
 	for album, entries := range map[string]map[string]string{"Sea": {"a.jpg": "a photo", "q.jpg": "a photo, edit"}} {
@@ -1285,6 +1312,7 @@ func TestTheAlbumOfAnEditedPhoto(t *testing.T) {
 // Where another photo's path differs from an edited one's only in capitals,
 // nothing tells whose the file is: it stays.
 func TestAnEditedPhotoAtAPathOfOtherCapitals(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	a := l.add("ron/a.jpg", "a photo")
 	l.trash(a)
@@ -1299,6 +1327,7 @@ func TestAnEditedPhotoAtAPathOfOtherCapitals(t *testing.T) {
 // One restored after the Empty was asked, and put back, is not deleted: told
 // in the library's turn, after it was read.
 func TestOneRestoredSinceIsLeft(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	k := l.add("ron/2020/01/a.jpg", "a")
 	l.trash(k)
@@ -1322,6 +1351,7 @@ func TestOneRestoredSinceIsLeft(t *testing.T) {
 // Only a photo of the library with its file there takes the turn for its
 // date: one in the Trash, or away, waits; one deleted for good is due no more.
 func TestDueDatesTakeTurnsOnlyForThoseThere(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	there, trashed, away, erased := l.add("ron/a.jpg", "a"), l.add("ron/b.jpg", "b"), l.add("ron/c.jpg", "c"), l.add("ron/d.jpg", "d")
 	l.trash(trashed, erased)

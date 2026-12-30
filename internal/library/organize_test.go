@@ -17,6 +17,7 @@ import (
 // is a way a naive organiser loses or duplicates a photograph.
 
 func TestSamePhotoInYearAndAlbumIsStoredOnce(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	photo := []byte("the same bytes")
 	write(t, src, "Photos from 2019/IMG_1.jpg", photo)
@@ -46,6 +47,7 @@ func TestSamePhotoInYearAndAlbumIsStoredOnce(t *testing.T) {
 // The sidecar holds what the photo often does not — description, place,
 // people — so it is kept with the photo's library path, never thrown away.
 func TestTheSidecarIsKeptBesideThePhotosPath(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Photos from 2019/IMG_1.jpg", []byte("a photo"))
 	sidecar(t, src, "Photos from 2019/IMG_1.jpg", 1562345678)
@@ -60,6 +62,7 @@ func TestTheSidecarIsKeptBesideThePhotosPath(t *testing.T) {
 // Google handed the 344 GB export the same 8.64 GB video twice, as two separate
 // parts, and said nothing about it. Content hashing is what catches that.
 func TestTheSameVideoDeliveredTwiceCostsSpaceOnce(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	video := []byte("one very large video")
 	write(t, src, "Photos from 2018/FXT28182.MOV", video)
@@ -82,6 +85,7 @@ func TestTheSameVideoDeliveredTwiceCostsSpaceOnce(t *testing.T) {
 // Two cameras both make IMG_0001.jpg. Same name, different picture: keeping one
 // would be losing the other.
 func TestSameNameDifferentPhotoKeepsBoth(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Photos from 2019/IMG_0001.jpg", []byte("from the phone"))
 	sidecar(t, src, "Photos from 2019/IMG_0001.jpg", 1562345678)
@@ -103,6 +107,7 @@ func TestSameNameDifferentPhotoKeepsBoth(t *testing.T) {
 // No sidecar, no EXIF: the year folder is Google's own filing, and it is better
 // than nothing — but the month is not known and the path says so.
 func TestNoSidecarNoExifFallsBackToTheYearFolder(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Photos from 2016/scan.png", []byte("not a jpeg, no exif here"))
 
@@ -123,6 +128,7 @@ func TestNoSidecarNoExifFallsBackToTheYearFolder(t *testing.T) {
 // Nothing at all: no sidecar, no EXIF, not even a year. The photo is kept and
 // the program says it does not know, rather than inventing a date.
 func TestNothingKnownIsPlacedAndAdmitted(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Untitled/mystery.png", []byte("no metadata anywhere"))
 
@@ -142,6 +148,7 @@ func TestNothingKnownIsPlacedAndAdmitted(t *testing.T) {
 // The sidecar wins over everything: it is Google's own answer, and it survives
 // files whose metadata was stripped on upload.
 func TestSidecarBeatsTheYearFolder(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	// Filed under 2019 by Takeout, but the sidecar says July 2007.
 	write(t, src, "Photos from 2019/old.jpg", []byte("scanned long after it was taken"))
@@ -162,6 +169,7 @@ func TestSidecarBeatsTheYearFolder(t *testing.T) {
 // A program that builds "<file>.supplemental-metadata.json" and stops there
 // misses exactly those, which are the files with the longest names.
 func TestTruncatedSidecarIsStillFound(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	name := "a-very-long-original-filename-from-a-messaging-app.jpg"
 	write(t, src, "Photos from 2019/"+name, []byte("photo"))
@@ -179,6 +187,7 @@ func TestTruncatedSidecarIsStillFound(t *testing.T) {
 // The modification time is the one source that is always available and always
 // wrong: Takeout stamps every file with the day it built the archive.
 func TestModificationTimeIsNeverUsedAsADate(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Untitled/no-metadata.png", []byte("mtime is today, the photo is not"))
 
@@ -191,6 +200,7 @@ func TestModificationTimeIsNeverUsedAsADate(t *testing.T) {
 // A run that stops between recording a photo and moving it must finish the
 // move next time, at the place it promised, and not file the photo twice.
 func TestAnInterruptedMoveIsFinishedWhereItWasPromised(t *testing.T) {
+	t.Parallel()
 	src := t.TempDir()
 	write(t, src, "Photos from 2019/IMG_1.jpg", []byte("the photo"))
 	sidecar(t, src, "Photos from 2019/IMG_1.jpg", 1562345678)
@@ -274,6 +284,7 @@ func mustExist(t *testing.T, path string) {
 // albums beside them; a photo another profile already holds is one file,
 // linked into the second profile where its date says.
 func TestProfilesShareOnePhoto(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
@@ -324,6 +335,7 @@ func mustHash(t *testing.T, path string) string {
 // A file that could not be placed leaves no record: one would read as a photo
 // deleted, and its phone's copy would never be taken again.
 func TestAPhotoNotPlacedIsNotRecorded(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		t.Skip("a mode takes no one's writing away")
 	}
@@ -362,6 +374,7 @@ func TestAPhotoNotPlacedIsNotRecorded(t *testing.T) {
 // A run killed after a photo has its name in the library and before its
 // record: the next records it there, once.
 func TestAPhotoPlacedAndNotRecordedIsRecorded(t *testing.T) {
+	t.Parallel()
 	src, root := t.TempDir(), t.TempDir()
 	write(t, src, "Photos from 2019/IMG_1.jpg", []byte("the photo"))
 	sidecar(t, src, "Photos from 2019/IMG_1.jpg", 1562345678)

@@ -95,6 +95,7 @@ const sea, lake = "0123456789abcdef0123456789abcdef", "ab"
 // An album is made, renamed by the later, and only made by one with no time;
 // one said twice is as once.
 func TestAnAlbumsName(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	dated(t, c, 3)
 	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called(" Sea "), false, 5000), record(2, lake, called("Lake"), false, noTime)},
@@ -118,6 +119,7 @@ func TestAnAlbumsName(t *testing.T) {
 // A gone album is gone for good: no name, member or import brings it back,
 // and its photos stay.
 func TestAGoneAlbumIsKept(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	k := Key{hashed(0), "ron"}
 	if err := c.addAlbum("Trip", k, "google/a"); err != nil {
@@ -153,6 +155,7 @@ func TestAGoneAlbumIsKept(t *testing.T) {
 // A record that is none is refused alone, and not told gone: the phone keeps
 // the album; a member of an album never made is told so; both of this call only.
 func TestBadAndGoneAlbums(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	long := strings.Repeat("a", 65)
 	a := albumsSay(t, c, "A", []AlbumRecord{
@@ -181,6 +184,7 @@ func sameMark(a, b Mark) bool {
 // A member is timed as a heart, said back as one, and never heard: the list
 // tells of it.
 func TestAMemberIsAMark(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	dated(t, c, 2)
 	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, noTime)}, joins(2, 0, sea, true, noTime), joins(3, 1, sea, true, noTime))
@@ -216,6 +220,7 @@ func heartOf(n int64, i int) MarkAction {
 
 // albums and marks together are 500 at most.
 func TestAtMost500Records(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	s, _ := c.Shelf("ron")
 	records := make([]AlbumRecord, 300)
@@ -238,6 +243,7 @@ func TestAtMost500Records(t *testing.T) {
 // accounts and folders, with the photos the window shows in them; a phone
 // takes one out, and an import again leaves it out.
 func TestImportedAlbums(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	dated(t, c, 3)
 	for _, in := range []struct {
@@ -277,6 +283,7 @@ func TestImportedAlbums(t *testing.T) {
 // The window reads the albums as the phone does: one made there, renamed,
 // emptied of a photo an import filed, or deleted, is so here too.
 func TestTheWindowSeesAPhonesAlbums(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	if err := c.addAlbum("Trip", Key{hashed(0), "ron"}, "google/a"); err != nil {
 		t.Fatal(err)
@@ -311,6 +318,7 @@ func TestTheWindowSeesAPhonesAlbums(t *testing.T) {
 
 // A call of albums alone on a shelf not named is another's, as one of marks.
 func TestAlbumsAloneOnNoShelf(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	a, err := c.Marks("ron", MarkQuestion{Install: "A", Albums: []AlbumRecord{record(1, sea, called("Sea"), false, 0)}}, time.Now())
 	if err != nil || !a.Other || a.Cursor != 0 {
@@ -324,6 +332,7 @@ func TestAlbumsAloneOnNoShelf(t *testing.T) {
 // A catalog of version 12 with albums opens as 13 with the same albums, in
 // the window and on the phone.
 func TestAlbumsOfACatalogBefore(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 2)
 	dated(t, c, 2)
 	for i, in := range []struct{ folder, account string }{{"Trip", "google/a"}, {"Loose", ""}} {
@@ -358,6 +367,7 @@ func TestAlbumsOfACatalogBefore(t *testing.T) {
 
 // A photo said to be in an album and since forgotten counts nowhere.
 func TestAForgottenMemberIsNotCounted(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, 0)}, joins(2, 0, sea, true, 0), joins(3, 1, sea, true, 0), joins(4, 2, sea, true, 0))
 	if err := c.TakeOut([]Key{{hashed(1), "ron"}}, false); err != nil {
@@ -378,6 +388,7 @@ func TestAForgottenMemberIsNotCounted(t *testing.T) {
 // each with its own photos; a photo both have, taken out of an album of one
 // account in both, is out once.
 func TestTwoLibrariesOneFolderName(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	addPhotos(t, c, "ann", 2)
 	addPhotos(t, c, "bo", 3)
@@ -407,6 +418,7 @@ func TestTwoLibrariesOneFolderName(t *testing.T) {
 // A catalog made at version 13 before the index of the photos no list has
 // still lists its albums.
 func TestAlbumsWithoutTheAwayIndex(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	albumsSay(t, c, "A", []AlbumRecord{record(1, sea, called("Sea"), false, 0)}, joins(2, 0, sea, true, 0), joins(3, 1, sea, true, 0))
 	if _, err := c.Mark(Trashed, []Key{{hashed(1), "ron"}}, true); err != nil {
@@ -435,6 +447,7 @@ func ron(i int) Key { return Key{hashed(i), "ron"} }
 // What the window does to albums a phone's list shows, as one of its own:
 // made, filled, emptied of one, moved, renamed and deleted; the photos stay.
 func TestTheWindowChangesAlbums(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	dated(t, c, 3)
 	ids := changed(t, c, AlbumChange{Name: called(" Sea "), In: []Key{ron(0), ron(1)}}, AlbumChange{Name: called("Lake")})
@@ -487,6 +500,7 @@ func TestTheWindowChangesAlbums(t *testing.T) {
 // An album an import made changes as any; one made for photos of two
 // libraries is made in both, and an empty one in each library shown.
 func TestTheWindowChangesAnImportsAlbum(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	addPhotos(t, c, "ann", 1)
 	dated(t, c, 2)
@@ -538,6 +552,7 @@ func covers(n int64, i int, id string, ago int64) MarkAction {
 // of two; once it leaves the album, the newest is again. An album not there
 // takes no cover.
 func TestAnAlbumsCover(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	dated(t, c, 3)
 	s := changed(t, c, AlbumChange{Name: called("Sea"), In: []Key{ron(0), ron(1), ron(2)}})[0]

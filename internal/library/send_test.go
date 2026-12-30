@@ -18,6 +18,7 @@ import (
 // Lightroom's catalogs are told, its photos go, its previews and the
 // catalog's own backups do not count.
 func TestLightroomIsRecognised(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{
 		"Lightroom/Main.lrcat", "Lightroom/Backups/2026-01-01/Main.lrcat", "Lightroom/Main Previews.lrdata/a.jpg",
@@ -198,6 +199,7 @@ func known(t *testing.T, root string) map[string]string {
 // A folder that travels is in the library as one imported beside it: its
 // albums, its dates, its marks, its edits and its words.
 func TestWhatTravelsIsWhatIsImported(t *testing.T) {
+	t.Parallel()
 	folders := map[string]func(t *testing.T) string{
 		"Aperture 1": func(t *testing.T) string {
 			lib := apertureLibrary(t)
@@ -251,6 +253,7 @@ func TestWhatTravelsIsWhatIsImported(t *testing.T) {
 // Photos that arrived with no word of them take their albums, their hearts
 // and their words after.
 func TestPhotosAlreadyThereAreTold(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	root := t.TempDir()
 	arrive(t, lib, root, true)
@@ -267,6 +270,7 @@ func TestPhotosAlreadyThereAreTold(t *testing.T) {
 }
 
 func TestABadCardIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, c := range []Card{{}, {Name: "../a.jpg"}, {Name: "a.jpg", Albums: []string{".."}}, {Name: "a.jpg", Albums: []string{"x/y"}},
 		{Name: "a.jpg", Source: "else"}, {Name: "a.jpg", Edit: "no edit"}, {Name: "a.jpg", More: []Card{{Name: "/etc"}}}} {
 		if c.Check() == nil {
@@ -283,6 +287,7 @@ func TestABadCardIsRefused(t *testing.T) {
 // A preview sent before is not asked for again, until its card says more, or
 // its photo is gone.
 func TestAPreviewLookedAtIsNotSentAgain(t *testing.T) {
+	t.Parallel()
 	dir, root := t.TempDir(), t.TempDir()
 	write(t, dir, "a.jpg", []byte("a"))
 	importCard(t, dir, root, false)

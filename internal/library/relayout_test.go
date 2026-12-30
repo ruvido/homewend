@@ -15,6 +15,7 @@ import (
 // source: the photo, its sidecar, its album; nothing is left behind and
 // nothing is copied.
 func TestAnOldLibraryMovesIntoItsProfile(t *testing.T) {
+	t.Parallel()
 	src, root := t.TempDir(), t.TempDir()
 	write(t, src, "Photos from 2019/IMG_1.jpg", []byte("a photo"))
 	sidecar(t, src, "Photos from 2019/IMG_1.jpg", 1562345678)
@@ -79,6 +80,7 @@ func TestAnOldLibraryMovesIntoItsProfile(t *testing.T) {
 // with its account's source and albums; one a library has already, imported
 // before the move, is that one.
 func TestAnOldLibraryMovesIntoTwoLibraries(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, WorkDir, "catalog.db")
 	if err := os.MkdirAll(filepath.Join(root, WorkDir), 0o755); err != nil {
@@ -162,6 +164,7 @@ func ronsAccount(source string) string {
 // A photo in the Trash is moved as the others are, its file is never cleared
 // away as another's second name, and nothing is left to move at every start.
 func TestAnOldLibrarysTrashKeepsItsFile(t *testing.T) {
+	t.Parallel()
 	root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "a photo"})
 	old := Key{Hash: hashes["2019/07/a.jpg"]}
 	if _, err := c.Mark(Trashed, []Key{old}, true); err != nil {
@@ -198,6 +201,7 @@ func TestAnOldLibrarysTrashKeepsItsFile(t *testing.T) {
 // archive, its turn, albums and sources; its file goes only when it is the
 // same, and never unrecorded.
 func TestAnOldPhotoImportedSinceIsOne(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{"a second name": "", "a copy": "the photo", "changed since": "another!!", "deleted since": "-"} {
 		t.Run(name, func(t *testing.T) {
 			root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "the photo"})
@@ -256,6 +260,7 @@ func TestAnOldPhotoImportedSinceIsOne(t *testing.T) {
 // A run killed between the photo's move and its record is finished by the
 // next: the file is found where it went.
 func TestAnOldPhotoMovedAndNotRecordedIsFound(t *testing.T) {
+	t.Parallel()
 	root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "the photo"})
 	write(t, root, "ron/2019/07/a.jpg", []byte("another of that name"))
 	if err := move(filepath.Join(root, "2019/07/a.jpg"), filepath.Join(root, "ron/2019/07/a-2.jpg")); err != nil {
@@ -272,6 +277,7 @@ func TestAnOldPhotoMovedAndNotRecordedIsFound(t *testing.T) {
 // The one path both layouts could have is the profile's, where there is one
 // of that name.
 func TestAProfileNamedMessaging(t *testing.T) {
+	t.Parallel()
 	root, c, hashes := relaying(t, map[string]string{"messaging/2019/07/a.jpg": "the photo"})
 	if err := Relayout(root, c, []string{"messaging"}, ronsAccount, "ron", time.UTC); err != nil {
 		t.Fatal(err)
@@ -283,6 +289,7 @@ func TestAProfileNamedMessaging(t *testing.T) {
 
 // A live photo and the same in its library's Trash are one live photo.
 func TestALivePhotoIsNotLeftInTheTrash(t *testing.T) {
+	t.Parallel()
 	for _, trashed := range []string{"", "ron"} {
 		root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "the photo"})
 		hash := hashes["2019/07/a.jpg"]
@@ -305,6 +312,7 @@ func TestALivePhotoIsNotLeftInTheTrash(t *testing.T) {
 // Moved and not recorded, then received again as a new photo: the two
 // records become one, with what each had.
 func TestAnOldPhotoReceivedAgainIsOne(t *testing.T) {
+	t.Parallel()
 	root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "the photo"})
 	hash := hashes["2019/07/a.jpg"]
 	c.Mark(Favorite, []Key{{Hash: hash}}, true)
@@ -326,6 +334,7 @@ func TestAnOldPhotoReceivedAgainIsOne(t *testing.T) {
 // A profile's folder, or a photo in it, that is a link to the old place: the
 // file is the only one, and stays.
 func TestTheOnlyFileReachedTwoWaysStays(t *testing.T) {
+	t.Parallel()
 	for name, link := range map[string][2]string{"the folder": {"../2019", "ron/2019"}, "the photo": {"../../../2019/07/a.jpg", "ron/2019/07/a.jpg"}} {
 		t.Run(name, func(t *testing.T) {
 			root, c, hashes := relaying(t, map[string]string{"2019/07/a.jpg": "the photo"})

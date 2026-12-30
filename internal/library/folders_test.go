@@ -85,6 +85,7 @@ func hiddenOf(t *testing.T, c *Catalog) []int {
 // time, and refused alone when its id or name is none; one gone comes back
 // with a name. The same id of two phones is two folders.
 func TestAPhonesFolders(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	a := foldersSay(t, c, pixel, "A", []FolderRecord{
 		folderRecord(1, "-42", called(" WhatsApp Images "), nil, false, 5000),
@@ -144,6 +145,7 @@ func TestAPhonesFolders(t *testing.T) {
 
 // Albums, folders and marks are 500 records a call together.
 func TestFolderRecordsAreCounted(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	s, _ := c.Shelf("ron")
 	q := MarkQuestion{Shelf: s.ID, Install: "A", Phone: pixel, Folders: make([]FolderRecord, 250), Marks: make([]MarkAction, 251)}
@@ -156,6 +158,7 @@ func TestFolderRecordsAreCounted(t *testing.T) {
 // says a hidden one, and nothing else brought it; gone, unpaired or shown
 // again, a folder hides nothing.
 func TestPhotosOfHiddenFolders(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 5)
 	c.Phones = PhoneSet{IDs: []string{pixel, tablet}, Names: []string{"Pixel", "Tablet"}}
 	broughtBy(t, c, PhoneSource+"Pixel", 0, 1, 2, 3, 4)
@@ -248,6 +251,7 @@ func TestPhotosOfHiddenFolders(t *testing.T) {
 // alone it is not there, its first photo brings it, its last in the Trash
 // takes it away. The phone reads all of its own, empty ones too.
 func TestAFolderWithNoPhotosIsNotListed(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	c.Phones = PhoneSet{IDs: []string{pixel}}
 	listed := func(want ...string) {
@@ -283,6 +287,7 @@ func TestAFolderWithNoPhotosIsNotListed(t *testing.T) {
 // The phone's list says each photo hidden, and the folders of the phone that
 // asks; a folder shown from the window changes its tag.
 func TestTheListSaysHidden(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	c.Phones = PhoneSet{IDs: []string{pixel, tablet}, Names: []string{"Pixel"}}
 	broughtBy(t, c, PhoneSource+"Pixel", 0, 1)
@@ -326,6 +331,7 @@ func TestTheListSaysHidden(t *testing.T) {
 
 // A library renamed takes its phones' folders with it.
 func TestFoldersFollowARename(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	c.Phones = PhoneSet{IDs: []string{pixel}}
 	foldersSay(t, c, pixel, "P", []FolderRecord{folderRecord(1, "1", called("Camera"), nil, false, 0)}, filed(2, 0, "1", true, 0))
@@ -342,6 +348,7 @@ func TestFoldersFollowARename(t *testing.T) {
 // backups older versions recorded so are the phone's once its first folder
 // is said, and an import after is not.
 func TestAnImportNamedLikeAPhone(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	c.Phones = PhoneSet{IDs: []string{pixel}, Names: []string{"Pixel"}}
 	broughtBy(t, c, LocalSource+"Pixel", 0, 1) // backed up by an older version
@@ -365,6 +372,7 @@ func TestAnImportNamedLikeAPhone(t *testing.T) {
 // A catalog whose phone said its folders before backups had their own
 // source moves them all the same, at the next backup or folder said.
 func TestBackupsMoveAfterFolders(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	broughtBy(t, c, LocalSource+"Pixel", 0, 1)
 	foldersSay(t, c, pixel, "P", []FolderRecord{folderRecord(1, "1", called("Screenshots"), yes(), false, 0)}, filed(2, 0, "1", true, 0))

@@ -17,6 +17,7 @@ const someBounds = "1.2744 1.2720 1.6659 2.0183 2.1397 2.5716"
 // A catalog of version 8 is given the negatives' table once, every row as
 // it was; one stopped halfway is as it was, and done again.
 func TestACatalogFromBeforeNegatives(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 3)
 	tell(t, c, "A", 0, act(1, true, 100), edited(2, bright, 50))
 	was := dumped(t, c)
@@ -68,6 +69,7 @@ func TestACatalogFromBeforeNegatives(t *testing.T) {
 // A negative printed is kept, listed, named to the phone, and back as it
 // came; a photo deleted for good takes its bounds with it.
 func TestNegatives(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	ks := []Key{{hashed(0), "ron"}, {hashed(1), "ron"}}
 	frame := [4]float64{0.1, 0.1, 0.9, 0.9}
@@ -133,6 +135,7 @@ func TestNegatives(t *testing.T) {
 // Shown as it came again, a photo keeps the person's own crop, and gets
 // back the one it had; printed again, it is cropped once.
 func TestUnprintKeepsThePersonsCrop(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	frame := [4]float64{0.1, 0.1, 0.9, 0.9}
 	k := Key{hashed(0), "ron"}

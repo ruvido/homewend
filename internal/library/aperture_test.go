@@ -76,6 +76,7 @@ func apertureLibrary(t *testing.T) string {
 }
 
 func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	f, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
@@ -108,6 +109,7 @@ func TestAnApertureLibraryIsReadAsApertureKeptIt(t *testing.T) {
 }
 
 func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	pictures := filepath.Dir(lib)
 	write(t, pictures, "loose.jpg", exifPhoto("2010:05:01 10:00:00", "a photo beside the library"))
@@ -130,6 +132,7 @@ func TestALibraryInsideTheFolderIsReadAsAperture(t *testing.T) {
 }
 
 func TestAPlainFolderIsNoApertureLibrary(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	write(t, card, "ApertureData.xml", plistOf(""))
 	if f, _ := ReadFolder(context.Background(), card, nil, nil); len(f.Apps) != 0 {
@@ -138,6 +141,7 @@ func TestAPlainFolderIsNoApertureLibrary(t *testing.T) {
 }
 
 func TestAnApertureLibraryComesInWholeAndKeepsItsFiles(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	root := t.TempDir()
 	done := importCard(t, lib, root, false)
@@ -173,6 +177,7 @@ func TestAnApertureLibraryComesInWholeAndKeepsItsFiles(t *testing.T) {
 }
 
 func TestPhotosAlreadyInTakeTheirAlbums(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	root := t.TempDir()
 	// The camera's photo brought in first from a plain folder, with no album.
@@ -194,6 +199,7 @@ func TestPhotosAlreadyInTakeTheirAlbums(t *testing.T) {
 }
 
 func TestADryRunDatesAsTheCopyDoes(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	f, err := ReadFolder(context.Background(), lib, nil, nil)
 	if err != nil {
@@ -214,6 +220,7 @@ func TestADryRunDatesAsTheCopyDoes(t *testing.T) {
 }
 
 func TestTheFileDateBeatsOnlyAGuess(t *testing.T) {
+	t.Parallel()
 	app := Capture{When: time.Date(2006, 1, 1, 0, 0, 0, 0, time.UTC), Source: FromApp}
 	camera := time.Date(2007, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -235,6 +242,7 @@ func TestTheFileDateBeatsOnlyAGuess(t *testing.T) {
 }
 
 func TestTwoLibrariesOfOneNameKeepApart(t *testing.T) {
+	t.Parallel()
 	a, b := apertureLibrary(t), apertureLibrary(t)
 	write(t, b, "ApertureData.xml", plistOf(`<key>List of Albums</key><array></array>`))
 	if apertureKept(a) == apertureKept(b) {
@@ -243,6 +251,7 @@ func TestTwoLibrariesOfOneNameKeepApart(t *testing.T) {
 }
 
 func TestAKeptFileThatCannotBeReadIsPassedOver(t *testing.T) {
+	t.Parallel()
 	// A mode of 0 hides nothing from root, nor on Windows, which keeps no
 	// such bits.
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
@@ -261,6 +270,7 @@ func TestAKeptFileThatCannotBeReadIsPassedOver(t *testing.T) {
 }
 
 func TestTwoPhotosOfOneNameAreBothInTheAlbum(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write(t, root, "a/IMG_0001.JPG", []byte("one camera's"))
 	write(t, root, "b/IMG_0001.JPG", []byte("another's"))
@@ -277,6 +287,7 @@ func TestTwoPhotosOfOneNameAreBothInTheAlbum(t *testing.T) {
 }
 
 func TestApertureMastersAreOneGroup(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	write(t, lib, "Masters/2010/01/01/a.jpg", exifPhoto("2010:01:01 10:00:00", "a"))
 	write(t, lib, "Masters/2010/01/02/b.jpg", exifPhoto("2010:01:02 10:00:00", "b"))
@@ -302,6 +313,7 @@ func TestApertureMastersAreOneGroup(t *testing.T) {
 // EXIF or edits below do not count, and a control character in them, which
 // a strict reader refuses, does not lose the photo its date.
 func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
+	t.Parallel()
 	data := plistOf(`<key>RKImageAdjustments</key><array><dict><key>uuid</key><string>an-edit</string></dict></array>
 <key>exifProperties</key><dict><key>imageDate</key><date>1999-01-01T00:00:00Z</date><key>Maker</key><string>` + "\x01" + `</string></dict>
 <key>isOriginalVersion</key><true/>
@@ -337,6 +349,7 @@ func TestAVersionIsReadByItsOwnKeys(t *testing.T) {
 // beside the rating, and no flag, which Aperture 2 did not have. The rating
 // and the rotation are set here; that library's are all 0.
 func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
+	t.Parallel()
 	data := plistOf(`<key>RKImageAdjustments</key><array><dict><key>imageOperationDictionary</key><dict>
 <key>RKImageOperationClassName</key><string>RKRawDecodeOperation</string><key>RKImageOperationName</key><string>RKRawDecodeOperation</string>
 <key>RKRawDecodeOperationRawOptions</key><dict><key>bamt</key><real>1</real></dict></dict>
@@ -379,6 +392,7 @@ func TestAnAperture2VersionIsReadByItsKeys(t *testing.T) {
 // Aperture 1 or 2 with one was at hand): an exposure of 0 EV changes
 // nothing, one of half a stop is kept to be drawn later.
 func TestAnAperture2ExposureOf0EVIsNoEdit(t *testing.T) {
+	t.Parallel()
 	for ev, unapplied := range map[string]bool{"0": false, "0.5": true} {
 		v, ok := apertureVersionOf(plistOf(`<key>RKImageAdjustments</key><array><dict><key>imageOperationDictionary</key><dict>
 <key>RKImageOperationClassName</key><string>RKExposureOperation</string><key>RKImageOperationName</key><string>RKExposureOperation</string>
@@ -393,6 +407,7 @@ func TestAnAperture2ExposureOf0EVIsNoEdit(t *testing.T) {
 
 // A stop asked for while a library is being read ends the read.
 func TestReadingALibraryStops(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := ReadFolder(ctx, apertureLibrary(t), nil, nil); !errors.Is(err, context.Canceled) {
@@ -401,6 +416,7 @@ func TestReadingALibraryStops(t *testing.T) {
 }
 
 func TestTheKeptFilesAreCountedOnceThePhotosAreIn(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -550,6 +566,7 @@ func aperture3Library(t *testing.T, dir string) string {
 // photo edited elsewhere). Another camera's photo of that name is not: the
 // preview of the original lost comes in.
 func TestAnOriginalIsKnownByItsSizeOrDate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lib := aperture3Library(t, dir)
 	db, err := sql.Open("sqlite", aperture3DB(lib))
@@ -616,6 +633,7 @@ func apertureCropData(t *testing.T, x, y, w, h float64) []byte {
 // itself, the library has its referenced originals outside: their previews
 // come in.
 func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
+	t.Parallel()
 	for _, whole := range []bool{false, true} {
 		t.Run(fmt.Sprint("the library itself: ", whole), func(t *testing.T) {
 			dir := t.TempDir()
@@ -752,6 +770,7 @@ func TestAnAperture3LibraryIsReadByItsDatabase(t *testing.T) {
 // Masters as photos with no record, its previews kept, the rest of the
 // folder as ever.
 func TestAnAperture3LibraryWithADamagedDatabase(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lib := aperture3Library(t, dir)
 	write(t, lib, "Database/apdb/Library.apdb", []byte("not a database"))
@@ -780,6 +799,7 @@ func TestAnAperture3LibraryWithADamagedDatabase(t *testing.T) {
 // iPhoto from 9.3 and Photos 1 keep their library in Aperture 3's
 // database: one is read as Aperture's is, and named by its own app.
 func TestAnIPhotoLibraryIsReadAsAperture3s(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"iPhoto Library.photolibrary", "Photos Library.photoslibrary"} {
 		dir := t.TempDir()
 		lib := filepath.Join(dir, name)
@@ -817,6 +837,7 @@ func TestAnIPhotoLibraryIsReadAsAperture3s(t *testing.T) {
 // file's own orientation; one rejected, archived. A version that says
 // nothing of them gives none.
 func TestAperturePhotosComeInWithTheirMarks(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	group := "Holidays.approject/2006-04-11 @ 092239 PM - 1.apimportgroup"
 	version := func(uuid, marks string) []byte {
@@ -864,6 +885,7 @@ func TestAperturePhotosComeInWithTheirMarks(t *testing.T) {
 // Aperture's adjustments are an edit's tools (apertureLook), on a picture of
 // 100 by 50 px, Partly when one on is none an edit has.
 func TestApertureAdjustmentsAreDrawnWhenAnEditCan(t *testing.T) {
+	t.Parallel()
 	crop := func(x, y, w, h float64) Adjustment {
 		return Adjustment{Name: "RKCropOperation", On: true, Inputs: map[string]any{"inputXOrigin": x, "inputYOrigin": y, "inputWidth": w, "inputHeight": h}}
 	}
@@ -972,6 +994,7 @@ func curvesOf(points map[string][][2]float64) map[string]any {
 // its curves, each channel's before that of all, then its levels, of light
 // encoded by 1/2.2; the first point of an even stretch is no end.
 func TestApertureTonesAreCurves(t *testing.T) {
+	t.Parallel()
 	levels := map[string]any{}
 	for _, channel := range []string{"RGB", "Red", "Green", "Blue"} {
 		for i, at := range []string{"Black", "Shadow", "Mid", "Hilight", "White"} {
@@ -1012,6 +1035,7 @@ func TestApertureTonesAreCurves(t *testing.T) {
 // A photo of an Aperture library met first as a plain file beside it takes
 // the marks of the library's copy, its twin.
 func TestATwinGivesItsMarks(t *testing.T) {
+	t.Parallel()
 	lib := apertureLibrary(t)
 	pictures := filepath.Dir(lib)
 	group := "Holidays.approject/2006-04-11 @ 092239 PM - 1.apimportgroup"
@@ -1062,6 +1086,7 @@ func oriented(t *testing.T, o uint16) []byte {
 // person's turn is left (measured on a library of 2013: a crop as long as
 // the sensor on a photo shown upright).
 func TestApertureAdjustmentsAreOfTheFileBeforeItsOrientation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "plain.jpg", oriented(t, 1))
 	write(t, dir, "upright.jpg", oriented(t, 8)) // shown a quarter anticlockwise

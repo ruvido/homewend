@@ -31,6 +31,7 @@ func putAll(t testing.TB, c *Catalog, photos ...Photo) {
 // A Live Photo is one photo of the lists and the counts, its still, which
 // names its video; what is not one stays two.
 func TestALivePhotoIsOnePhoto(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
 	putAll(t, c,
@@ -111,6 +112,7 @@ func TestALivePhotoIsOnePhoto(t *testing.T) {
 // A phone's list has a Live Photo once, the still, which names its video;
 // an older phone, which reads no "live", sees the photo alone.
 func TestAPhoneListsALivePhotoOnce(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
 	putAll(t, c, Photo{Hash: hashed(1), Path: "ron/2024/05/IMG_1.JPG", Taken: at}, Photo{Hash: hashed(2), Path: "ron/2024/05/IMG_1.MP4", Taken: at})
@@ -130,6 +132,7 @@ func TestAPhoneListsALivePhotoOnce(t *testing.T) {
 
 // A date given to a Live Photo is its video's too, here or by a phone.
 func TestALivePhotoTakesADateWhole(t *testing.T) {
+	t.Parallel()
 	l := newTrashing(t)
 	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
 	var still, video Key
@@ -197,6 +200,7 @@ func BenchmarkPageWithLive(b *testing.B) {
 // one of a pair an older program deletes leaves the other alone, and what it
 // puts in is its own photo.
 func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	olderAt(t, path, negativesSince, schema+marksSchema+editsSchema+extraSchema+negativesSchema+`
 		INSERT INTO library_photos (hash, profile, path, name, bytes, taken, source, kind, origin) VALUES
@@ -247,6 +251,7 @@ func TestOlderCatalogsLivePhotosArePaired(t *testing.T) {
 // A still has one video: a second of its name is a video of its own, and
 // one moved away stays its still's.
 func TestAStillHasOneVideo(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
 	putAll(t, c,
@@ -269,6 +274,7 @@ func TestAStillHasOneVideo(t *testing.T) {
 // A catalog a draft of the pairs was given (version 10) has its triggers and
 // its column of ids replaced, and its pairs found again.
 func TestADraftOfThePairsIsReplaced(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	olderAt(t, path, 10, schema+marksSchema+editsSchema+extraSchema+negativesSchema+`
 		ALTER TABLE library_photos ADD COLUMN live INTEGER;
@@ -293,6 +299,7 @@ func TestADraftOfThePairsIsReplaced(t *testing.T) {
 
 // Two files of one name that nothing dates are one.
 func TestAnUndatedLivePhotoIsOne(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	putAll(t, c, Photo{Hash: "video", Path: "ron/undated/IMG_1.MOV"}, Photo{Hash: "still", Path: "ron/undated/IMG_1.HEIC"})
 	if page, err := c.Page(Filter{Grid: true}); err != nil || len(page) != 1 || page[0].Live != "video" {
@@ -303,6 +310,7 @@ func TestAnUndatedLivePhotoIsOne(t *testing.T) {
 // A Live Photo shared into another library is one there too; one of its
 // files moved to another library alone leaves the pair, and is shown.
 func TestALivePhotoInAnotherLibrary(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	at := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
 	putAll(t, c, Photo{Hash: "still", Path: "ron/2024/05/IMG_1.HEIC", Taken: at}, Photo{Hash: "video", Path: "ron/2024/05/IMG_1.MOV", Taken: at})

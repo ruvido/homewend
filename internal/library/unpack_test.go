@@ -17,6 +17,7 @@ import (
 // A copy cut short leaves a name that is not the part: it must be written
 // again whole, not taken for a finished link.
 func TestABareVideoReplacesWhatAnInterruptedCopyLeft(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	part := filepath.Join(dir, "IMG_0010-025.mov")
 	if err := os.WriteFile(part, []byte("the whole video"), 0o644); err != nil {
@@ -42,6 +43,7 @@ func TestABareVideoReplacesWhatAnInterruptedCopyLeft(t *testing.T) {
 // A part whose bytes changed on the way fails its CRC-32 on unpacking, and
 // says it is damaged, so it can be downloaded again rather than trusted.
 func TestADamagedPartSaysSo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	part := filepath.Join(dir, "takeout-001.zip")
 	var buf bytes.Buffer
@@ -78,6 +80,7 @@ func TestADamagedPartSaysSo(t *testing.T) {
 
 // What is on the disk is checked against what was written to it.
 func TestAFileIsReadBackAgainstItsChecksum(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "IMG_1.jpg")
 	data := []byte("the photo, every byte of it")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
@@ -94,6 +97,7 @@ func TestAFileIsReadBackAgainstItsChecksum(t *testing.T) {
 // A zip's entries land under the destination at their own path, with nothing
 // added in front: the root of the archive is the destination.
 func TestAZipUnpacksAtItsOwnPaths(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	part := filepath.Join(dir, "takeout-001.zip")
 	var buf bytes.Buffer
@@ -119,6 +123,7 @@ func TestAZipUnpacksAtItsOwnPaths(t *testing.T) {
 
 // A stop is heard between two files of a zip, not after the last.
 func TestAStoppedUnpackWritesNothingMore(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	part := filepath.Join(dir, "takeout-001.zip")
 	var buf bytes.Buffer
@@ -145,6 +150,7 @@ func TestAStoppedUnpackWritesNothingMore(t *testing.T) {
 // their sidecars, whatever its name and wherever a sidecar travels; only it
 // is unpacked and counted, and other products never touch the disk.
 func TestOnlyPhotosFolderOfATakeoutComesOut(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name string, files map[string]string) string {
 		var buf bytes.Buffer
@@ -207,6 +213,7 @@ func mustRead(t *testing.T, path string) []byte {
 }
 
 func TestPhotosFolderFindsSidecarsCutShort(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	for _, entry := range []string{

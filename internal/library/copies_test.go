@@ -62,6 +62,7 @@ func dumped(t *testing.T, c *Catalog) string {
 // A catalog of version 7 is given what copies need once, in one write: every
 // mark and edit as it was; one stopped halfway is as it was, and done again.
 func TestACatalogFromBeforeCopies(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 3)
 	tell(t, c, "A", 0, act(1, true, 100), edited(2, bright, 50))
 	other := edited(3, warm, noTime)
@@ -116,6 +117,7 @@ func TestACatalogFromBeforeCopies(t *testing.T) {
 // A copy has its own heart and edit, nothing of its photo's, and is said and
 // heard with its name; a phone that names none is the photo's.
 func TestACopyIsItsOwn(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	s, _ := c.Shelf("ron")
 	a, err := c.Marks("ron", MarkQuestion{Shelf: s.ID, Install: "A", States: all, Marks: []MarkAction{
@@ -144,6 +146,7 @@ func TestACopyIsItsOwn(t *testing.T) {
 
 // A copy deleted is a tombstone: out of the list, its photo there.
 func TestACopyDeletedLeavesItsPhoto(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	if _, err := c.db.Exec(`UPDATE library_photos SET taken = 1700000000`); err != nil {
 		t.Fatal(err)
@@ -182,6 +185,7 @@ func TestACopyDeletedLeavesItsPhoto(t *testing.T) {
 // A date said by a phone wins by the marks' rules and is said back; a date
 // given in the window is a mark too, and a phone's earlier one does not undo it.
 func TestADateIsAMark(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	date := func(n int64, value string, ago int64) MarkAction {
 		a := act(n, true, ago)
@@ -217,6 +221,7 @@ func TestADateIsAMark(t *testing.T) {
 
 // When a photo left the Trash is kept, an older program's Restore too.
 func TestARestoreIsTimed(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 1)
 	k := []Key{{hashed(0), "ron"}}
 	if _, err := c.Mark(Trashed, k, true); err != nil {
@@ -233,6 +238,7 @@ func TestARestoreIsTimed(t *testing.T) {
 // A photo filed into a library that has it already takes the copies and the
 // date of the one filed, where theirs are the later; a date taken is due.
 func TestAPhotoFiledTakesItsCopies(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	addPhotos(t, c, "", 1)
 	say := func(profile string, marks ...MarkAction) {
@@ -273,6 +279,7 @@ func TestAPhotoFiledTakesItsCopies(t *testing.T) {
 // Where nothing can be written, a catalog from before copies takes no date
 // and no copy's mark, and says so as it does of an edit.
 func TestCopiesWhereNothingCanBeWritten(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" || os.Getenv("HOMEWEND_TEST_VFS") != "" {
 		t.Skip("a mode takes no one's writing away")
 	}
@@ -305,6 +312,7 @@ func TestCopiesWhereNothingCanBeWritten(t *testing.T) {
 // for the window and a phone; its heart and its turn are its own, the
 // photo's are not touched; deleted, it is in no list, and a phone hears it.
 func TestACopyMadeHere(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	k := Key{hashed(0), "ron"}
 	tell(t, c, "A", 0, edited(1, bright, 0))
@@ -375,6 +383,7 @@ func TestACopyMadeHere(t *testing.T) {
 // A copy of a photo turned and not edited keeps the turn in its own edit;
 // one of a video is not turned.
 func TestACopyOfATurnedPhoto(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	k := Key{hashed(0), "ron"}
 	if turn, _, err := c.Turn(k, "", 1); turn != 1 || err != nil {
@@ -397,6 +406,7 @@ func TestACopyOfATurnedPhoto(t *testing.T) {
 // A copy's heart is counted and listed in the Favorites while the copy is
 // there; deleted, its photo with no heart leaves them, the last copy too.
 func TestACopysHeartInTheFavorites(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	k := Key{hashed(0), "ron"}
 	made, err := c.MakeCopies([]CopyKey{{Key: k}})

@@ -21,6 +21,7 @@ import (
 )
 
 func TestCountsByYear(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +49,7 @@ func TestCountsByYear(t *testing.T) {
 // Hiding a person leaves out the photos of their library, whatever brought
 // them, and their albums; a photo of no profile yet is nobody's to hide.
 func TestHiddenProfilesFilterThePhotos(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,7 @@ func TestHiddenProfilesFilterThePhotos(t *testing.T) {
 // A photo two people have is one tile: the counts take it once, in a year,
 // an album and each state; one person's copy archived is in both lists.
 func TestAPhotoOfTwoIsCountedOnce(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +122,7 @@ func TestAPhotoOfTwoIsCountedOnce(t *testing.T) {
 }
 
 func TestLatestAndAbout(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +161,7 @@ func TestLatestAndAbout(t *testing.T) {
 }
 
 func TestATurnIsKeptAndComesRound(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +190,7 @@ func TestATurnIsKeptAndComesRound(t *testing.T) {
 // An archived photo leaves the grid and the years, stays in its albums and
 // in the archive, and only its profile's folder archives it.
 func TestAnArchivedPhoto(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -226,6 +232,7 @@ func TestAnArchivedPhoto(t *testing.T) {
 // The Favorites are the photos with a heart of the profiles shown, archived
 // ones too, those in the Trash not; the counts of the states are their lists'.
 func TestTheFavorites(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +297,7 @@ func TestTheFavorites(t *testing.T) {
 // A photo in the Trash is in no list, not even its album, and is held as
 // deleted: no import and no phone brings it in again; restored, it is back.
 func TestAPhotoInTheTrash(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, WorkDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -339,6 +347,7 @@ func TestAPhotoInTheTrash(t *testing.T) {
 
 // A profile's photos are those in its folder, by its exact name.
 func TestTheProfilesPhotos(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -360,6 +369,7 @@ func TestTheProfilesPhotos(t *testing.T) {
 
 // The library's bytes by kind: photos, raw files, videos, the Trash's too.
 func TestBytesByKind(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -386,6 +396,7 @@ func TestBytesByKind(t *testing.T) {
 // follows Changes would read the library again forever. A catalog gone, its
 // disk ejected, moves it once and then holds.
 func TestChangesFollowEveryWriter(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	c, err := OpenCatalog(path)
 	if err != nil {
@@ -494,6 +505,7 @@ func leftInWAL(t *testing.T, make string) string {
 // A catalog an older version, or another system, left in WAL mode opens on
 // every system with all it holds, and is kept as every other from then on.
 func TestACatalogLeftInWALIsOpened(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(string) (*Catalog, error){"to write": OpenCatalog, "to look": OpenCatalogReadOnly} {
 		t.Run(name, func(t *testing.T) {
 			path := inWAL(t)
@@ -515,6 +527,7 @@ func TestACatalogLeftInWALIsOpened(t *testing.T) {
 // The window opens the catalog for several requests at once, the first time
 // after an update too, when it is still in WAL mode.
 func TestACatalogInWALIsOpenedByManyAtOnce(t *testing.T) {
+	t.Parallel()
 	path := inWAL(t)
 	errs := make(chan error)
 	for i := range 8 {
@@ -545,6 +558,7 @@ func TestACatalogInWALIsOpenedByManyAtOnce(t *testing.T) {
 // Two catalogs on one file write and a third reads, all at once: none is
 // turned away, and a look never sees half a write.
 func TestWritersAndAReaderWaitForEachOther(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	first, err := OpenCatalog(path)
 	if err != nil {
@@ -600,6 +614,7 @@ const importPause = 8 * time.Millisecond
 // window imports: both write, and open the catalog again and again as pages
 // do. No row is lost and the catalog is whole.
 func TestTwoProcessesWriteTheSameCatalog(t *testing.T) {
+	t.Parallel()
 	const each = 300
 	write := func(path, name string) error {
 		c, err := OpenCatalog(path)
@@ -687,6 +702,7 @@ func TestTwoProcessesWriteTheSameCatalog(t *testing.T) {
 // has it, and the last one done closes them: one closed sooner takes the
 // others' locks with it (opened).
 func TestTheLastOpeningClosesTheCatalog(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	w, err := OpenCatalog(path)
 	if err != nil {
@@ -736,6 +752,7 @@ func look(path string) error {
 // holds nothing, and is refused, not read short, when it holds rows. One from
 // before libraries cannot be brought up to date there, and is refused.
 func TestALookWhereNothingCanBeWritten(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		t.Skip("a mode takes no one's writing away")
 	}
@@ -776,6 +793,7 @@ func TestALookWhereNothingCanBeWritten(t *testing.T) {
 
 // The videos are a list of their own, archived ones too, as the favorites.
 func TestTheVideos(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 0)
 	if _, err := c.db.Exec(`INSERT INTO library_photos (hash, profile, path, name, bytes, source, kind, origin, archived, trashed) VALUES
 		('a', 'ron', 'a', 'A.MP4', 1, '', '', '', 1, 0), ('b', 'ron', 'b', 'b.mov', 1, '', '', '', 0, 1), ('c', 'ron', 'c', 'c.jpg', 1, '', '', '', 0, 0)`); err != nil {
@@ -794,6 +812,7 @@ func TestTheVideos(t *testing.T) {
 // another process at it wait as long as an opening does, never turned away
 // before (#28, #105): SQLite gives no turn to the longest waiter.
 func TestWhoFindsTheCatalogTakenWaitsAsAnOpening(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	for _, open := range []func(string) (*Catalog, error){OpenCatalog, OpenCatalogReadOnly} {
 		c, err := open(path)
@@ -835,6 +854,7 @@ func TestWhoFindsTheCatalogTakenWaitsAsAnOpening(t *testing.T) {
 // A catalog found up to date is not looked at again, unless another file was
 // put in its place: that one is prepared as a new one.
 func TestACatalogReplacedIsPreparedAgain(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	for range 2 {
 		c, err := OpenCatalog(path)

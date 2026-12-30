@@ -43,6 +43,7 @@ func olderAt(t *testing.T, path string, version int, make string) {
 // state, its albums and its sources; a catalog of any age opens, once, with a
 // copy of it as it was.
 func TestAnOlderCatalogIsBroughtUpToDate(t *testing.T) {
+	t.Parallel()
 	const photos = `INSERT INTO photos (hash, path, name, bytes, taken, source, kind, origin) VALUES
 		('a', 'ron/2019/07/a.jpg', 'a.jpg', 1, 100, 'exif', 'taken', 'camera'),
 		('b', 'sam/messaging/2019/07/b.jpg', 'b.jpg', 2, 200, 'exif', 'taken', 'camera'),
@@ -137,6 +138,7 @@ func TestAnOlderCatalogIsBroughtUpToDate(t *testing.T) {
 
 // A new catalog has nothing to keep a copy of.
 func TestANewCatalogKeepsNoCopy(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	c, err := OpenCatalog(path)
 	if err != nil {
@@ -151,6 +153,7 @@ func TestANewCatalogKeepsNoCopy(t *testing.T) {
 // Two processes open an older catalog at once, the window and a command in a
 // terminal: one brings it up to date, and neither fails.
 func TestTwoProcessesBringItUpToDateOnce(t *testing.T) {
+	t.Parallel()
 	if path := os.Getenv("HOMEWEND_TEST_OLDER"); path != "" {
 		c, err := OpenCatalog(path)
 		if err != nil {
@@ -199,6 +202,7 @@ func TestTwoProcessesBringItUpToDateOnce(t *testing.T) {
 // A program from before libraries fails as it opens the catalog, writing or
 // looking: it never changes a photo in every library that has it.
 func TestAnOlderProgramIsRefused(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	c, err := OpenCatalog(path)
 	if err != nil {
@@ -228,6 +232,7 @@ func TestAnOlderProgramIsRefused(t *testing.T) {
 // found once, by the file or, on a disk with no hard links, by its content:
 // with the first's date, no state, the profile's own sources and albums.
 func TestASecondProfilesNamesAreFound(t *testing.T) {
+	t.Parallel()
 	for name, name2 := range map[string]func(a, b string) error{"linked": os.Link, "copied": func(a, b string) error {
 		data, err := os.ReadFile(a)
 		if err == nil {
@@ -318,6 +323,7 @@ func TestASecondProfilesNamesAreFound(t *testing.T) {
 // The same content in two libraries is two photos: what is done to one is
 // not done to the other.
 func TestAPhotoOfTwoLibraries(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write(t, root, "ron/a.jpg", []byte("a photo of two"))
 	path := filepath.Join(root, WorkDir, "catalog.db")
@@ -426,6 +432,7 @@ func TestAPhotoOfTwoLibraries(t *testing.T) {
 // A file changed by another program is no second name to give: its bytes are
 // not the photo's any more.
 func TestAChangedFileIsNotShared(t *testing.T) {
+	t.Parallel()
 	card, root := cameraCard(t), t.TempDir()
 	importCard(t, card, root, false)
 	c, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -452,6 +459,7 @@ func TestAChangedFileIsNotShared(t *testing.T) {
 // the first's record: none of it is lost. An album's entry of the same name and
 // another content is not its.
 func TestAPhotoReceivedMeanwhileTakesWhatIsItsOwn(t *testing.T) {
+	t.Parallel()
 	for _, when := range []string{"before", "during"} {
 		t.Run(when, func(t *testing.T) {
 			root := t.TempDir()
@@ -511,6 +519,7 @@ func TestAPhotoReceivedMeanwhileTakesWhatIsItsOwn(t *testing.T) {
 // A profile's folder is its own whatever its name looks like; the layout
 // before profiles is known by its whole path.
 func TestAProfileNamedLikeAYear(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{"12345/2019/07/a.jpg": "12345", "1985/2019/07/a.jpg": "1985", "1985/undated/a.jpg": "1985", "1985/messaging/2019/07/a.jpg": "1985", "undated/2019/07/a.jpg": "undated",
 		"1985/07/a.jpg": "", "1985/unknown-month/a.jpg": "", "undated/a.jpg": "", "messaging/2019/07/a.jpg": "", "messaging/undated/a.jpg": "", "a.jpg": "", "ron/undated/a.jpg": "ron"}
 	var rows strings.Builder
@@ -539,6 +548,7 @@ func TestAProfileNamedLikeAYear(t *testing.T) {
 // What a killed upgrade left of its copy goes at the next opening; a catalog
 // an older program made again, after going back to it, has a copy of its own.
 func TestTheCopyOfAnOlderCatalog(t *testing.T) {
+	t.Parallel()
 	const photo = `INSERT INTO photos (hash, path, name, bytes, taken, source, kind, origin) VALUES ('%s', 'ron/2019/07/a.jpg', 'a.jpg', 1, 1, '', '', '')`
 	path := older(t, 1, fmt.Sprintf(photo, "first"))
 	for _, left := range []string{".part", ".part-journal"} {
@@ -645,6 +655,7 @@ func TestAnUpgradeUsesOneConnection(t *testing.T) {
 // A catalog written between its copy and the lock is copied again: the copy
 // kept is what was brought up to date.
 func TestTheCopyIsOfWhatWasUpgraded(t *testing.T) {
+	t.Parallel()
 	path := older(t, 1, `INSERT INTO photos (hash, path, name, bytes, taken, source, kind, origin) VALUES ('a', 'ron/2019/07/a.jpg', 'a.jpg', 1, 1, '', '', '')`)
 	db, err := sql.Open("sqlite", catalogDSN(path, waiting+"&_txlock=immediate"))
 	if err != nil {
@@ -693,6 +704,7 @@ func TestTheCopyIsOfWhatWasUpgraded(t *testing.T) {
 // An album's entry keeps the name the photo had as it was made: the album is
 // hers all the same.
 func TestAnAlbumEntryOfAnotherName(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write(t, root, "ron/2019/07/a.jpg", []byte("a photo of two"))
 	for _, to := range []string{"sam/2020/01/a-2.jpg", "sam/albums/Greece/a.jpg"} {
@@ -725,6 +737,7 @@ func TestAnAlbumEntryOfAnotherName(t *testing.T) {
 // An older program that never stops writing, an import, does not keep the
 // window from opening.
 func TestAnUpgradeDoesNotWaitForAnImport(t *testing.T) {
+	t.Parallel()
 	path := older(t, 1, `INSERT INTO photos (hash, path, name, bytes, taken, source, kind, origin) VALUES ('a', 'ron/2019/07/a.jpg', 'a.jpg', 1, 1, '', '', '')`)
 	other, err := sql.Open("sqlite", catalogDSN(path, waiting))
 	if err != nil {
@@ -779,6 +792,7 @@ func TestAnUpgradeDoesNotWaitForAnImport(t *testing.T) {
 
 // A photo kept out is not live: its copy in the Trash stays there.
 func TestAPhotoKeptOutBringsNothingBack(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)

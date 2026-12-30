@@ -54,8 +54,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      # Ten minutes, go's own limit, are not enough on Windows.
-      - run: go test -timeout 30m ./...
+      # Slow tests are to be made faster, not given longer.
+      - run: go test -timeout 5m ./...
       # Where .goreleaser.yaml takes it from: in the release, its checksums and
       # so their signature and provenance.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
