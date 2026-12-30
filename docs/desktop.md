@@ -15,7 +15,7 @@ library folder, import your photos, and watch your library fill.
 1. In a terminal:
 
    ```sh
-   curl -fsSL https://homewend.app/install.sh | sh
+   curl -fsSL https://homewend.app/install | sh
    ```
 
 2. Open Homewend from your application menu.

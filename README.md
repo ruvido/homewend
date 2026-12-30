@@ -53,13 +53,13 @@ Free and open source. Your photos go from Google to your disk, and never pass th
 **Linux.** One line installs the desktop app and the [command line](#command-line) together:
 
 ```sh
-curl -fsSL https://homewend.app/install.sh | sh
+curl -fsSL https://homewend.app/install | sh
 ```
 
-Then open Homewend from your application menu. On a server, add `--cli` for the command line alone:
+Then open Homewend from your application menu. On a server, the command line alone:
 
 ```sh
-curl -fsSL https://homewend.app/install.sh | sh -s -- --cli
+curl -fsSL https://homewend.app/install-cli | sh
 ```
 
 Sign-in needs Chrome, Chromium, Brave or Edge installed: Google's sign-in opens in a window of its own, never inside the app.
