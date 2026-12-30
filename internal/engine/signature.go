@@ -78,7 +78,7 @@ func SignFolder(dir string, lib remote.Library, photos, videos, left int) error 
 	if err != nil {
 		return err
 	}
-	now := FolderSent{Library: lib.Name, ID: signedAs(lib), When: time.Now().Truncate(time.Second), Photos: photos, Videos: videos, Left: left}
+	now := FolderSent{Library: lib.Name, ID: signedAs(lib), When: time.Now(), Photos: photos, Videos: videos, Left: left}
 	for _, path := range paths {
 		s, _ := readJSON[signature](path)
 		s.Said = "Left by homewend: the photos of this folder were sent to these libraries. It can be deleted."

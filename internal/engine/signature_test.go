@@ -43,3 +43,26 @@ func TestAFolderSentIsSigned(t *testing.T) {
 		}
 	}
 }
+
+// Its file held by another program for a moment, as Windows does, a folder is
+// signed apart: the later of the two counts, be it of the same second.
+func TestTheLastSignatureCounts(t *testing.T) {
+	config(t)
+	home, dir := remote.Library{Name: "home", Profile: "ron", Key: "k1"}, t.TempDir()
+	inside, aside := filepath.Join(dir, signatureName), filepath.Join(dir, "aside")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(SignFolder(dir, home, 3, 0, 0))
+	must(os.Rename(inside, aside))
+	must(os.MkdirAll(filepath.Join(inside, "held"), 0o755))
+	must(SignFolder(dir, home, 5, 0, 0))
+	must(os.RemoveAll(inside))
+	must(os.Rename(aside, inside))
+	if last, ok := SentBefore(dir, home); !ok || last.Photos != 5 {
+		t.Errorf("%+v, %v", last, ok)
+	}
+}
