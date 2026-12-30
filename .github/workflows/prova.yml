@@ -1,0 +1,28 @@
+name: prova
+on: push
+permissions:
+  contents: read
+jobs:
+  prova:
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [base, disk, antivirus, both]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - shell: pwsh
+        run: |
+          Get-PSDrive -PSProvider FileSystem | Out-String
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Out-String
+          if ('${{ matrix.how }}' -in 'antivirus','both') { Set-MpPreference -DisableRealtimeMonitoring $true; (Get-MpComputerStatus).RealTimeProtectionEnabled }
+          if ('${{ matrix.how }}' -in 'disk','both') { mkdir D:\tmp | Out-Null; "TEMP=D:\tmp" >> $env:GITHUB_ENV; "TMP=D:\tmp" >> $env:GITHUB_ENV }
+        continue-on-error: true
+      - run: go test -c -o lib.exe ./internal/library
+      - run: go test -c -o engine.exe ./internal/engine
+      - run: cd internal/library; ../../lib.exe "-test.cpuprofile=../../cpu.prof"
+      - run: go tool pprof -top lib.exe cpu.prof | Select-Object -First 30
+      - run: cd internal/engine; ../../engine.exe "-test.v" | Select-String -Pattern '^--- .*\(([1-9]|\d\d+)\.'
