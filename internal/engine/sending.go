@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,6 +49,10 @@ type SendOptions struct {
 	Choice *library.Choice
 	// DryRun asks what is lacking, and sends nothing.
 	DryRun bool
+	// Confirm, given, is told what would be sent before anything is, as a
+	// DryRun tells it; false sends nothing (SendResult.Declined). It is not
+	// asked when there is nothing to send nor to tell.
+	Confirm func(ctx context.Context, plan SendResult) bool
 }
 
 // SendResult is what sending a folder did, or would do.
@@ -60,6 +65,17 @@ type SendResult struct {
 	Refused     []string `json:"refused,omitempty"`
 	RefusedMore int      `json:"refused_more,omitempty"`
 	Albums      int      `json:"albums,omitempty"` // of the photos of the folder
+	// Years are those of what is sent, newest first; "" is no date.
+	Years []library.ImportYear `json:"years,omitempty"`
+	// Told are the photos the library has that go with their albums and
+	// marks alone.
+	Told int `json:"told,omitempty"`
+	// Whole are the photos and the videos of the folder that came to be
+	// sent, or were there.
+	WholePhotos int `json:"-"`
+	WholeVideos int `json:"-"`
+	// Declined: asked, the person sent nothing.
+	Declined bool `json:"-"`
 	library.Counts
 }
 
@@ -130,6 +146,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			inAlbums[a] = true
 		}
 	}
+	out.WholePhotos, out.WholeVideos = photos, videos
 	count("photos", photos, photoBytes)
 	count("videos", videos, videoBytes)
 	count("albums", len(inAlbums), 0)
@@ -264,7 +281,14 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			out.Videos++
 		}
 	}
-	if how.DryRun {
+	for _, f := range there {
+		if f.Card.Says() {
+			out.Told++
+		}
+	}
+	out.Years = yearsOf(lacking, func(f file) library.ToSend { return f.ToSend })
+	if how.DryRun || how.Confirm != nil && len(lacking)+out.Told > 0 {
+		before := out
 		for _, f := range lacking {
 			counted(f)
 		}
@@ -272,7 +296,18 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			return out, still(err)
 		}
 		out.Ended(out.Sent)
-		return out, nil
+		if how.DryRun {
+			return out, nil
+		}
+		yes := how.Confirm(ctx, out)
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		out = before
+		if !yes {
+			out.Declined = true
+			return out, nil
+		}
 	}
 
 	run, stop := context.WithCancelCause(ctx)
@@ -414,6 +449,32 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 // tellAtOnce is how many photos are told of in one call: the library is
 // busy with them meanwhile.
 const tellAtOnce = 200
+
+// yearsOf counts files by the year their cards say.
+func yearsOf[F any](files []F, of func(F) library.ToSend) []library.ImportYear {
+	years := map[string]*library.ImportYear{}
+	for _, f := range files {
+		s, year := of(f), ""
+		if s.Card.When != nil {
+			year = s.Card.When.Format("2006")
+		}
+		y := years[year]
+		if y == nil {
+			y = &library.ImportYear{Year: year}
+			years[year] = y
+		}
+		if library.IsVideo(s.Path) {
+			y.Videos++
+		} else {
+			y.Photos++
+		}
+	}
+	var out []library.ImportYear
+	for _, year := range slices.Backward(slices.Sorted(maps.Keys(years))) {
+		out = append(out, *years[year])
+	}
+	return out
+}
 
 // tellFilms tells the library of the videos the folder's apps knew and that
 // are not in it: they may have come from another folder.

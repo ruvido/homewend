@@ -60,9 +60,9 @@ Usage:
   homewend pair [--profile NAME]
   homewend pair TEXT [--name LIBRARY] [--host HOST:PORT]
 
-On the computer with the library, with Homewend open, it shows a text, good
-once. On the computer with the photos, given that text,
-it pairs the two and keeps it. From then on: homewend import DIR
+On the computer with the library, with Homewend open, it shows a line, good
+once, and copies it. Pasted on the computer with the photos, it pairs the two
+and keeps it. From then on: homewend import DIR
 
 With a library of its own too, or paired with more than one, that computer
 says which: homewend import DIR --to LIBRARY
@@ -155,7 +155,8 @@ Usage:
                   [--dates-from FOLDER=SOURCE] [--bring-back [NAMES]] [--json]
   homewend import --dry-run [DIR] [--json]
   homewend import TAKEOUT.zip... [VIDEO...] [--profile NAME] [--json]
-  homewend import DIR --to LIBRARY [--dry-run] [--include FOLDER] [--json]
+  homewend import DIR --to LIBRARY [--dry-run] [--yes] [--include FOLDER]
+                  [--json]
 
 Without DIR, the card that is in: a disk with a camera's DCIM folder on it,
 or one chosen among several.
@@ -190,13 +191,15 @@ zips: what they hold is known only once unpacked.
 With --to, the photos go to the library of another computer, paired once with
 homewend pair; so they do without it on a computer paired with one library and
 with none of its own. They are read here to know their content, that library is
-asked which it lacks, and only those are sent. Stopped, the same command
-carries on. Albums, hearts, keywords, edits and dates go with each photo, and
+asked which it lacks, and you are told what would go: nothing is sent until you
+say so. Stopped, the same command carries on. A folder that went whole keeps a
+small hidden file, .homewend.json, so that coming back to it you are told. Albums, hearts, keywords, edits and dates go with each photo, and
 to those already there: from Aperture, iPhoto or an unpacked Takeout.
 
 Flags:
   --to LIBRARY    send to a paired library, by its name
   --dry-run       only tell what would happen
+  --yes           with --to, send without asking, for scripts
   --profile NAME  whose photos: the library's folder they go in; by default
                   your account's, or the only one; asked when it is unclear
   --link          give each file a second name in the library instead of a
@@ -477,6 +480,26 @@ Examples:
 	"away":              "The library does not answer: trying again",
 	"result sent":       "%s sent, %s, to %s",
 	"result sent dry":   "%s to send, %s, to %s",
+	"pair copied":       "**Copied.** Paste it on the computer with the photos, and press Enter",
+	"pair maybe copied": "Copied, if this terminal allows it. If pasting gives nothing, copy the line below",
+	"sent before":       "On %s, to %s: %s",
+	"sent before ask":   "You sent this folder already. Go on anyway?",
+	"sent before no":    "No, leave it",
+	"sent before yes":   "Yes, look for what is new",
+	"nothing sent":      "Nothing was sent",
+	"say yes":           "nothing was sent: to send, add **--yes**",
+	"step decide":       "Your move",
+	"plan title":        "Send %s, %s, to %s?",
+	"plan told title":   "Nothing new to send. Bring the albums and marks of %d photos up to date in %s?",
+	"plan told":         "%d already in take their albums and marks from here",
+	"plan send":         "send",
+	"plan leave":        "leave, nothing sent",
+	"box plan":          "What will happen",
+	"box years":         "To send, by year",
+	"plan comes":        "%s will be copied to %s. The photos here are not touched",
+	"plan albums":       "with their dates, and %s",
+	"plan dates":        "with their dates",
+	"plan more":         "and %d more",
 	"pair text":         "On the computer with the photos, run:",
 	"paired":            "Paired with **%s**, for %s's photos",
 	"after pair":        "to send photos, run: **homewend import DIR --to %s**",

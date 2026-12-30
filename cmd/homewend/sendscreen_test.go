@@ -4,12 +4,16 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
 )
 
@@ -60,6 +64,57 @@ func TestTheSendingScreenFitsItsWindow(t *testing.T) {
 			if size[0] >= 80 && !strings.Contains(all, w) {
 				t.Errorf("%v: no %q in\n%s", size, w, all)
 			}
+		}
+	}
+}
+
+// Before anything goes, the screen says what will and asks, in any window;
+// each answer is heard.
+func TestTheSendingScreenAsksFirst(t *testing.T) {
+	plan := engine.SendResult{Sent: 1495, Videos: 211, Bytes: 8 << 30, Albums: 34, Told: 20}
+	for y := 2026; y > 2010; y-- {
+		plan.Years = append(plan.Years, library.ImportYear{Year: strconv.Itoa(y), Photos: 100, Videos: 3})
+	}
+	plan.LeftOut = []library.OutGroup{{Group: library.Group{Folder: "scans", Kind: library.Unsure}, Files: 7}}
+	plan.Catalogs = []library.AppCatalog{{App: "Lightroom", Path: "lr/Catalog.lrcat"}}
+	for key, want := range map[string]bool{"enter": true, "y": true, "q": false, "esc": false} {
+		s := newSendScreen(look{on: true}, "homewend import /photos", "casa", func() { t.Error("stopped") })
+		s.seen.event(progress.Event{Stage: progress.Found, N: 1495, Of: 1515, Total: 8 << 30})
+		heard := make(chan bool)
+		go func() { heard <- s.confirm(t.Context(), plan) }()
+		for asking := false; !asking; time.Sleep(time.Millisecond) {
+			s.seen.mu.Lock()
+			asking = s.seen.plan != nil
+			s.seen.mu.Unlock()
+		}
+		for _, size := range [][2]int{{200, 60}, {120, 34}, {100, 24}, {84, 18}, {80, 24}, {60, 16}, {40, 14}} {
+			s.width, s.height = size[0], size[1]
+			lines := s.lines(time.Now())
+			if len(lines) > size[1] {
+				t.Errorf("%v: %d lines", size, len(lines))
+			}
+			all := ansi.Strip(strings.Join(lines, "\n"))
+			if !strings.Contains(all, "? Send 1284 photos") {
+				t.Errorf("%v: no question in\n%s", size, all)
+			}
+			for _, w := range []string{"34 albums", "Lightroom", "scans", "2026"} {
+				if size[0] >= 100 && size[1] >= 34 && !strings.Contains(all, w) {
+					t.Errorf("%v: no %q in\n%s", size, w, all)
+				}
+			}
+		}
+		press := map[string]tea.KeyPressMsg{"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "y": {Code: 'y', Text: "y"}, "q": {Code: 'q', Text: "q"}}[key]
+		for {
+			s.Update(press)
+			select {
+			case yes := <-heard:
+				if yes != want {
+					t.Errorf("%s: %v", key, yes)
+				}
+			case <-time.After(5 * time.Millisecond):
+				continue
+			}
+			break
 		}
 	}
 }

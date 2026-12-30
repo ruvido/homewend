@@ -863,6 +863,7 @@ func importArgs(args []string) importWords {
 	profile := flags.String("profile", "", "whose photos: the library's folder they go in")
 	to := flags.String("to", "", "LIBRARY: a library on another computer (homewend pair)")
 	asJSON := flags.Bool("json", false, "one JSON object per line")
+	yes := flags.Bool("yes", false, "send without asking, for scripts")
 	var dates, include, from listFlags
 	flags.Var(&dates, "date", "NAMES=WHEN: the right date of photos whose camera had it wrong")
 	flags.Var(&include, "include", "FOLDER: a folder that stays out by itself (a project, no camera data) brought in")
@@ -875,7 +876,7 @@ func importArgs(args []string) importWords {
 		}
 		words = append(words, flags.Arg(0))
 	}
-	w := importWords{to: *to, dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, from: from, bringBack: back}
+	w := importWords{to: *to, dryRun: *dry, link: *link, profile: *profile, json: *asJSON, yes: *yes, dates: dates, include: include, from: from, bringBack: back}
 	if len(words) > 0 {
 		w.dir, w.more = words[0], len(words) > 1
 	}
@@ -975,6 +976,7 @@ type importWords struct {
 	bringBack listFlags
 	card      bool // a card was found, no folder named
 	json      bool
+	yes       bool // no question asked: what is new is sent
 	more      bool // more than one folder
 	// zips are a takeout downloaded by hand, given instead of a folder:
 	// its zips, and its videos too large for one

@@ -306,3 +306,30 @@ func TestAllThatIsKnownIsSent(t *testing.T) {
 		t.Errorf("a phone: %d", code)
 	}
 }
+
+// Asked first, nothing goes until the person says yes, and what they are told
+// is what goes.
+func TestNothingIsSentBeforeAYes(t *testing.T) {
+	_, said := openLibrary(t)
+	home := pairedWith(t, said)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"IMG_20200102_030405.jpg": "a", "IMG_20210102_030405.jpg": "b"})
+	var plan engine.SendResult
+	asked, yes := 0, false
+	how := engine.SendOptions{Confirm: func(_ context.Context, p engine.SendResult) bool {
+		asked, plan = asked+1, p
+		return yes
+	}}
+	got, err := engine.Send(t.Context(), dir, home, how, nil)
+	if err != nil || !got.Declined || got.Sent != 0 || plan.Sent != 2 || len(plan.Years) != 2 || plan.Years[0].Year != "2021" {
+		t.Fatalf("declined: %+v, told %+v, %v", got, plan, err)
+	}
+	yes = true
+	if got, err = engine.Send(t.Context(), dir, home, how, nil); err != nil || got.Sent != 2 || got.Bytes != plan.Bytes || got.Declined {
+		t.Fatalf("sent: %+v, %v", got, err)
+	}
+	// Nothing new: no question.
+	if got, err = engine.Send(t.Context(), dir, home, how, nil); err != nil || got.InLibrary != 2 || asked != 2 {
+		t.Errorf("again: %+v, asked %d, %v", got, asked, err)
+	}
+}
