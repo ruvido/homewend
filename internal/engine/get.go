@@ -299,6 +299,16 @@ func writeJSONAs(path string, v any, perm os.FileMode) error {
 	return whenFree(func() error { return atomicfile.Write(path, data, perm, false) })
 }
 
+// OpenFree opens the file at path to read it, waiting a moment for one just
+// put in its place, which Windows keeps for whoever put it there.
+func OpenFree(path string) (f *os.File, err error) {
+	err = whenFree(func() (err error) {
+		f, err = os.Open(path)
+		return err
+	})
+	return f, err
+}
+
 // whenFree does fn again, for a moment, while a file is another's: Windows
 // refuses to read a file being replaced, and to replace one being read.
 func whenFree(fn func() error) error {

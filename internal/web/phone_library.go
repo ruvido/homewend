@@ -124,7 +124,21 @@ func sendPicture(w http.ResponseWriter, r *http.Request, file string, kept bool,
 	w.Header().Set("ETag", `"`+strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))+`"`)
 	to, stop := newToPhone(w, r)
 	defer stop()
-	http.ServeFile(to, r, file)
+	sendFile(to, r, file)
+}
+
+// sendFile is http.ServeFile, but a file busy for a moment is waited for
+// (engine.OpenFree): of any it cannot open, there and not a folder,
+// http.ServeFile says that there is none.
+func sendFile(w http.ResponseWriter, r *http.Request, path string) {
+	if f, err := engine.OpenFree(path); err == nil {
+		defer f.Close()
+		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+			return
+		}
+	}
+	http.ServeFile(w, r, path)
 }
 
 // cutShort is a file that remembers it could not be read: ServeContent asks
