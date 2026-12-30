@@ -353,6 +353,8 @@ export const text = {
 	// An app's library that comes in: what it is, and what of it comes too.
 	appLibrary: (app: string) => (app === 'Google Takeout' ? app : `${app} library`),
 	appKeeps: { Aperture: 'includes favorites, keywords, albums and basic edits', iPhoto: 'includes favorites, keywords, albums and basic edits', 'Apple Photos': 'includes favorites, keywords, albums and basic edits', 'Google Takeout': 'includes albums' } as Record<string, string>,
+	// An app's library that is found and not read yet.
+	whyNotYet: 'Not supported yet · only the photos in your folders are imported',
 	nInLibrary: (n: number) => `${n.toLocaleString('en')} already in your library`,
 	whyProject: (mark: string) => `Looks like a software project (${mark})`,
 	whyPreviews: (app: string) => `Previews made by ${app}, not the original photos`,

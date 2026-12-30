@@ -607,6 +607,18 @@
 	</div>
 {/snippet}
 
+<!-- A photo app's library not read yet: said where it is, with nothing to tick. -->
+{#snippet notRead(c: { app: string; path: string })}
+	{@const path = c.path === '.' ? name : c.path}
+	<div class="row group stays">
+		<span></span>
+		<span class="path-text path" title={path}>{shortPath(path, pathRoom)}</span>
+		<span class="kind"><Pill tone={appTones[c.app] ?? 'app'}>{c.app}</Pill></span>
+		<span class="n count">–</span>
+		<p class="about">{text.whyNotYet}</p>
+	</div>
+{/snippet}
+
 <!-- A plan looked at again takes no click until the new one comes: it would be lost. -->
 <div class="page" bind:offsetWidth={pageWidth} bind:offsetHeight={pageHeight} inert={!!im?.running && !!kept}>
 	<!-- Nothing until the engine has said where the import is: never the
@@ -703,7 +715,7 @@
 						{#if plan.deleted_more}<div class="row"><span class="grow muted">{text.othersMore(plan.deleted_more)}</span></div>{/if}
 					</div>
 				{/if}
-				{#if plan.groups.length > 0}
+				{#if plan.groups.length > 0 || plan.catalogs?.length}
 					<!-- I4: one row per group, with why; a project is one row, not its folders. -->
 					<div class="table folders" bind:this={folders}>
 						<div class="th">
@@ -712,6 +724,7 @@
 							<span class="n">{text.colFiles}</span>
 						</div>
 						{#each plan.groups as g (g.folder)}{@render folder(g)}{/each}
+						{#each plan.catalogs ?? [] as c (c.path)}{@render notRead(c)}{/each}
 					</div>
 				{/if}
 				{@render byYear(plan.years)}
