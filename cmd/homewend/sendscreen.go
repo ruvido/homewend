@@ -293,8 +293,7 @@ func (s *sendScreen) lines(now time.Time) []string {
 	head = ansi.Truncate(head, max(1, width-lipgloss.Width(since)-2), "…")
 	lines := []string{pad(head, width-lipgloss.Width(since)) + since, ""}
 
-	// The three steps, on one line.
-	hashed := d.asked || d.hash.Of > 0 && d.hash.N == d.hash.Of && d.hash.Done >= d.hash.Total
+	// The two steps, on one line.
 	step := func(name string, done, on bool) string {
 		switch {
 		case done:
@@ -304,8 +303,7 @@ func (s *sendScreen) lines(now time.Time) []string {
 		}
 		return l.paint("· "+name, faintColour, false)
 	}
-	lines = append(lines, step(text["step hash"], hashed, true)+l.paint("  ──  ", faintColour, false)+
-		step(text["step ask"], d.asked, hashed)+l.paint("  ──  ", faintColour, false)+step(text["step send"], false, d.asked), "")
+	lines = append(lines, step(text["step hash"], d.asked, true)+l.paint("  ──  ", faintColour, false)+step(text["step send"], false, d.asked), "")
 
 	folder, there := [][2]string{}, []tallied{}
 	for _, name := range []string{"photos", "videos", "albums", "app", "left-out", "unreadable"} {

@@ -36,7 +36,6 @@ type choosing struct {
 	open     int // the folder whose photos are shown, -1 the folders
 	at, file int // under the cursor: a folder, a photo of the one open
 	page     int // rows shown at the last draw
-	nothing  bool
 
 	plan engine.SendPlan
 	days []time.Time
@@ -91,7 +90,7 @@ func (c *choosing) asked() library.Asked {
 // count is the plan again, after a change.
 func (c *choosing) count() {
 	a := c.asked()
-	c.plan, c.days, c.nothing = c.look.Plan(a), c.look.Days(a), false
+	c.plan, c.days = c.look.Plan(a), c.look.Days(a)
 }
 
 // goes is whether the file goes: one deleted, only when asked back.
@@ -207,8 +206,7 @@ func (c *choosing) key(k string) (answer chosenToSend, done bool) {
 			break
 		}
 		if n := slices.Max(c.plan.In); n == 0 {
-			c.nothing = true
-			break
+			break // the head says it
 		}
 		return chosenToSend{asked: c.asked(), yes: true}, true
 	case "q":
@@ -230,12 +228,17 @@ func (c *choosing) lines(width, height int) []string {
 		width, height = 80, 24
 	}
 	l := c.out
-	lead := fmt.Sprintf(text["pick lead"], counted(len(c.look.Files), "pick files"), counted(len(c.look.Groups), "pick folders"))
-	lines := []string{l.header(c.title) + l.paint("  →  ", faintColour, false) + l.paint(c.to, accentColour, true), "",
-		l.paint(text["pick title"], nil, true) + "  " + l.paint(lead, mutedColour, false), ""}
+	title, lead := c.head()
+	lines := []string{l.header(c.title) + l.paint("  →  ", faintColour, false) + l.paint(c.to, accentColour, true), "", l.paint(title, nil, true)}
+	if lead != "" {
+		for _, row := range strings.Split(ansi.Wordwrap(lead, width, ""), "\n") {
+			lines = append(lines, l.paint(row, mutedColour, false))
+		}
+	}
+	lines = append(lines, "")
 
 	// Under the folders: about the one under the cursor, what is to know, the
-	// question and the keys.
+	// keys.
 	var foot []string
 	note := func(sign string, colour color.Color, said string) {
 		for i, row := range strings.Split(ansi.Wordwrap(said, max(20, width-3), ""), "\n") {
@@ -246,31 +249,27 @@ func (c *choosing) lines(width, height int) []string {
 		}
 	}
 	group := c.look.Groups[c.at]
-	if group.Kind != library.Photos {
-		why := text["group "+string(group.Kind)]
-		if strings.Contains(why, "%s") {
-			why = fmt.Sprintf(why, group.Mark)
-		}
-		note(signCursor, accentColour, c.name(c.at)+": "+why)
+	if about := c.about(c.at); about != "" {
+		note(signCursor, accentColour, about)
 	}
 	dating := c.look.Dating(c.at, library.Asked{Dating: c.dating})
 	if dating != nil {
-		from := text["dates "+dating.From]
+		from := text["from "+dating.From]
 		for _, o := range dating.Options {
 			if o.From == dating.From {
-				from += ", " + span(o)
+				from += " · " + span(o)
 			}
 		}
-		note(signCursor, accentColour, fmt.Sprintf(text["pick undated"], dating.Undated, from))
+		note(signCursor, accentColour, fmt.Sprintf(text["pick undated"], humanize.Comma(int64(dating.Undated)), from))
 	}
 	for _, a := range c.look.Catalogs {
 		note(signWarning, warnColour, fmt.Sprintf(text["row catalog"], a.App, a.Path))
 	}
 	if n := len(c.look.MissingVideos); n > 0 {
-		note(signWarning, warnColour, counted(n, "row missing"))
+		note(signWarning, warnColour, counted(n, "pick missing"))
 	}
 	if n := c.plan.Unreadable; n > 0 {
-		note(signWarning, warnColour, fmt.Sprintf("%d %s", n, text["row unreadable"]))
+		note(signWarning, warnColour, fmt.Sprintf(text["pick unreadable"], n))
 	}
 	side := width >= sideFrom
 	if !side {
@@ -282,8 +281,16 @@ func (c *choosing) lines(width, height int) []string {
 			foot = append(foot, l.paint(row, mutedColour, false))
 		}
 	}
-	// In a low window the question and the keys come before the notes.
-	keys := []string{"↑/↓", text["key move"], "space", text["key tick"], "a", text["key all"]}
+	// In a low window the keys come before the notes.
+	files := group.Files
+	if c.open < 0 {
+		files = c.all()
+	}
+	all := text["key all"]
+	if n, of := c.ticked(files); n == of {
+		all = text["key none"]
+	}
+	keys := []string{"↑/↓", text["key move"], "space", text["key tick"], "a", all}
 	if c.open < 0 {
 		keys = append(keys, "→", text["key open"])
 	}
@@ -298,7 +305,7 @@ func (c *choosing) lines(width, height int) []string {
 	} else {
 		keys = append(keys, "←", text["key back"])
 	}
-	end := append([]string{"", c.question(), ""}, l.keyLines(width, keys...)...)
+	end := append([]string{""}, l.keyLines(width, keys...)...)
 	const least = 3 + 2 // rows of the table, and its frame
 	if room := height - len(lines) - len(end) - least; len(foot) > max(0, room) {
 		foot = foot[:max(0, room)]
@@ -311,13 +318,13 @@ func (c *choosing) lines(width, height int) []string {
 		table = width - sideWidth - 1
 	}
 	c.page = rows
-	title, body := text["box folders"], []string(nil)
+	of, body := text["box folders"], []string(nil)
 	if c.open >= 0 {
-		title, body = c.name(c.open), c.files(table-4, rows)
+		of, body = c.name(c.open), c.files(table-4, rows)
 	} else {
 		body = c.folders(table-4, rows)
 	}
-	box := l.box(title, table, rows, body)
+	box := l.box(of, table, rows, body)
 	if side {
 		var sums []string
 		for _, r := range c.sums() {
@@ -327,7 +334,7 @@ func (c *choosing) lines(width, height int) []string {
 			sums = append(sums, "")
 		}
 		for _, y := range c.plan.Years {
-			sums = append(sums, l.row(cmp.Or(y.Year, text["import no date"]), humanize.Comma(int64(y.Photos+y.Videos)), nil, sideWidth-4))
+			sums = append(sums, l.row(cmp.Or(y.Year, text["pick no date"]), humanize.Comma(int64(y.Photos+y.Videos)), nil, sideWidth-4))
 		}
 		if len(sums) > rows {
 			more := len(sums) - rows + 1
@@ -356,17 +363,71 @@ func (c *choosing) sums() [][2]string {
 	return out
 }
 
-func (c *choosing) question() string {
-	l, p := c.out, c.plan
-	switch {
-	case c.nothing || slices.Max(p.In) == 0:
-		return l.paint(signWarning, warnColour, true) + " " + l.paint(text["pick nothing"], nil, true)
-	case p.Photos+p.Videos > 0:
-		return l.paint(signAsk, accentColour, true) + " " + l.paint(fmt.Sprintf(text["pick send"], mediaCount(p.Photos, p.Videos), size(p.Bytes), c.to), nil, true)
-	case p.Told > 0:
-		return l.paint(signAsk, accentColour, true) + " " + l.paint(fmt.Sprintf(text["pick told"], p.Told, c.to), nil, true)
+// head is what is imported as chosen, and, with nothing new, why.
+func (c *choosing) head() (title, lead string) {
+	p := c.plan
+	if c.open >= 0 {
+		return text["pick inside"], ""
 	}
-	return l.paint(signDone, okColour, true) + " " + l.paint(fmt.Sprintf(text["pick known"], c.to), nil, true)
+	switch {
+	case p.Photos+p.Videos > 0:
+		return fmt.Sprintf(text["pick to import"], strings.ReplaceAll(mediaCount(p.Photos, p.Videos), " · ", " and ")), ""
+	case slices.Max(p.In) == 0:
+		return text["pick nothing"], text["pick some"]
+	case p.Deleted > 0:
+		return text["pick nothing new"], text["pick deleted"]
+	case p.InLibrary == 0:
+		return text["pick nothing new"], text["pick unread"]
+	case p.Told > 0:
+		return text["pick nothing new"], text["pick known"] + " " + text["pick update"]
+	}
+	return text["pick nothing new"], text["pick known"]
+}
+
+// about is what a folder is, as the window says it.
+func (c *choosing) about(group int) string {
+	g := c.look.Groups[group]
+	switch g.Kind {
+	case library.Project, library.Previews:
+		return fmt.Sprintf(text["pick "+string(g.Kind)], g.Mark)
+	}
+	var said []string
+	if g.Mark != "" {
+		said = append(said, g.Mark)
+	}
+	var first, last time.Time
+	held := 0
+	for _, i := range g.Files {
+		if d := c.days[i]; !d.IsZero() {
+			if first.IsZero() || d.Before(first) {
+				first = d
+			}
+			if d.After(last) {
+				last = d
+			}
+		}
+		if c.look.Files[i].Held == engine.HeldIn {
+			held++
+		}
+	}
+	if !first.IsZero() {
+		said = append(said, fmt.Sprintf(text["pick taken"], span(library.DatingOption{First: first, Last: last})))
+	}
+	if held > 0 {
+		said = append(said, fmt.Sprintf(text["pick in library"], humanize.Comma(int64(held))))
+	}
+	return strings.Join(said, " · ")
+}
+
+// kind is a folder's type: a photo app's, or what it holds.
+func (c *choosing) kind(g engine.LookGroup) string {
+	switch {
+	case g.Kind == library.Project || g.Kind == library.Previews:
+		return text["kind "+string(g.Kind)]
+	case !slices.ContainsFunc(g.Files, func(i int) bool { return !c.look.Files[i].Video }):
+		return text["kind videos"]
+	}
+	return text["kind photos"]
 }
 
 // name is a folder as a person reads it.
@@ -409,7 +470,7 @@ func (c *choosing) folders(width, rows int) []string {
 		}
 		new, colour := fmt.Sprintf(text["pick new"], humanize.Comma(int64(fresh))), accentColour
 		if fresh == 0 {
-			new, colour = text["pick none new"], faintColour
+			colour = faintColour
 		}
 		said := humanize.Comma(int64(len(g.Files)))
 		if n > 0 && n < len(g.Files) {
@@ -417,7 +478,7 @@ func (c *choosing) folders(width, rows int) []string {
 		}
 		end := right(said, 14) + "  " + l.paint(right(new, 10), colour, false)
 		if width >= 60 {
-			end = l.paint(pad(text["kind "+string(g.Kind)], 9), mutedColour, false) + end
+			end = l.paint(pad(c.kind(g), 9), mutedColour, false) + end
 		}
 		out = append(out, c.line(i == c.at, l.mark(n, of), c.name(i), n > 0, end, width))
 	}
@@ -440,12 +501,15 @@ func (c *choosing) files(width, rows int) []string {
 		case engine.HeldUnread:
 			held, colour = text["held unread"], warnColour
 		}
-		day := text["import no date"]
+		day := text["pick no date"]
 		if !c.days[i].IsZero() {
 			day = c.days[i].Format("2 Jan 2006")
 		}
-		end := l.paint(right(size(f.Size), 8), mutedColour, false) + "  " + l.paint(pad(held, 13), colour, false)
+		end := l.paint(right(size(f.Size), 8), mutedColour, false)
 		if width >= 60 {
+			end += "  " + l.paint(pad(held, 24), colour, false)
+		}
+		if width >= 76 {
 			end = l.paint(right(day, 11), mutedColour, false) + "  " + end
 		}
 		name := f.Path
