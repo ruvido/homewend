@@ -27,6 +27,8 @@ type SendLook struct {
 	Catalogs      []library.AppCatalog
 	MissingVideos []string
 	Unreadable    int
+	// Disk is the library's; zero when it did not say.
+	Disk remote.Disk
 
 	dir     string
 	leaving library.Leaving
@@ -174,6 +176,8 @@ func lookToSend(ctx context.Context, dir string, folder library.Folder, leaving 
 		return look, err
 	}
 	look.MissingVideos = films.MissingVideos
+	// Only to be shown: without it, the folder is chosen all the same.
+	look.Disk, _ = to.Disk(ctx)
 	return look, nil
 }
 

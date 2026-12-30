@@ -25,6 +25,13 @@ var (
 	errColour    = lipgloss.Color("#F7768E") // red: failed
 	warnColour   = lipgloss.Color("#E0AF68") // yellow: waiting, and warnings
 	accentColour = lipgloss.Color("#7AA2F7") // blue: work going on, and your move
+
+	// What a thing is, never how it goes: the desktop's, web/tokens.json.
+	photosColour = lipgloss.Color("#3987E5") // storage-photos
+	rawColour    = lipgloss.Color("#D95926") // storage-raw
+	videosColour = lipgloss.Color("#199E70") // storage-videos
+	otherColour  = lipgloss.Color("#565F89") // storage-other
+	appColour    = lipgloss.Color("#F3D768") // app-aperture: a photo app's library
 )
 
 // paint colours s when out is a terminal, and leaves it plain anywhere else.

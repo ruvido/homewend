@@ -15,6 +15,7 @@ import (
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
+	"github.com/ruvido/homewend/internal/remote"
 )
 
 // The screen fits its window at every moment of a run, whatever its size,
@@ -71,7 +72,7 @@ func TestTheSendingScreenFitsItsWindow(t *testing.T) {
 // The person ticks what goes, folder by folder or photo by photo, and the
 // screen fits any window all along; what they ticked is what is asked.
 func TestWhatGoesIsChosen(t *testing.T) {
-	look := engine.SendLook{Catalogs: []library.AppCatalog{{App: "Lightroom", Path: "lr/Catalog.lrcat"}}}
+	look := engine.SendLook{Catalogs: []library.AppCatalog{{App: "Lightroom", Path: "lr/Catalog.lrcat"}}, Disk: remote.Disk{Free: 40 << 20, Total: 1 << 30, Photos: 300 << 20, Videos: 1}}
 	for i, g := range []library.Group{{Folder: strings.Repeat("summer/", 20) + "sea", Kind: library.Photos}, {Folder: "scans", Kind: library.Unsure}, {Folder: "site", Kind: library.Project, Mark: "package.json"}} {
 		group := engine.LookGroup{Group: g}
 		for n := range 40 {
@@ -131,7 +132,21 @@ func TestWhatGoesIsChosen(t *testing.T) {
 	if !done || !a.yes || !slices.Equal(a.asked.Choice.Pick, []string{"scans/IMG_1001.JPG", "scans/IMG_1002.JPG"}) || len(a.asked.BringBack) != 9 || len(a.asked.Choice.In) != 0 {
 		t.Errorf("asked: %+v %+v", a.asked.Choice, a.asked.BringBack)
 	}
-	press("a", "a") // all, then nothing: Enter sends nothing
+	if all := ansi.Strip(strings.Join(c.lines(120, 40), "\n")); c.short() || !strings.Contains(all, "42 MB free of 1.1 GB") || !strings.Contains(all, "Free after") {
+		t.Errorf("the disk is not said:\n%s", all)
+	}
+	// Lightroom's catalog is a row, that nothing opens or ticks.
+	press("end", "space", "right", "d", "b")
+	photos(31)
+	if all := ansi.Strip(strings.Join(c.lines(120, 40), "\n")); c.open >= 0 || !strings.Contains(all, "✘ Catalog.lrcat") || !strings.Contains(all, "in Lightroom aren't imported yet") {
+		t.Errorf("no catalog in\n%s", all)
+	}
+	press("home", "a") // all of it does not fit
+	if all := ansi.Strip(strings.Join(c.lines(120, 40), "\n")); !c.short() || !strings.Contains(all, "Not enough space") {
+		t.Errorf("no room, and it is not said:\n%s", all)
+	}
+	press("enter")
+	press("a") // all, then nothing: Enter sends nothing
 	photos(0)
 	press("enter")
 	if a, done := c.key("q"); !done || a.yes {

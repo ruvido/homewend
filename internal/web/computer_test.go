@@ -323,6 +323,9 @@ func TestWhatIsChosenIsSent(t *testing.T) {
 		got, err := engine.Send(t.Context(), dir, home, engine.SendOptions{Choose: func(_ context.Context, l engine.SendLook) (library.Asked, bool) {
 			a, yes := choose(l)
 			plan = l.Plan(a)
+			if l.Disk.Total <= 0 || l.Disk.Free <= 0 {
+				t.Errorf("the library's disk: %+v", l.Disk)
+			}
 			return a, yes
 		}}, nil)
 		if err != nil {

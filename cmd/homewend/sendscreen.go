@@ -220,7 +220,7 @@ func (l look) box(title string, width, rows int, lines []string) []string {
 	edge := func(s string) string { return l.paint(s, faintColour, false) }
 	inner := max(1, width-4)
 	title = ansi.Truncate(title, max(1, width-6), "…")
-	out := []string{edge("╭─ ") + l.paint(title, accentColour, true) + edge(" "+strings.Repeat("─", max(0, width-5-lipgloss.Width(title)))+"╮")}
+	out := []string{edge("╭ ") + l.paint(title, accentColour, true) + edge(" "+strings.Repeat("─", max(0, width-4-lipgloss.Width(title)))+"╮")}
 	for i := range rows {
 		line := ""
 		if i < len(lines) {

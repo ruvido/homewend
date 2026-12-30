@@ -29,6 +29,8 @@ import (
 // another computer (remote.Client), which says which it has and takes the
 // others.
 type Destination interface {
+	// Disk is the library's, for the room left on it.
+	Disk(ctx context.Context) (remote.Disk, error)
 	// Have asks about remote.MaxHave hashes at most.
 	Have(ctx context.Context, hashes []string) (remote.Held, error)
 	// Put sends a file; out, it stays out of the library.

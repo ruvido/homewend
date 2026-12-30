@@ -273,6 +273,17 @@ func (c *Client) Hello(ctx context.Context) error {
 	return c.call(ctx, "GET", "/v1/hello", nil, 0, nil)
 }
 
+// Disk is the library's disk, and what of it the library's files take. Total
+// is zero when it is not known.
+type Disk struct{ Free, Total, Photos, Raw, Videos int64 }
+
+// Disk asks for the library's disk.
+func (c *Client) Disk(ctx context.Context) (Disk, error) {
+	var hello struct{ Disk Disk }
+	err := c.call(ctx, "GET", "/v1/hello", nil, 0, &hello)
+	return hello.Disk, err
+}
+
 // MaxHave is how many hashes one Have asks about.
 const MaxHave = 1000
 

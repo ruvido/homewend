@@ -26,6 +26,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 
+	"github.com/dustin/go-humanize"
 	"github.com/ruvido/homewend/internal/download"
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/library"
@@ -1338,12 +1339,13 @@ func (w importWords) words(key string) string {
 }
 
 // counted is n of a thing, "1 photo" or "3 photos": key names the plural in
-// the table, key+" one" the singular.
+// the table, key+" one" the singular. Thousands have their comma, as in the
+// window.
 func counted(n int, key string) string {
 	if n == 1 {
 		return text[key+" one"]
 	}
-	return fmt.Sprintf(text[key], n)
+	return strings.Replace(text[key], "%d", humanize.Comma(int64(n)), 1)
 }
 
 // mediaCount is "3 photos · 1 video", leaving out what there is none of.
