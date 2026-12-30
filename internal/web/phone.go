@@ -4,6 +4,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -43,7 +44,7 @@ const (
 // "permit": the library's id and the phone's permit are handed over
 // (docs/license.md). "albums": an album is made and changed by the marks'
 // call, and read in the list (docs/marks.md, "Albums").
-var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums", "folders", "computer"}
+var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums", "folders"}
 
 // phoneListener is the second listener, on the local network, for the
 // phones' calls only: nothing of /api/ is reachable from it. Over TLS with
@@ -176,26 +177,19 @@ func (l *phoneListener) pairText(code string) string {
 	return "homewend://pair?" + q.Encode()
 }
 
-// ErrNotServing is a computer whose Homewend does not listen for others.
-var ErrNotServing = errors.New("Homewend is not open on this computer")
-
-// ComputerPairText is what pairText says, for a code made outside the window
-// (engine.StartComputerPairing): the window, open, answers it.
-func ComputerPairText(code string) (string, error) {
+// Addresses are where another computer reaches this one's library, and
+// whether Homewend is open to answer there.
+func Addresses() (hosts []string, open bool, err error) {
 	p, err := engine.LoadPhones()
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
-	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.Port)), 2*time.Second)
-	if err != nil {
-		return "", ErrNotServing
+	port := cmp.Or(p.Port, phonePorts[0])
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 2*time.Second)
+	if err == nil {
+		c.Close()
 	}
-	c.Close()
-	_, pin, err := engine.PhoneCert()
-	if err != nil {
-		return "", err
-	}
-	return (&phoneListener{port: p.Port, pin: pin}).pairText(code), nil
+	return (&phoneListener{port: port}).hosts(), err == nil, nil
 }
 
 // hosts are where a phone reaches the listener now: every network's address.
@@ -291,12 +285,12 @@ func phoneRoutes(l *phoneListener) http.Handler {
 	mux.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
 		// Install is the phone's own id, for its seat or trial; an older phone
 		// sends none.
-		var in struct{ Code, Name, Install, Kind string }
+		var in struct{ Code, Name, Install string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAsk)).Decode(&in); err != nil || strings.TrimSpace(in.Name) == "" {
 			phoneError(w, http.StatusBadRequest, "a code and a name are needed")
 			return
 		}
-		phone, token, err := engine.Pair(in.Code, in.Name, in.Install, in.Kind)
+		phone, token, err := engine.Pair(in.Code, in.Name, in.Install)
 		if err != nil {
 			phoneReply(w, nil, err)
 			return

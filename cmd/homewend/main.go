@@ -34,7 +34,6 @@ import (
 	"github.com/ruvido/homewend/internal/session"
 	"github.com/ruvido/homewend/internal/takeout"
 	"github.com/ruvido/homewend/internal/update"
-	"github.com/ruvido/homewend/internal/web"
 )
 
 const (
@@ -53,7 +52,7 @@ var commands = map[string]func(args []string) int{
 	"import":  importCommand,
 	"login":   login,
 	"logout":  logout,
-	"pair":    pair,
+	"key":     makeKey,
 	"status":  status,
 	"takeout": takeoutCommand,
 	"ui":      ui,
@@ -786,7 +785,7 @@ func importCommand(args []string) int {
 		w.dir, w.card = card.Path, true
 	}
 	if w.zips != nil {
-		if w.to != "" {
+		if w.server != "" {
 			return w.failed(text["to no zips"], text["to no zips hint"])
 		}
 		return importTakeout(w, args)
@@ -795,7 +794,7 @@ func importCommand(args []string) int {
 	if w.more {
 		return w.failed(text["import one folder"], text["one folder hint"])
 	}
-	if w.to != "" && (w.link || len(w.dates)+len(w.from)+len(w.bringBack) > 0 || w.profile != "") {
+	if w.server != "" && (w.link || len(w.dates)+len(w.from)+len(w.bringBack) > 0 || w.profile != "") {
 		return w.failed(text["to alone"], text["to alone hint"])
 	}
 	if info, err := os.Stat(dir); err != nil {
@@ -810,7 +809,7 @@ func importCommand(args []string) int {
 	} else if _, err := os.ReadDir(dir); err != nil {
 		return w.failed(fmt.Sprintf(text["import cannot read"], dir))
 	}
-	if w.to != "" {
+	if w.server != "" {
 		return importTo(w, args)
 	}
 	if !w.dryRun {
@@ -856,7 +855,9 @@ func importArgs(args []string) importWords {
 	var back listFlags
 	flags.Var(&back, "bring-back", "NAMES: photos deleted from the library brought in again; alone, all")
 	profile := flags.String("profile", "", "whose photos: the library's folder they go in")
-	to := flags.String("to", "", "LIBRARY: a library on another computer (homewend pair)")
+	// The key in the environment is in no list of programs, nor in the
+	// shell's history.
+	server := flags.String("server", os.Getenv("HOMEWEND_SERVER"), "ADDRESS: a library on another computer (homewend key)")
 	asJSON := flags.Bool("json", false, "one JSON object per line")
 	var dates, include, from listFlags
 	flags.Var(&dates, "date", "NAMES=WHEN: the right date of photos whose camera had it wrong")
@@ -870,7 +871,7 @@ func importArgs(args []string) importWords {
 		}
 		words = append(words, flags.Arg(0))
 	}
-	w := importWords{to: *to, dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, from: from, bringBack: back}
+	w := importWords{server: *server, dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, from: from, bringBack: back}
 	if len(words) > 0 {
 		w.dir, w.more = words[0], len(words) > 1
 	}
@@ -955,9 +956,9 @@ var errBadDate = errors.New("bad date")
 
 // importWords is what import was told.
 type importWords struct {
-	// to is the library on another computer the photos go to, by its name;
-	// "" is this computer's.
-	to      string
+	// server is the computer whose library the photos go to, its
+	// address with its key; "" is this computer's.
+	server  string
 	dir     string
 	dryRun  bool
 	link    bool
@@ -1263,7 +1264,7 @@ func sayImport(out *printer, w importWords, s summary) {
 	row("skip", s.InLibrary, text["row already"], faintColour)
 	row("skip", s.Twins, text["row twins"], faintColour)
 	row("skip", s.Deleted, text["row deleted"], faintColour)
-	if s.Deleted > 0 && w.to == "" {
+	if s.Deleted > 0 && w.server == "" {
 		note(text["row deleted hint"])
 	}
 	top := engine.TopName(w.dir)
@@ -1484,22 +1485,16 @@ func explain(err error) (code int, said string, causes, hints []string) {
 	var unknownGroup library.UnknownGroupError
 	var badDating library.BadDatingError
 	switch {
-	case errors.Is(err, remote.ErrBadPairing):
-		return exitError, text["bad pairing"], nil, []string{text["bad pairing hint"]}
-	case errors.Is(err, remote.ErrBadCode):
-		return exitError, text["used pairing"], nil, []string{text["used pairing hint"]}
-	case errors.Is(err, remote.ErrTooOld):
-		return exitError, text["old library"], nil, []string{text["old library hint"]}
-	case errors.Is(err, remote.ErrNotPaired):
-		return exitSignIn, text["not paired"], nil, []string{text["used pairing hint"]}
+	case errors.Is(err, remote.ErrBadAddress):
+		return exitError, text["bad address"], nil, []string{text["new key hint"]}
+	case errors.Is(err, remote.ErrKeyRefused):
+		return exitSignIn, text["key refused"], nil, []string{text["new key hint"]}
+	case errors.Is(err, remote.ErrOther):
+		return exitError, text["other computer"], nil, []string{text["other computer hint"]}
 	case errors.Is(err, remote.ErrNoSpace):
 		return exitIncomplete, text["library full"], nil, []string{fmt.Sprintf(text["library full hint"], again)}
 	case errors.As(err, new(remote.AwayError)):
 		return exitIncomplete, text["library away"], []string{errors.Unwrap(err).Error()}, []string{fmt.Sprintf(text["library away hint"], again)}
-	case errors.Is(err, engine.ErrNoSuchLibrary):
-		return exitError, text["no such library"], nil, []string{text["used pairing hint"]}
-	case errors.Is(err, web.ErrNotServing):
-		return exitError, text["not serving"], nil, []string{text["not serving hint"]}
 	case errors.As(err, &badDating):
 		return exitError, fmt.Sprintf(text["bad dating"], badDating.From), nil, []string{text["dates hint"]}
 	case errors.As(err, &unknownGroup):

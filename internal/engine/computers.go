@@ -5,7 +5,6 @@ package engine
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,58 +12,50 @@ import (
 	"time"
 
 	"github.com/ruvido/homewend/internal/library"
+	"github.com/ruvido/homewend/internal/remote"
 )
 
 // Computer is the kind of a paired Phone that is another computer: it sends
 // photos as a phone does, and takes no seat of the license.
 const Computer = "computer"
 
-// computerCode is a pairing code made by the command line, a program beside
-// the window that answers it: kept in a file, its hash alone, and only for
-// computers.
-type computerCode struct {
-	Code    string    `json:"code"` // SHA-256, hex
-	Profile string    `json:"profile"`
-	Until   time.Time `json:"until"`
-}
-
-func computerCodePath() (string, error) {
-	dir, err := configDir()
-	return filepath.Join(dir, "computer-code.json"), err
-}
-
-// StartComputerPairing makes the code another computer sends to pair, for
-// profile. The one before is forgotten.
-func StartComputerPairing(profile string) (string, error) {
+// NewKey makes the key another computer sends its photos with, as name, for
+// profile: good until it is removed, as a phone is. Only its hash is kept.
+func NewKey(name, profile string) (remote.Key, error) {
 	if err := CheckProfile(profile); err != nil {
-		return "", err
+		return remote.Key{}, err
 	}
-	path, err := computerCodePath()
+	_, pin, err := PhoneCert()
 	if err != nil {
-		return "", err
+		return remote.Key{}, err
 	}
-	code := rand.Text()
-	return code, writeJSONAs(path, computerCode{Code: hashText(code), Profile: profile, Until: time.Now().Add(codeLife)}, 0o600)
+	token, owner := rand.Text(), ownerFor(profile)
+	_, err = UpdatePhones(func(p *Phones) error {
+		p.Phones = append(p.Phones, Phone{ID: rand.Text()[:8], Name: p.freeName(profile, name, ""), Profile: profile, Kind: Computer,
+			Token: hashText(token), Paired: time.Now(), OwnerID: owner})
+		return nil
+	})
+	return remote.Key{Token: token, Pin: pin}, err
 }
 
-// takeComputerCode is the profile that code was made for, once, and an id
-// for the computer that sent it.
-func takeComputerCode(code string) (profile, id string, ok bool) {
-	pairing.Lock()
-	defer pairing.Unlock()
-	path, err := computerCodePath()
+// lockPhones waits for its turn to change phones.json, at path.
+func lockPhones(path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return "", "", false
+		return nil, err
 	}
-	c, err := readJSON[computerCode](path)
-	if err != nil || c.Code == "" || !time.Now().Before(c.Until) || subtle.ConstantTimeCompare([]byte(hashText(code)), []byte(c.Code)) != 1 {
-		return "", "", false
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if err = tryLock(file); err == nil {
+			return func() { unlockFile(file); file.Close() }, nil
+		}
+		if time.Now().After(end) {
+			file.Close()
+			return nil, err
+		}
 	}
-	// Not taken away, it could be used twice.
-	if os.Remove(path) != nil {
-		return "", "", false
-	}
-	return c.Profile, rand.Text()[:8], true
 }
 
 // Day is what the computer a photo comes from knows of its date, when its

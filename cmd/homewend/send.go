@@ -21,76 +21,66 @@ import (
 	"github.com/ruvido/homewend/internal/web"
 )
 
-// pair shows the text that pairs another computer with this one's library,
-// or, given that text, pairs this computer.
-func pair(args []string) int {
-	flags := newFlags("pair")
+// makeKey makes a key another computer sends its photos to this one's
+// library with, and shows the command to type there.
+func makeKey(args []string) int {
+	flags := newFlags("key")
 	profile := flags.String("profile", "", "whose photos they will be")
-	name := flags.String("name", "", "what to call the library here")
-	host := flags.String("host", "", "HOST:PORT: where to reach it")
-	var words []string
-	for rest := args; ; rest = flags.Args()[1:] {
-		flags.Parse(rest)
-		if flags.NArg() == 0 {
-			break
-		}
-		words = append(words, flags.Arg(0))
-	}
-	if len(words) > 1 {
-		return failed(text["pair one"], nil, text["bad pairing hint"])
+	name := flags.String("name", "server", "what to call the computer that sends")
+	flags.Parse(args)
+	if flags.NArg() > 0 {
+		return failed(fmt.Sprintf(text["key alone"], flags.Arg(0)), nil, text["key alone hint"])
 	}
 	ctx, stop := interrupted()
 	defer stop()
-	if len(words) == 0 {
-		if _, code := libraryFor(ctx, "", false, text["no library ask"]); code != exitOK {
-			return code
-		}
-		whose, err := pickProfile(ctx, *profile, false)
-		if err != nil {
-			return newPrinter(false).fail(err)
-		}
-		code, err := engine.StartComputerPairing(whose)
-		if err != nil {
-			return newPrinter(false).fail(err)
-		}
-		said, err := web.ComputerPairText(code)
-		if err != nil {
-			return newPrinter(false).fail(err)
-		}
-		fmt.Println(text["pair text"])
-		fmt.Println()
-		// On a line of its own, never cut: it is copied.
-		fmt.Println("homewend pair " + shellWord(said))
-		return exitOK
+	if _, code := libraryFor(ctx, "", false, text["no library ask"]); code != exitOK {
+		return code
 	}
-	p, err := remote.ReadPairing(words[0])
+	whose, err := pickProfile(ctx, *profile, false)
 	if err != nil {
 		return newPrinter(false).fail(err)
 	}
-	if *host != "" {
-		p.Hosts = append([]string{*host}, p.Hosts...)
+	hosts, open, err := web.Addresses()
+	if err != nil {
+		return newPrinter(false).fail(err)
 	}
-	lib, err := engine.PairWith(ctx, p, *name)
+	key, err := engine.NewKey(*name, whose)
 	if err != nil {
 		return newPrinter(false).fail(err)
 	}
 	l := lookFor(os.Stdout)
-	fmt.Println(l.done(fmt.Sprintf(text["paired"], lib.Name, lib.Profile), ""))
+	fmt.Println(text["key said"])
 	fmt.Println()
-	fmt.Println(l.hint(fmt.Sprintf(text["after pair"], shellWord(lib.Name))))
+	// Each on a line of its own, never cut: one is copied.
+	for _, h := range hosts {
+		fmt.Println("homewend import DIR --server " + remote.Address(h, key))
+	}
+	fmt.Println()
+	if len(hosts) > 1 {
+		fmt.Println(l.hint(text["key hint"]))
+	}
+	if !open {
+		fmt.Println(l.hint(text["key open"]))
+	}
 	return exitOK
 }
 
-// importTo sends the folder's photos to a library on another computer.
+// importTo sends the folder's photos to the library at w.server.
 func importTo(w importWords, args []string) int {
-	lib, err := engine.RemoteLibrary(w.to)
+	host, key, err := remote.ReadAddress(w.server)
 	if err != nil {
 		return newPrinter(w.json).fail(err)
 	}
 	ctx, stop := interrupted()
 	defer stop()
-	to := remote.New(lib)
+	to := remote.New(host, key)
 	defer to.Close()
+	// Asked once before the folder is read: an address or a key mistyped is
+	// said now.
+	computer, _, err := to.Hello(ctx)
+	if err != nil {
+		return newPrinter(w.json).fail(err)
+	}
 	how := engine.SendOptions{Choice: w.choice(), DryRun: w.dryRun}
 	var got engine.SendResult
 	var out *printer
@@ -111,7 +101,7 @@ func importTo(w importWords, args []string) int {
 	if w.json {
 		out.line("sent", got, "")
 	} else {
-		last := fmt.Sprintf(w.words("result sent"), mediaCount(got.Sent-got.Videos, got.Videos), size(got.Bytes), lib.Name)
+		last := fmt.Sprintf(w.words("result sent"), mediaCount(got.Sent-got.Videos, got.Videos), size(got.Bytes), computer)
 		if n := len(got.Refused) + got.RefusedMore; n > 0 {
 			names := strings.Join(got.Refused, ", ")
 			if got.RefusedMore > 0 {
