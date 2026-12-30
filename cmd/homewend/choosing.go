@@ -223,6 +223,10 @@ func (c *choosing) key(k string) (answer chosenToSend, done bool) {
 // under it, it is in lines.
 const sideFrom, sideWidth = 96, 34
 
+// detailsFrom is the lowest window with each folder's details under it; in
+// one lower, those of the folder under the cursor alone, at the foot.
+const detailsFrom = 22
+
 func (c *choosing) lines(width, height int) []string {
 	if width <= 0 {
 		width, height = 80, 24
@@ -249,22 +253,15 @@ func (c *choosing) lines(width, height int) []string {
 		}
 	}
 	group := c.look.Groups[c.at]
-	about := c.about(c.at)
-	if strings.Contains(group.Folder, "/") && c.open < 0 {
-		about = strings.TrimSuffix(group.Folder+" · "+about, " · ")
-	}
-	if about != "" {
-		note(signCursor, accentColour, about)
-	}
 	dating := c.look.Dating(c.at, library.Asked{Dating: c.dating})
-	if dating != nil {
-		from := text["from "+dating.From]
-		for _, o := range dating.Options {
-			if o.From == dating.From {
-				from += " · " + span(o)
-			}
+	if height < detailsFrom || c.open >= 0 {
+		said := c.details(c.at)
+		if c.open >= 0 && strings.Contains(group.Folder, "/") {
+			said = strings.TrimSuffix(group.Folder+" · "+said, " · ")
 		}
-		note(signCursor, accentColour, fmt.Sprintf(text["pick undated"], humanize.Comma(int64(dating.Undated)), from))
+		if said != "" {
+			note(signCursor, accentColour, said)
+		}
 	}
 	for _, a := range c.look.Catalogs {
 		note(signWarning, warnColour, fmt.Sprintf(text["row catalog"], a.App, a.Path))
@@ -319,16 +316,19 @@ func (c *choosing) lines(width, height int) []string {
 	rows := max(1, height-len(lines)-len(foot)-2)
 	table := width
 	if side {
-		table = width - sideWidth - 1
+		table = width - sideWidth - 3
 	}
 	c.page = rows
-	of, body := text["box folders"], []string(nil)
+	// A table, as in the window: its columns named, a line, its rows.
+	var list []string
 	if c.open >= 0 {
-		of, body = c.name(c.open), c.files(table-4, rows)
+		list = c.files(table, rows)
 	} else {
-		body = c.folders(table-4, rows)
+		list = c.folders(table, rows, height >= detailsFrom)
 	}
-	box := l.box(of, table, rows, body)
+	for len(list) < rows+2 {
+		list = append(list, "")
+	}
 	if side {
 		var sums []string
 		for _, r := range c.sums() {
@@ -344,11 +344,11 @@ func (c *choosing) lines(width, height int) []string {
 			more := len(sums) - rows + 1
 			sums = append(sums[:rows-1], l.paint(fmt.Sprintf(text["plan more"], more), faintColour, false))
 		}
-		for i, r := range l.box(text["box sends"], sideWidth, rows, sums) {
-			box[i] += " " + r
+		for i, r := range l.box(text["box sends"], sideWidth, len(sums), sums) {
+			list[i] = pad(ansi.Truncate(list[i], table, "…"), table) + "   " + r
 		}
 	}
-	return fitted(append(lines, box...), foot, width, height)
+	return fitted(append(lines, list...), foot, width, height)
 }
 
 // sums are what is sent, in names and numbers.
@@ -388,16 +388,17 @@ func (c *choosing) head() (title, lead string) {
 	return text["pick nothing new"], text["pick known"]
 }
 
-// about is what a folder is, as the window says it.
-func (c *choosing) about(group int) string {
+// details is what a folder is, as the window says it, after whether it stays
+// out.
+func (c *choosing) details(group int) string {
 	g := c.look.Groups[group]
+	var said []string
+	if n, _ := c.ticked(g.Files); n == 0 {
+		said = append(said, text["pick skipped"])
+	}
 	switch g.Kind {
 	case library.Project, library.Previews:
-		return fmt.Sprintf(text["pick "+string(g.Kind)], g.Mark)
-	}
-	var said []string
-	if g.Mark != "" {
-		said = append(said, g.Mark)
+		return strings.Join(append(said, fmt.Sprintf(text["pick "+string(g.Kind)], g.Mark)), " · ")
 	}
 	var first, last time.Time
 	held := 0
@@ -414,11 +415,28 @@ func (c *choosing) about(group int) string {
 			held++
 		}
 	}
-	if !first.IsZero() {
-		said = append(said, fmt.Sprintf(text["pick taken"], span(library.DatingOption{First: first, Last: last})))
+	dating := c.look.Dating(group, library.Asked{Dating: c.dating})
+	if !first.IsZero() && (dating == nil || dating.Undated < len(g.Files)) {
+		taken := text["pick taken"]
+		if len(said) > 0 {
+			taken = text["pick taken too"]
+		}
+		said = append(said, fmt.Sprintf(taken, span(library.DatingOption{First: first, Last: last})))
 	}
 	if held > 0 {
 		said = append(said, fmt.Sprintf(text["pick in library"], humanize.Comma(int64(held))))
+	}
+	if dating != nil {
+		from := text["from "+dating.From]
+		if dating.From == library.DateFromNone {
+			from = ""
+		}
+		for _, o := range dating.Options {
+			if o.From == dating.From {
+				from += " · " + span(o)
+			}
+		}
+		said = append(said, strings.TrimSuffix(fmt.Sprintf(text["pick undated"], humanize.Comma(int64(dating.Undated)), from), " · "))
 	}
 	return strings.Join(said, " · ")
 }
@@ -428,6 +446,8 @@ func (c *choosing) kind(g engine.LookGroup) string {
 	switch {
 	case g.Kind == library.Project || g.Kind == library.Previews:
 		return text["kind "+string(g.Kind)]
+	case g.Mark != "":
+		return g.Mark
 	case !slices.ContainsFunc(g.Files, func(i int) bool { return !c.look.Files[i].Video }):
 		return text["kind videos"]
 	}
@@ -442,15 +462,22 @@ func (c *choosing) name(group int) string {
 	return fmt.Sprintf(text["pick top"], engine.TopName(c.look.Dir()))
 }
 
-// mark is a tick: whole, in part, none; the signs of every other screen.
+// mark is a tick, the window's: whole, in part, none.
 func (l look) mark(n, of int) string {
 	switch {
 	case n == 0:
-		return l.paint("·", mutedColour, false)
+		return l.paint("☐", mutedColour, false)
 	case n < of:
-		return l.paint("–", warnColour, true)
+		return l.paint("◪", accentColour, false)
 	}
-	return l.paint(signDone, okColour, true)
+	return l.paint("☑", accentColour, false)
+}
+
+// heads are the names of a table's columns, and the line under them.
+func (l look) heads(first, rest string, width int) []string {
+	first = shortPath(first, max(4, width-4-lipgloss.Width(rest)-2))
+	gap := max(1, width-4-lipgloss.Width(first)-lipgloss.Width(rest))
+	return []string{l.paint(strings.Repeat(" ", 4)+first+strings.Repeat(" ", gap)+rest, mutedColour, false), l.paint(strings.Repeat("─", width), faintColour, false)}
 }
 
 // window is the part of n rows shown so that at is among them.
@@ -459,38 +486,39 @@ func window(at, n, rows int) (from, to int) {
 	return from, min(n, from+rows)
 }
 
-func (c *choosing) folders(width, rows int) []string {
+func (c *choosing) folders(width, rows int, details bool) []string {
 	l := c.out
-	from, to := window(c.at, len(c.look.Groups), rows)
+	tall := 1
+	if details {
+		tall = 2
+		if 3*len(c.look.Groups)-1 <= rows {
+			tall = 3 // few of them: a line between
+		}
+	}
+	c.page = max(1, rows/tall)
+	from, to := window(c.at, len(c.look.Groups), c.page)
 	named := map[string]int{}
 	for _, g := range c.look.Groups {
 		named[path.Base(g.Folder)]++
 	}
-	apart := 2*len(c.look.Groups)-1 <= rows // few of them: room to breathe
-	var out []string
+	rest := right(text["col files"], 13)
+	if width >= 60 {
+		rest = pad(text["col type"], 15) + rest
+	}
+	out := l.heads(text["box folders"], rest, width)
 	for i := from; i < to; i++ {
 		g := c.look.Groups[i]
 		n, of := c.ticked(g.Files)
-		fresh := 0
-		for _, f := range g.Files {
-			if h := c.look.Files[f].Held; h == engine.HeldNot || h == engine.HeldDeleted && c.back[f] {
-				fresh++
-			}
-		}
-		new, colour := fmt.Sprintf(text["pick new"], humanize.Comma(int64(fresh))), accentColour
-		if fresh == 0 {
-			colour = mutedColour
-		}
 		said := humanize.Comma(int64(len(g.Files)))
 		if n > 0 && n < len(g.Files) {
 			said = fmt.Sprintf(text["pick of"], humanize.Comma(int64(n)), said)
 		}
-		end := right(said, 14) + "  " + l.paint(right(new, 10), colour, false)
+		end := right(said, 13)
 		if width >= 60 {
-			end = l.paint(pad(c.kind(g), 9), mutedColour, false) + end
+			end = l.paint(pad(c.kind(g), 15), mutedColour, false) + end
 		}
 		// Its own name, whole; where it is, only beside another of that name:
-		// the line under the folders has it in full.
+		// its photos, when opened, have it in full.
 		name, under := c.name(i), ""
 		if dir, base := path.Split(g.Folder); dir != "" {
 			name = base
@@ -499,7 +527,10 @@ func (c *choosing) folders(width, rows int) []string {
 			}
 		}
 		out = append(out, c.line(i == c.at, l.mark(n, of), name, under, n > 0, end, width))
-		if apart && i < to-1 {
+		if details {
+			out = append(out, "    "+l.paint(ansi.Truncate(c.details(i), max(1, width-4), "…"), mutedColour, false))
+		}
+		if tall == 3 && i < to-1 {
 			out = append(out, "")
 		}
 	}
@@ -508,8 +539,16 @@ func (c *choosing) folders(width, rows int) []string {
 
 func (c *choosing) files(width, rows int) []string {
 	l, g := c.out, c.look.Groups[c.open]
+	c.page = rows
 	from, to := window(c.file, len(g.Files), rows)
-	var out []string
+	rest := right(text["tally size"], 8)
+	if width >= 60 {
+		rest += "  " + strings.Repeat(" ", 24)
+	}
+	if width >= 76 {
+		rest = right(text["col date"], 11) + "  " + rest
+	}
+	out := l.heads(path.Base(c.name(c.open)), rest, width)
 	for n := from; n < to; n++ {
 		i := g.Files[n]
 		f := c.look.Files[i]
@@ -521,6 +560,9 @@ func (c *choosing) files(width, rows int) []string {
 			held, colour = text["held deleted"], warnColour
 		case engine.HeldUnread:
 			held, colour = text["held unread"], warnColour
+		}
+		if !c.on[i] {
+			held, colour = text["pick skipped"], mutedColour
 		}
 		day := text["pick no date"]
 		if !c.days[i].IsZero() {
@@ -584,11 +626,16 @@ func span(o library.DatingOption) string {
 	if o.Year {
 		return strconv.Itoa(o.First.Year())
 	}
-	first, last := o.First.Format(layout), o.Last.Format(layout)
-	if first == last {
-		return first
+	last := o.Last.Format(layout)
+	switch {
+	case o.First.Format(layout) == last:
+		return last
+	case o.First.Format("Jan 2006") == o.Last.Format("Jan 2006"):
+		layout = "2"
+	case o.First.Year() == o.Last.Year():
+		layout = "2 Jan"
 	}
-	return first + " – " + last
+	return o.First.Format(layout) + " – " + last
 }
 
 // keyLines are the keys in as many lines as width columns ask.
