@@ -16,9 +16,11 @@ jobs:
         with:
           go-version-file: go.mod
       - if: matrix.how == 'before'
-        run: git checkout 615f9a3e -- internal
+        shell: bash
+        run: sed -i 's/if f, err := engine.OpenFree(path); err == nil {/if f, err := engine.OpenFree(path); err == nil \&\& false {/' internal/web/phone_library.go && git diff --stat
       - shell: bash
         run: |
           export TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP"
-          go test ./internal/web -run TestAFloodIsAnswered -count=40 > out.txt 2>&1 || true
-          echo "RESULT failed runs: $(grep -c -- '--- FAIL' out.txt)"; grep -E 'phone_library_test|^ok|^FAIL|panic|left open' out.txt | cut -c1-150 | sort | uniq -c | tail -12
+          go test ./internal/web -run TestAFloodIsAnswered -count=300 > out.txt 2>&1 || true
+          go test ./internal/web -run TestAFileHeld -v 2>&1 | tail -5 > held.txt || true
+          echo "RESULT failed runs: $(grep -c -- '--- FAIL' out.txt)"; grep -E 'phone_library_test|^ok|^FAIL|panic|left open' out.txt | cut -c1-150 | sort | uniq -c | tail -12; cat held.txt
