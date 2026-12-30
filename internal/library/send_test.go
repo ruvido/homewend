@@ -35,7 +35,7 @@ func TestLightroomIsRecognised(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.Departing(t.Context(), nil, nil)
+	got, err := departing(t, f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func arriveIn(t *testing.T, dir, root string, catalog *Catalog, bare bool) []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	going, err := f.Departing(t.Context(), nil, nil)
+	going, err := departing(t, f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,4 +303,13 @@ func TestAPreviewLookedAtIsNotSentAgain(t *testing.T) {
 	if got, err := Looked(catalog, root, "ann", []Preview{p}); err != nil || len(got) != 0 {
 		t.Errorf("another's: %v, %v", got, err)
 	}
+}
+
+func departing(t *testing.T, f Folder, choice *Choice) (Departing, error) {
+	t.Helper()
+	l, err := f.Leaving(t.Context(), nil)
+	if err != nil {
+		return Departing{}, err
+	}
+	return l.Departing(Asked{Choice: choice})
 }

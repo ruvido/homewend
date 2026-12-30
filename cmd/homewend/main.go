@@ -1280,12 +1280,13 @@ func sayImport(out *printer, w importWords, s summary) {
 			folder = top
 		}
 		why := text["group "+string(g.Kind)]
-		if g.Mark != "" {
+		if strings.Contains(why, "%s") {
 			why = fmt.Sprintf(why, g.Mark)
 		}
 		row("skip", g.Files, folder+": "+why, faintColour)
 	}
-	if len(s.LeftOut) > 0 {
+	// One left out by the person needs no word on how to bring it in.
+	if slices.ContainsFunc(s.LeftOut, func(g library.OutGroup) bool { return !g.Kind.In() }) {
 		note(text["group include"])
 	}
 	for _, c := range s.Catalogs {

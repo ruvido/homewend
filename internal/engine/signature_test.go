@@ -28,7 +28,7 @@ func TestAFolderSentIsSigned(t *testing.T) {
 			t.Errorf("%s: signed before anything went", dir)
 		}
 		for _, n := range []int{3, 5} {
-			if err := SignFolder(dir, home, n, 1); err != nil {
+			if err := SignFolder(dir, home, n, 1, 0); err != nil {
 				t.Fatal(err)
 			}
 		}

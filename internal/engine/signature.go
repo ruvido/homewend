@@ -23,6 +23,7 @@ type FolderSent struct {
 	When    time.Time `json:"when"`
 	Photos  int       `json:"photos"` // in the folder then, sent or there already
 	Videos  int       `json:"videos"`
+	Left    int       `json:"left_out,omitempty"` // files that stayed out
 }
 
 // signature is that file: the last time for each library.
@@ -72,12 +73,12 @@ func SentBefore(dir string, lib remote.Library) (last FolderSent, ok bool) {
 }
 
 // SignFolder notes in dir that all of it went to lib.
-func SignFolder(dir string, lib remote.Library, photos, videos int) error {
+func SignFolder(dir string, lib remote.Library, photos, videos, left int) error {
 	paths, err := signatures(dir)
 	if err != nil {
 		return err
 	}
-	now := FolderSent{Library: lib.Name, ID: signedAs(lib), When: time.Now().Truncate(time.Second), Photos: photos, Videos: videos}
+	now := FolderSent{Library: lib.Name, ID: signedAs(lib), When: time.Now().Truncate(time.Second), Photos: photos, Videos: videos, Left: left}
 	for _, path := range paths {
 		s, _ := readJSON[signature](path)
 		s.Said = "Left by homewend: the photos of this folder were sent to these libraries. It can be deleted."

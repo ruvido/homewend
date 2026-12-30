@@ -4,12 +4,12 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ruvido/homewend/internal/engine"
@@ -68,53 +68,75 @@ func TestTheSendingScreenFitsItsWindow(t *testing.T) {
 	}
 }
 
-// Before anything goes, the screen says what will and asks, in any window;
-// each answer is heard.
-func TestTheSendingScreenAsksFirst(t *testing.T) {
-	plan := engine.SendResult{Sent: 1495, Videos: 211, Bytes: 8 << 30, Albums: 34, Told: 20}
-	for y := 2026; y > 2010; y-- {
-		plan.Years = append(plan.Years, library.ImportYear{Year: strconv.Itoa(y), Photos: 100, Videos: 3})
+// The person ticks what goes, folder by folder or photo by photo, and the
+// screen fits any window all along; what they ticked is what is asked.
+func TestWhatGoesIsChosen(t *testing.T) {
+	look := engine.SendLook{Catalogs: []library.AppCatalog{{App: "Lightroom", Path: "lr/Catalog.lrcat"}}}
+	for i, g := range []library.Group{{Folder: strings.Repeat("summer/", 20) + "sea", Kind: library.Photos}, {Folder: "scans", Kind: library.Unsure}, {Folder: "site", Kind: library.Project, Mark: "package.json"}} {
+		group := engine.LookGroup{Group: g}
+		for n := range 40 {
+			held := engine.HeldNot
+			if i == 0 {
+				held = []engine.FileHeld{engine.HeldIn, engine.HeldNot, engine.HeldNot, engine.HeldDeleted}[n%4]
+			}
+			group.Files = append(group.Files, len(look.Files))
+			look.Files = append(look.Files, engine.LookFile{Path: g.Folder + "/IMG_" + strconv.Itoa(1000+n) + ".JPG", Group: i, Size: 1 << 20, Held: held, Hash: strconv.Itoa(len(look.Files))})
+		}
+		look.Groups = append(look.Groups, group)
 	}
-	plan.LeftOut = []library.OutGroup{{Group: library.Group{Folder: "scans", Kind: library.Unsure}, Files: 7}}
-	plan.Catalogs = []library.AppCatalog{{App: "Lightroom", Path: "lr/Catalog.lrcat"}}
-	for key, want := range map[string]bool{"enter": true, "y": true, "q": false, "esc": false} {
-		s := newSendScreen(look{on: true}, "homewend import /photos", "casa", func() { t.Error("stopped") })
-		s.seen.event(progress.Event{Stage: progress.Found, N: 1495, Of: 1515, Total: 8 << 30})
-		heard := make(chan bool)
-		go func() { heard <- s.confirm(t.Context(), plan) }()
-		for asking := false; !asking; time.Sleep(time.Millisecond) {
-			s.seen.mu.Lock()
-			asking = s.seen.plan != nil
-			s.seen.mu.Unlock()
-		}
+	c := newChoosing(look0, "homewend import /photos", "casa", look)
+	fits := func(when string) {
+		t.Helper()
 		for _, size := range [][2]int{{200, 60}, {120, 34}, {100, 24}, {84, 18}, {80, 24}, {60, 16}, {40, 14}} {
-			s.width, s.height = size[0], size[1]
-			lines := s.lines(time.Now())
+			lines := c.lines(size[0], size[1])
 			if len(lines) > size[1] {
-				t.Errorf("%v: %d lines", size, len(lines))
+				t.Errorf("%s %v: %d lines", when, size, len(lines))
 			}
-			all := ansi.Strip(strings.Join(lines, "\n"))
-			if !strings.Contains(all, "? Send 1284 photos") {
-				t.Errorf("%v: no question in\n%s", size, all)
-			}
-			for _, w := range []string{"34 albums", "Lightroom", "scans", "2026"} {
-				if size[0] >= 100 && size[1] >= 34 && !strings.Contains(all, w) {
-					t.Errorf("%v: no %q in\n%s", size, w, all)
+			for _, line := range lines {
+				if w := ansi.StringWidth(line); w > size[0] {
+					t.Errorf("%s %v: %d columns: %q", when, size, w, ansi.Strip(line))
 				}
 			}
-		}
-		press := map[string]tea.KeyPressMsg{"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "y": {Code: 'y', Text: "y"}, "q": {Code: 'q', Text: "q"}}[key]
-		for {
-			s.Update(press)
-			select {
-			case yes := <-heard:
-				if yes != want {
-					t.Errorf("%s: %v", key, yes)
-				}
-			case <-time.After(5 * time.Millisecond):
-				continue
+			if all := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(all, signCursor+" [") {
+				t.Errorf("%s %v: no cursor in\n%s", when, size, all)
 			}
-			break
 		}
+	}
+	press := func(keys ...string) {
+		t.Helper()
+		for _, k := range keys {
+			if _, done := c.key(k); done {
+				t.Fatalf("%s ended it", k)
+			}
+			fits(k)
+		}
+	}
+	fits("first")
+	photos := func(want int) {
+		t.Helper()
+		if c.plan.Photos != want {
+			t.Errorf("%d photos to send, want %d", c.plan.Photos, want)
+		}
+	}
+	photos(60) // a project stays out by itself
+	press("down", "space")
+	photos(20)
+	press("right", "down", "space", "down", "space", "left") // two scans alone
+	photos(22)
+	press("up", "b") // the deleted, back
+	photos(32)
+	press("right", "end", "space", "esc") // but the last of them
+	photos(31)
+	a, done := c.key("enter")
+	if !done || !a.yes || !slices.Equal(a.asked.Choice.Pick, []string{"scans/IMG_1001.JPG", "scans/IMG_1002.JPG"}) || len(a.asked.BringBack) != 9 || len(a.asked.Choice.In) != 0 {
+		t.Errorf("asked: %+v %+v", a.asked.Choice, a.asked.BringBack)
+	}
+	press("a", "a") // all, then nothing: Enter sends nothing
+	photos(0)
+	press("enter")
+	if a, done := c.key("q"); !done || a.yes {
+		t.Errorf("q: %+v, %v", a, done)
 	}
 }
+
+var look0 = look{on: true}

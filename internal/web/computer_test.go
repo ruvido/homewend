@@ -5,6 +5,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +24,7 @@ import (
 	"time"
 
 	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
 	"github.com/ruvido/homewend/internal/remote"
 )
@@ -307,29 +310,63 @@ func TestAllThatIsKnownIsSent(t *testing.T) {
 	}
 }
 
-// Asked first, nothing goes until the person says yes, and what they are told
-// is what goes.
-func TestNothingIsSentBeforeAYes(t *testing.T) {
+// Nothing goes until the person has chosen, and what they are told is what
+// goes: a folder left out, one photo of another, one deleted back.
+func TestWhatIsChosenIsSent(t *testing.T) {
 	_, said := openLibrary(t)
 	home := pairedWith(t, said)
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"IMG_20200102_030405.jpg": "a", "IMG_20210102_030405.jpg": "b"})
-	var plan engine.SendResult
-	asked, yes := 0, false
-	how := engine.SendOptions{Confirm: func(_ context.Context, p engine.SendResult) bool {
-		asked, plan = asked+1, p
-		return yes
-	}}
-	got, err := engine.Send(t.Context(), dir, home, how, nil)
-	if err != nil || !got.Declined || got.Sent != 0 || plan.Sent != 2 || len(plan.Years) != 2 || plan.Years[0].Year != "2021" {
-		t.Fatalf("declined: %+v, told %+v, %v", got, plan, err)
+	writeFiles(t, dir, map[string]string{"sea/IMG_20200102_030405.jpg": "a", "sea/IMG_20210102_030405.jpg": "b", "town/IMG_20220102_030405.jpg": "c", "town/IMG_20230102_030405.jpg": "d"})
+	var plan engine.SendPlan
+	send := func(choose func(l engine.SendLook) (library.Asked, bool)) engine.SendResult {
+		t.Helper()
+		got, err := engine.Send(t.Context(), dir, home, engine.SendOptions{Choose: func(_ context.Context, l engine.SendLook) (library.Asked, bool) {
+			a, yes := choose(l)
+			plan = l.Plan(a)
+			return a, yes
+		}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Sent != plan.Photos+plan.Videos && yesOf(got) || got.Bytes != plan.Bytes && yesOf(got) {
+			t.Errorf("told %+v, sent %+v", plan, got)
+		}
+		return got
 	}
-	yes = true
-	if got, err = engine.Send(t.Context(), dir, home, how, nil); err != nil || got.Sent != 2 || got.Bytes != plan.Bytes || got.Declined {
-		t.Fatalf("sent: %+v, %v", got, err)
+	all := &library.Choice{In: []string{"sea", "town"}}
+	if got := send(func(engine.SendLook) (library.Asked, bool) { return library.Asked{Choice: all}, false }); !got.Declined || got.Sent != 0 || plan.Photos != 4 {
+		t.Errorf("declined: %+v, %+v", got, plan)
 	}
-	// Nothing new: no question.
-	if got, err = engine.Send(t.Context(), dir, home, how, nil); err != nil || got.InLibrary != 2 || asked != 2 {
-		t.Errorf("again: %+v, asked %d, %v", got, asked, err)
+	// One of a folder, none of the other; its year as the folder's own dates.
+	one := &library.Choice{Pick: []string{"sea/IMG_20210102_030405.jpg"}}
+	got := send(func(l engine.SendLook) (library.Asked, bool) {
+		for _, g := range l.Groups {
+			if g.Kind.In() {
+				one.Out = append(one.Out, g.Folder)
+			}
+		}
+		return library.Asked{Choice: one}, true
+	})
+	if got.Sent != 1 || len(plan.Years) != 1 || plan.Years[0].Year != "2021" {
+		t.Fatalf("one: %+v, %+v", got, plan)
+	}
+	// Deleted there for good, it stays out, until asked back.
+	sum := sha256.Sum256([]byte("b"))
+	b := hex.EncodeToString(sum[:])
+	if _, err := engine.MarkOf(engine.Phone{Profile: "ron"}, library.Trashed, []string{b}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.EmptyTrash([]library.Key{{Hash: b, Profile: "ron"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := send(func(engine.SendLook) (library.Asked, bool) { return library.Asked{Choice: all}, true }); got.Sent != 3 || got.Deleted != 1 || plan.Deleted != 1 {
+		t.Errorf("deleted: %+v, %+v", got, plan)
+	}
+	if got := send(func(engine.SendLook) (library.Asked, bool) {
+		return library.Asked{Choice: all, BringBack: []string{"sea/IMG_20210102_030405.jpg"}}, true
+	}); got.Sent != 1 || got.InLibrary != 3 || plan.Back != 1 {
+		t.Errorf("back: %+v, %+v", got, plan)
 	}
 }
+
+func yesOf(got engine.SendResult) bool { return !got.Declined }

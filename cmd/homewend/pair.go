@@ -14,6 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
 	"github.com/ruvido/homewend/internal/remote"
 	"github.com/ruvido/homewend/internal/web"
@@ -117,7 +118,11 @@ func importTo(w importWords, args []string) int {
 	watched := !w.json && coloured(os.Stdout) && term.IsTerminal(int(os.Stdin.Fd()))
 	// Come back to a folder that went whole, one is told, and asked.
 	last, before := engine.SentBefore(w.dir, lib)
-	when := fmt.Sprintf(text["sent before"], last.When.Local().Format("2 January 2006, 15:04"), lib.Name, mediaCount(last.Photos, last.Videos))
+	what := mediaCount(last.Photos, last.Videos)
+	if last.Left > 0 {
+		what = fmt.Sprintf(text["sent before left"], what, counted(last.Left, "pick files"))
+	}
+	when := fmt.Sprintf(text["sent before"], last.When.Local().Format("2 January 2006, 15:04"), lib.Name, what)
 	if before && watched && !w.yes && !w.dryRun {
 		at, err := choose(ctx, text["sent before ask"], when, []string{text["sent before no"], text["sent before yes"]})
 		if err != nil {
@@ -131,13 +136,13 @@ func importTo(w importWords, args []string) int {
 	// With no one to ask, nothing is sent unless told so.
 	unasked := !watched && !w.yes && !w.dryRun
 	w.dryRun = w.dryRun || unasked
-	how := engine.SendOptions{Choice: w.choice(), DryRun: w.dryRun}
+	how := engine.SendOptions{Asked: library.Asked{Choice: w.choice()}, DryRun: w.dryRun}
 	var got engine.SendResult
 	var out *printer
 	if watched {
-		got, err = watchSending(lib.Name, func(emit progress.Func, confirm func(context.Context, engine.SendResult) bool) (engine.SendResult, error) {
+		got, err = watchSending(lib.Name, func(emit progress.Func, choose func(context.Context, engine.SendLook) (library.Asked, bool)) (engine.SendResult, error) {
 			if !w.yes {
-				how.Confirm = confirm
+				how.Choose = choose
 			}
 			return engine.Send(ctx, w.dir, to, how, emit)
 		}, stop)
@@ -158,10 +163,14 @@ func importTo(w importWords, args []string) int {
 		out.say(out.out.stopped(text["nothing sent"], ""))
 		return exitOK
 	}
-	// Whole, it is signed. Where nothing can be written, no harm: the photos
+	// All that was chosen is there: it is signed. Where nothing can be written, no harm: the photos
 	// are compared at every run.
-	if !w.dryRun && len(w.include) == 0 && len(got.Refused)+got.Unreadable == 0 && got.WholePhotos+got.WholeVideos > 0 {
-		engine.SignFolder(w.dir, lib, got.WholePhotos, got.WholeVideos)
+	if !w.dryRun && len(got.Refused)+got.Unreadable == 0 && got.WholePhotos+got.WholeVideos > 0 {
+		left := 0
+		for _, g := range got.LeftOut {
+			left += g.Files
+		}
+		engine.SignFolder(w.dir, lib, got.WholePhotos, got.WholeVideos, left)
 	}
 	if w.json {
 		kind := "sent"

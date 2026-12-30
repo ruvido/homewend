@@ -50,6 +50,8 @@ type Card struct {
 	// Knew are the originals its app knew that may be taken for this one's
 	// (originals.of): of its size, whatever their names.
 	Knew []cardMaster `json:"knew,omitempty"`
+	// Back: deleted from the library, it is asked in again.
+	Back bool `json:"back,omitempty"`
 	// With are the other previews of the same original, an app's versions of
 	// it: which photo they are of is seen of all together (onePhoto).
 	With []Sibling `json:"with,omitempty"`
@@ -81,7 +83,7 @@ func (s ToSend) Together() Card {
 
 // Digest names what c says, to tell a card seen before from another.
 func (c Card) Digest() string {
-	c.With = nil
+	c.With, c.Back = nil, false
 	data, _ := json.Marshal(c)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

@@ -46,13 +46,13 @@ type Destination interface {
 
 // SendOptions are how a folder is sent.
 type SendOptions struct {
-	Choice *library.Choice
+	// Asked is what goes and with which dates, as an import is asked.
+	library.Asked
 	// DryRun asks what is lacking, and sends nothing.
 	DryRun bool
-	// Confirm, given, is told what would be sent before anything is, as a
-	// DryRun tells it; false sends nothing (SendResult.Declined). It is not
-	// asked when there is nothing to send nor to tell.
-	Confirm func(ctx context.Context, plan SendResult) bool
+	// Choose, given, is shown the folder before anything is sent, and answers
+	// what goes; false sends nothing (SendResult.Declined).
+	Choose func(ctx context.Context, look SendLook) (library.Asked, bool)
 }
 
 // SendResult is what sending a folder did, or would do.
@@ -123,7 +123,36 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 	if err != nil {
 		return SendResult{}, err
 	}
-	going, err := folder.Departing(ctx, how.Choice, say)
+	leaving, err := folder.Leaving(ctx, say)
+	if err != nil {
+		return SendResult{}, err
+	}
+	kept := keptHashes(dir)
+	// The folder went away while it was read: its files are not unreadable,
+	// they are to come.
+	still := func(err error) error {
+		if _, gone := os.Stat(dir); gone != nil && !errors.Is(err, context.Canceled) {
+			return FolderGoneError{Dir: dir}
+		}
+		return err
+	}
+	if how.Choose != nil && !how.DryRun {
+		look, err := lookToSend(ctx, dir, folder, leaving, to, how.Asked, kept, say)
+		if err != nil {
+			return SendResult{}, still(err)
+		}
+		if len(look.Files) > 0 {
+			asked, yes := how.Choose(ctx, look)
+			if err := ctx.Err(); err != nil {
+				return SendResult{}, err
+			}
+			if !yes {
+				return SendResult{Declined: true}, nil
+			}
+			how.Asked = asked
+		}
+	}
+	going, err := leaving.Departing(how.Asked)
 	out := SendResult{Counts: going.Counts}
 	if err != nil {
 		return out, err
@@ -162,19 +191,10 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 	for _, c := range folder.Catalogs {
 		say.Emit(progress.Event{Stage: progress.Count, Name: "app", N: 1, Note: c.App})
 	}
-	// The folder went away while it was read: its files are not unreadable,
-	// they are to come.
-	still := func(err error) error {
-		if _, gone := os.Stat(dir); gone != nil && !errors.Is(err, context.Canceled) {
-			return FolderGoneError{Dir: dir}
-		}
-		return err
-	}
 	type file struct {
 		library.ToSend
 		hash string
 	}
-	kept := keptHashes(dir)
 	var total, done int64
 	for _, f := range going.Files {
 		total += f.Size
@@ -202,6 +222,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			continue
 		case twin:
 			out.Twins++
+			files[at].Card.Back = files[at].Card.Back || f.Card.Back
 			files[at].Card.Twin(f.Card)
 		default:
 			seen[hash] = len(files)
@@ -254,7 +275,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			case looked[f.hash]:
 				out.InLibrary++
 			// A preview goes whole: what it says is seen with its original.
-			case f.Preview && !stays[f.hash]:
+			case f.Preview && !stays[f.hash], stays[f.hash] && f.Card.Back:
 				lacking = append(lacking, f)
 			case has[f.hash]:
 				out.InLibrary++
@@ -287,8 +308,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		}
 	}
 	out.Years = yearsOf(lacking, func(f file) library.ToSend { return f.ToSend })
-	if how.DryRun || how.Confirm != nil && len(lacking)+out.Told > 0 {
-		before := out
+	if how.DryRun {
 		for _, f := range lacking {
 			counted(f)
 		}
@@ -296,18 +316,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			return out, still(err)
 		}
 		out.Ended(out.Sent)
-		if how.DryRun {
-			return out, nil
-		}
-		yes := how.Confirm(ctx, out)
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		out = before
-		if !yes {
-			out.Declined = true
-			return out, nil
-		}
+		return out, nil
 	}
 
 	run, stop := context.WithCancelCause(ctx)
@@ -469,6 +478,10 @@ func yearsOf[F any](files []F, of func(F) library.ToSend) []library.ImportYear {
 			y.Photos++
 		}
 	}
+	return newestFirst(years)
+}
+
+func newestFirst(years map[string]*library.ImportYear) []library.ImportYear {
 	var out []library.ImportYear
 	for _, year := range slices.Backward(slices.Sorted(maps.Keys(years))) {
 		out = append(out, *years[year])

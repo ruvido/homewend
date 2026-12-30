@@ -35,28 +35,88 @@ type Departing struct {
 	Counts
 }
 
-// Departing are f's files that go as asked: the groups an import here would
-// bring in, each file with its card. emit hears the dates read.
-func (f Folder) Departing(ctx context.Context, choice *Choice, emit progress.Func) (Departing, error) {
-	out := Departing{Counts: Counts{Unreadable: f.Unreadable, Catalogs: f.Catalogs}}
-	facts := map[string]fileFacts{}
+// Leaving is a folder read to be sent: its files with their dates, in the
+// groups an import here would make of them, and what goes as it is asked,
+// time and again, no file read twice.
+type Leaving struct {
+	f     Folder
+	facts map[string]fileFacts
+	// Groups are the folder's, as a look has them.
+	Groups  []Group
+	datings map[string]dating
+}
+
+// Leaving reads the dates of f. emit hears them read.
+func (f Folder) Leaving(ctx context.Context, emit progress.Func) (Leaving, error) {
+	// What an app says is read once, not at each choice.
+	f.Items = slices.Clone(f.Items)
+	l := Leaving{f: f, facts: map[string]fileFacts{}}
 	for i, item := range f.Items {
 		if err := ctx.Err(); err != nil {
-			return out, err
+			return l, err
 		}
 		emit.Emit(progress.Event{Stage: progress.Read, N: i + 1, Of: len(f.Items)})
+		item = item.dated()
+		f.Items[i] = item
 		when, source, ok := fileDate(item.Path, item.name())
-		facts[item.Path] = fileFacts{taken: when, source: source, dated: ok && source.certain()}
+		l.facts[item.Path] = fileFacts{taken: when, source: source, dated: ok && source.certain()}
 	}
-	groups, err := classify(f, func(path string) bool { return facts[path].dated }, choice, nil)
+	var err error
+	if l.Groups, err = classify(f, func(path string) bool { return l.facts[path].dated }, nil, nil); err != nil {
+		return l, err
+	}
+	l.datings = datingsOf(f, l.Groups, func(p string) (time.Time, DateSource, bool) {
+		return l.facts[p].taken, l.facts[p].source, !l.facts[p].taken.IsZero()
+	})
+	return l, nil
+}
+
+// Days are the days of the files, by path, with dating asked; zero for none.
+func (l Leaving) Days(dating map[string]string) (map[string]time.Time, error) {
+	days, err := undatedAs(l.datings, dating)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]time.Time, len(l.f.Items))
+	for _, item := range l.f.Items {
+		out[item.Path] = l.as(item, days).Capture.When
+	}
+	return out, nil
+}
+
+// as is item with its day as an import here would give it (Import).
+func (l Leaving) as(item Item, days map[string]Capture) Item {
+	if c, ok := days[item.Path]; ok && !c.yields(item.Capture) {
+		item.Capture = c
+	}
+	return item
+}
+
+// Dating is what the files of group with no camera's date take theirs from,
+// as asked, those the library holds aside; nil when each has one.
+func (l Leaving) Dating(group string, asked map[string]string, held func(path string) bool) *GroupDating {
+	d, ok := l.datings[group]
+	if !ok {
+		return nil
+	}
+	return d.said(group, asked, held)
+}
+
+// Departing are the files that go as asked: the groups chosen, each file with
+// its card.
+func (l Leaving) Departing(asked Asked) (Departing, error) {
+	f := l.f
+	out := Departing{Counts: Counts{Unreadable: f.Unreadable, Catalogs: f.Catalogs}}
+	if err := asked.Choice.check(l.Groups); err != nil {
+		return out, err
+	}
+	back, err := asked.bringsBack(f)
 	if err != nil {
 		return out, err
 	}
-	in := chosen(f, groups, choice)
-	out.LeftOut = leftOut(groups, in)
-	days, err := undatedAs(datingsOf(f, groups, func(p string) (time.Time, DateSource, bool) {
-		return facts[p].taken, facts[p].source, !facts[p].taken.IsZero()
-	}), nil)
+	in := chosen(f, l.Groups, asked.Choice)
+	out.LeftOut = leftOut(l.Groups, in)
+	days, err := undatedAs(l.datings, asked.Dating)
 	if err != nil {
 		return out, err
 	}
@@ -70,12 +130,9 @@ func (f Folder) Departing(ctx context.Context, choice *Choice, emit progress.Fun
 		if !in[item.Path] {
 			continue
 		}
-		// Its day as an import here would give it (Import).
-		item = item.dated()
-		if c, ok := days[item.Path]; ok && !c.yields(item.Capture) {
-			item.Capture = c
-		}
+		item = l.as(item, days)
 		s := ToSend{Path: item.Path, Size: sizeOf(item.Path), Card: item.card(), Preview: item.preview != nil}
+		s.Card.Back = back(item.Path)
 		s.Card.Knew = knew[s.Size]
 		if s.Preview && item.preview.size != s.Size {
 			s.Card.Knew = append(slices.Clip(s.Card.Knew), knew[item.preview.size]...)

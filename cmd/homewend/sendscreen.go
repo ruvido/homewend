@@ -4,7 +4,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"image/color"
@@ -21,6 +20,7 @@ import (
 	"github.com/dustin/go-humanize"
 
 	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/library"
 	said "github.com/ruvido/homewend/internal/progress"
 )
 
@@ -36,8 +36,10 @@ type sendScreen struct {
 	cancel        func()
 	bar, small    progress.Model
 	seen          *sendSeen
-	// answer hears what the person said of the plan.
-	answer chan bool
+	// choosing is the folder shown for the person to choose from, nil before
+	// and after; answer takes what they chose.
+	choosing *choosing
+	answer   chan chosenToSend
 }
 
 // sendSeen is what the run said last. It is drawn at each frame, not at each
@@ -55,8 +57,6 @@ type sendSeen struct {
 	count             map[string]int
 	size              map[string]int64
 	apps              []string
-	// plan is what would be sent, while the person is asked.
-	plan *engine.SendResult
 
 	hashPace, sendPace pace
 	// speeds are the bytes of each half second, for the graph.
@@ -139,7 +139,7 @@ func (s *sendSeen) flight(name string) int {
 func (s *sendSeen) measure(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.asked || s.plan != nil {
+	if !s.asked {
 		return
 	}
 	if s.lastAt.IsZero() {
@@ -174,15 +174,13 @@ func (s *sendScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		// The run is told, and ends the screen once it has stopped.
 		k := msg.String()
-		s.seen.mu.Lock()
-		asking := s.seen.plan != nil
-		s.seen.mu.Unlock()
-		if asking && k != "ctrl+c" {
-			switch k {
-			case "enter", "y":
-				s.say(true)
-			case "q", "n", "esc":
-				s.say(false)
+		if s.choosing != nil && k != "ctrl+c" {
+			if answer, done := s.choosing.key(k); done {
+				s.choosing = nil
+				s.answer <- answer
+				// Drawn anew: bits of the other screen stayed at the end of
+				// lines.
+				return s, tea.ClearScreen
 			}
 			return s, nil
 		}
@@ -192,6 +190,8 @@ func (s *sendScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.seen.mu.Unlock()
 			s.cancel()
 		}
+	case engine.SendLook:
+		s.choosing = newChoosing(s.out, s.title, s.to, msg)
 	case sendTick:
 		s.frame++
 		s.seen.measure(time.Now())
@@ -203,36 +203,15 @@ func (s *sendScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return s, nil
 }
 
-// say answers the question, once.
-func (s *sendScreen) say(yes bool) {
-	select {
-	case s.answer <- yes:
-	default:
-	}
-}
-
-// confirm shows plan and waits for the answer.
-func (s *sendScreen) confirm(ctx context.Context, plan engine.SendResult) bool {
-	set := func(p *engine.SendResult) {
-		s.seen.mu.Lock()
-		s.seen.plan = p
-		s.seen.mu.Unlock()
-	}
-	set(&plan)
-	defer set(nil)
-	select {
-	case yes := <-s.answer:
-		return yes
-	case <-ctx.Done():
-		return false
-	}
-}
-
 func (s *sendScreen) View() tea.View {
 	if s.ended {
 		return tea.NewView("")
 	}
-	v := tea.NewView(strings.Join(s.lines(time.Now()), "\n"))
+	lines := s.lines(time.Now())
+	if s.choosing != nil {
+		lines = s.choosing.lines(s.width, s.height)
+	}
+	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v
 }
@@ -326,7 +305,7 @@ func (s *sendScreen) lines(now time.Time) []string {
 		return l.paint("· "+name, faintColour, false)
 	}
 	lines = append(lines, step(text["step hash"], hashed, true)+l.paint("  ──  ", faintColour, false)+
-		step(text["step ask"], d.asked, hashed)+l.paint("  ──  ", faintColour, false)+step(text["step send"], false, d.asked && d.plan == nil), "")
+		step(text["step ask"], d.asked, hashed)+l.paint("  ──  ", faintColour, false)+step(text["step send"], false, d.asked), "")
 
 	folder, there := [][2]string{}, []tallied{}
 	for _, name := range []string{"photos", "videos", "albums", "app", "left-out", "unreadable"} {
@@ -386,11 +365,7 @@ func (s *sendScreen) lines(now time.Time) []string {
 		} else {
 			c = []string{l.paint(text["pace none"], faintColour, false)}
 		}
-		third := text["box pace"]
-		if d.plan != nil {
-			third, c = text["box years"], s.years(rows, w[2]-4)
-		}
-		boxes := [][]string{l.box(text["box folder"], w[0], rows, a), l.box(text["box library"], w[1], rows, b), l.box(third, w[2], rows, c)}
+		boxes := [][]string{l.box(text["box folder"], w[0], rows, a), l.box(text["box library"], w[1], rows, b), l.box(text["box pace"], w[2], rows, c)}
 		for i := range boxes[0] {
 			lines = append(lines, boxes[0][i]+" "+boxes[1][i]+" "+boxes[2][i])
 		}
@@ -408,10 +383,6 @@ func (s *sendScreen) lines(now time.Time) []string {
 		for _, line := range append(inLines(a, width), inLines(b, width)...) {
 			lines = append(lines, l.paint(line, mutedColour, false))
 		}
-	}
-
-	if d.plan != nil {
-		return s.asking(lines, width, height)
 	}
 
 	// The bar of what goes on now, as wide as the window.
@@ -487,84 +458,6 @@ func fitted(lines, foot []string, width, height int) []string {
 	return lines
 }
 
-// years are the plan's, in rows lines.
-func (s *sendScreen) years(rows, width int) []string {
-	var out []string
-	years := s.seen.plan.Years
-	for i, y := range years {
-		if len(out) == rows-1 && i < len(years)-1 {
-			return append(out, s.out.paint(fmt.Sprintf(text["plan more"], len(years)-i), faintColour, false))
-		}
-		out = append(out, s.out.row(cmp.Or(y.Year, text["import no date"]), mediaCount(y.Photos, y.Videos), nil, width))
-	}
-	return out
-}
-
-// asking is the screen before anything is sent: under the numbers, what will
-// happen and what stays, as the window's look says it, and the question.
-func (s *sendScreen) asking(lines []string, width, height int) []string {
-	l, p := s.out, s.seen.plan
-	files := mediaCount(p.Sent-p.Videos, p.Videos)
-	var will []string
-	good := func(said string) { will = append(will, l.paint(signDone, okColour, false)+" "+said) }
-	stays := func(said string) { will = append(will, l.paint(signStopped+" "+said, mutedColour, false)) }
-	warn := func(said string) { will = append(will, l.paint(signWarning, warnColour, false)+" "+said) }
-	question := fmt.Sprintf(text["plan told title"], p.Told, s.to)
-	if p.Sent > 0 {
-		question = fmt.Sprintf(text["plan title"], files, size(p.Bytes), s.to)
-		good(fmt.Sprintf(text["plan comes"], files, s.to))
-		if p.Albums > 0 {
-			good(fmt.Sprintf(text["plan albums"], counted(p.Albums, "albums")))
-		} else {
-			good(text["plan dates"])
-		}
-	}
-	if p.Told > 0 {
-		good(fmt.Sprintf(text["plan told"], p.Told))
-	}
-	for _, c := range p.Catalogs {
-		warn(fmt.Sprintf(text["row catalog"], c.App, c.Path))
-	}
-	if n := len(p.MissingVideos); n > 0 {
-		warn(counted(n, "row missing"))
-	}
-	if p.Unreadable > 0 {
-		warn(fmt.Sprintf("%d %s", p.Unreadable, text["row unreadable"]))
-	}
-	for _, g := range p.LeftOut {
-		why := text["group "+string(g.Kind)]
-		if g.Mark != "" {
-			why = fmt.Sprintf(why, g.Mark)
-		}
-		stays(fmt.Sprintf("%d %s: %s", g.Files, g.Folder, why))
-	}
-	if len(p.LeftOut) > 0 {
-		stays(text["group include"])
-	}
-	if p.Deleted > 0 {
-		stays(fmt.Sprintf("%d %s", p.Deleted, text["row deleted"]))
-	}
-	// The rows are wrapped, not cut: they are what is agreed to.
-	var rows []string
-	for _, w := range will {
-		for i, row := range strings.Split(ansi.Wordwrap(w, max(20, width-8), ""), "\n") {
-			if i > 0 {
-				row = "  " + row
-			}
-			rows = append(rows, row)
-		}
-	}
-	foot := []string{"", l.paint("?", accentColour, true) + " " + l.paint(question, nil, true), "", l.keys("enter", text["plan send"], "q", text["plan leave"])}
-	if room := height - len(lines) - len(foot) - 3; room >= 1 && len(rows) > 0 {
-		if len(rows) > room {
-			more := len(rows) - room + 1
-			rows = append(rows[:room-1], l.paint(fmt.Sprintf(text["plan more"], more), faintColour, false))
-		}
-		lines = append(append(lines, ""), l.box(text["box plan"], width, len(rows), rows)...)
-	}
-	return fitted(lines, foot, width, height)
-}
-
 // inLines puts words side by side, as many to a line as width columns hold.
 func inLines(words []string, width int) []string {
 	var out []string
@@ -602,13 +495,13 @@ func newSendScreen(l look, title, to string, cancel func()) *sendScreen {
 		m.EmptyColor = lineColour
 		return m
 	}
-	return &sendScreen{out: l, title: title, to: to, cancel: cancel, bar: bar(), small: bar(progress.WithoutPercentage()), answer: make(chan bool),
+	return &sendScreen{out: l, title: title, to: to, cancel: cancel, bar: bar(), small: bar(progress.WithoutPercentage()), answer: make(chan chosenToSend, 1),
 		seen: &sendSeen{began: time.Now(), count: map[string]int{}, size: map[string]int64{}}}
 }
 
 // watchSending runs send behind the screen, which ends with it. A screen
 // that cannot be drawn does not stop the photos.
-func watchSending(to string, send func(said.Func, func(context.Context, engine.SendResult) bool) (engine.SendResult, error), cancel func()) (engine.SendResult, error) {
+func watchSending(to string, send func(said.Func, func(context.Context, engine.SendLook) (library.Asked, bool)) (engine.SendResult, error), cancel func()) (engine.SendResult, error) {
 	s := newSendScreen(lookFor(os.Stdout), typed(), to, cancel)
 	screen := tea.NewProgram(s, tea.WithoutSignalHandler())
 	drawn := make(chan struct{})
@@ -616,7 +509,17 @@ func watchSending(to string, send func(said.Func, func(context.Context, engine.S
 		defer close(drawn)
 		screen.Run()
 	}()
-	got, err := send(s.seen.event, s.confirm)
+	got, err := send(s.seen.event, func(ctx context.Context, look engine.SendLook) (library.Asked, bool) {
+		screen.Send(look)
+		select {
+		case a := <-s.answer:
+			return a.asked, a.yes
+		case <-ctx.Done():
+			return library.Asked{}, false
+		case <-drawn: // no screen, no answer
+			return library.Asked{}, false
+		}
+	})
 	screen.Send(sendEnded{})
 	<-drawn
 	return got, err

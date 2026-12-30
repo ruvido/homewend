@@ -592,12 +592,14 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		held, err := library.Holds(catalog, root, key)
 		elsewhere = held.Elsewhere != ""
 		catalog.Close()
-		if err != nil || held.Out() {
+		// Asked back, one deleted comes in; one in the Trash is restored there.
+		back := card != nil && card.Back && held.Deleted && !held.Trashed
+		if err != nil || held.Out() && !back {
 			return Received{Out: held.Out()}, err
 		}
 		// An app's preview is looked at again: what its card says is not only
 		// of the file.
-		if held.Known && (card == nil || card.Preview == nil) {
+		if held.Known && !back && (card == nil || card.Preview == nil) {
 			return Received{Path: held.Path}, nil
 		}
 	}
@@ -688,6 +690,9 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		// Its folder is made here for one photo: only its name may date it,
 		// or its card.
 		Asked: library.Asked{Choice: &library.Choice{Pick: []string{filepath.Base(file)}}, Dating: map[string]string{".": library.DateFromName}}}
+	if card != nil && card.Back {
+		how.BringBack = []string{library.BringAllBack}
+	}
 	// Every byte is here and checked: a phone that drops the connection now
 	// (a timeout, the Wi-Fi) does not throw the photo away; its next
 	// /v1/have finds it.
