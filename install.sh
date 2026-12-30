@@ -5,11 +5,11 @@
 # Installs the latest homewend release for this machine, the desktop app and
 # the command line together:
 #
-#   curl -fsSL https://homewend.app/install.sh | sh
+#   curl -fsSL https://homewend.app/install | sh
 #
 # The command line alone, as on a server:
 #
-#   curl -fsSL https://homewend.app/install.sh | sh -s -- --cli
+#   curl -fsSL https://homewend.app/install-cli | sh
 #
 # Where there is no desktop app yet (a Mac, Linux on arm64) it is the command
 # line alone too. Both go to ~/.local/bin, or to HOMEWEND_INSTALL_DIR if set.
