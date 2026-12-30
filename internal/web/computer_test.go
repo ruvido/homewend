@@ -1,0 +1,234 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ruvido/homewend/internal/engine"
+	"github.com/ruvido/homewend/internal/progress"
+	"github.com/ruvido/homewend/internal/remote"
+)
+
+// openLibrary is a library whose Homewend listens, and the text a computer
+// pairs with, its addresses the loopback's alone.
+func openLibrary(t *testing.T) (lib, said string) {
+	t.Helper()
+	lib = newLibrary(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir())
+	l, err := listenPhones()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go l.srv.Serve(l.ln)
+	t.Cleanup(func() { l.shutdown(context.Background()) })
+	return lib, computerText(t)
+}
+
+func computerText(t *testing.T) string {
+	t.Helper()
+	code, err := engine.StartComputerPairing("ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, err := ComputerPairText(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := engine.LoadPhones()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(said)
+	q := u.Query()
+	q.Set("h", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.Port)))
+	return "homewend://pair?" + q.Encode()
+}
+
+func pairedWith(t *testing.T, said string) *remote.Client {
+	t.Helper()
+	p, err := remote.ReadPairing(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.PairWith(t.Context(), p, "home"); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := engine.RemoteLibrary("HOME")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := remote.New(lib)
+	t.Cleanup(c.Close)
+	return c
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// asking counts the photos put, and fails some.
+type asking struct {
+	engine.Destination
+	puts atomic.Int32
+	put  func(n int32, f remote.File, body io.Reader) error
+}
+
+func (a *asking) Put(ctx context.Context, f remote.File, body io.Reader) (bool, error) {
+	n := a.puts.Add(1)
+	if a.put != nil {
+		if err := a.put(n, f, body); err != nil {
+			return false, err
+		}
+	}
+	return a.Destination.Put(ctx, f, body)
+}
+
+// A folder goes to the library of another computer: what it lacks travels,
+// dated as its folder says, and a second run sends nothing.
+func TestAFolderIsSentOnce(t *testing.T) {
+	lib, said := openLibrary(t)
+	to := &asking{Destination: pairedWith(t, said)}
+	dir := t.TempDir()
+	files := map[string]string{
+		"2014-02-17/a.jpg": "a", "2014-02-17/copy of a.jpg": "a", "2009/b.jpg": "b", "IMG_20200102_030405.jpg": "c", "notes.txt": "x",
+	}
+	writeFiles(t, dir, files)
+	dry, err := engine.Send(t.Context(), dir, to, engine.SendOptions{DryRun: true}, nil)
+	if err != nil || dry.Sent != 3 || dry.Twins != 1 || to.puts.Load() != 0 {
+		t.Fatalf("a dry run: %+v, %v, %d sent", dry, err, to.puts.Load())
+	}
+	got, err := engine.Send(t.Context(), dir, to, engine.SendOptions{}, nil)
+	if err != nil || got.Sent != 3 || got.Bytes != 3 {
+		t.Fatalf("sent: %+v, %v", got, err)
+	}
+	var in []string
+	filepath.WalkDir(filepath.Join(lib, "ron"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(lib, p)
+			in = append(in, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	for _, under := range []string{"ron/2014/02/", "ron/2009/", "ron/2020/01/"} {
+		if !slices.ContainsFunc(in, func(p string) bool { return strings.HasPrefix(p, under) }) {
+			t.Errorf("nothing in %s: %v", under, in)
+		}
+	}
+	puts := to.puts.Load()
+	if got, err = engine.Send(t.Context(), dir, to, engine.SendOptions{}, nil); err != nil || got.Sent != 0 || got.InLibrary != 3 || to.puts.Load() != puts {
+		t.Errorf("again: %+v, %v, %d sent", got, err, to.puts.Load()-puts)
+	}
+	for name, body := range files {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != body {
+			t.Errorf("%s changed: %q, %v", name, b, err)
+		}
+	}
+}
+
+// A code pairs one computer, once, and no phone; a computer takes no seat.
+func TestAComputersCodeIsGoodOnce(t *testing.T) {
+	_, said := openLibrary(t)
+	p, err := remote.ReadPairing(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.Pair(p.Code, "Pixel", "", ""); err == nil {
+		t.Error("a phone paired with a computer's code")
+	}
+	said = computerText(t)
+	pairedWith(t, said)
+	p, _ = remote.ReadPairing(said)
+	if _, err := remote.Pair(t.Context(), p, "", "other"); !errors.Is(err, remote.ErrBadCode) {
+		t.Errorf("used twice: %v", err)
+	}
+	phones, err := engine.LoadPhones()
+	if err != nil || len(phones.Phones) != 1 || phones.Phones[0].Kind != engine.Computer || phones.Phones[0].Seat {
+		t.Errorf("paired: %+v, %v", phones.Phones, err)
+	}
+}
+
+// Another key at the library's address is not the library.
+func TestAnotherComputerIsNotTheLibrary(t *testing.T) {
+	_, said := openLibrary(t)
+	p, _ := remote.ReadPairing(said)
+	p.Key = strings.Repeat("A", 43)
+	if _, err := remote.Pair(t.Context(), p, "", "other"); !errors.As(err, new(remote.AwayError)) {
+		t.Errorf("paired with another key: %v", err)
+	}
+	// Nothing was said to it: the code still works.
+	pairedWith(t, said)
+}
+
+// A line that drops is waited for, a file changed is read again, and a run
+// stopped is taken up where it was.
+func TestSendingGoesOn(t *testing.T) {
+	_, said := openLibrary(t)
+	home := pairedWith(t, said)
+	dir := t.TempDir()
+	files := map[string]string{}
+	for i := range 20 {
+		files[fmt.Sprintf("%02d.jpg", i)] = fmt.Sprint("photo ", i)
+	}
+	writeFiles(t, dir, files)
+
+	ctx, stop := context.WithCancel(t.Context())
+	to := &asking{Destination: home, put: func(n int32, f remote.File, body io.Reader) error {
+		switch n {
+		case 2:
+			io.CopyN(io.Discard, body, 3)
+			return remote.AwayError{Err: errors.New("dropped")}
+		case 10:
+			stop()
+		}
+		return nil
+	}}
+	aways := 0
+	hear := func(e progress.Event) {
+		if e.Stage == progress.Away {
+			aways++
+		}
+	}
+	if _, err := engine.Send(ctx, dir, to, engine.SendOptions{}, hear); !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped: %v", err)
+	}
+	// Changed under its size and its time, only the library can tell.
+	last := filepath.Join(dir, "19.jpg")
+	info, _ := os.Stat(last)
+	os.WriteFile(last, []byte("photo XX"), 0o644)
+	os.Chtimes(last, time.Time{}, info.ModTime())
+	got, err := engine.Send(t.Context(), dir, home, engine.SendOptions{}, hear)
+	if err != nil || got.Sent+got.InLibrary != 20 || got.InLibrary == 0 || len(got.Refused) > 0 {
+		t.Errorf("taken up: %+v, %v", got, err)
+	}
+	if aways == 0 {
+		t.Error("the line dropped, and nobody was told")
+	}
+	if got, err = engine.Send(t.Context(), dir, home, engine.SendOptions{}, nil); err != nil || got.Sent != 0 {
+		t.Errorf("and all is there: %+v, %v", got, err)
+	}
+}

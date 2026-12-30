@@ -85,6 +85,33 @@ type Folder struct {
 	// compared are the pictures seen so far, which the look's next
 	// comparison counts on from (Hashes.glance).
 	compared int
+	// Catalogs are the libraries of photo apps found here and not read as
+	// theirs yet: said, so that nobody takes them for read.
+	Catalogs []AppCatalog
+}
+
+// AppCatalog is a photo app's library that Homewend knows and does not read
+// yet: its photos come in as any folder's, what the app says of them does not.
+type AppCatalog struct {
+	App  string `json:"app"`
+	Path string `json:"path"` // below the folder read, with /
+}
+
+// Lightroom is the app named by its catalogs and its previews.
+const Lightroom = "Lightroom"
+
+// catalogOf is the app whose catalog path, below the folder read, is; ""
+// for none. Lightroom Classic keeps its own in a .lrcat file, and copies of
+// it in Backups; Lightroom, on a Mac, in a .lrlibrary folder.
+func catalogOf(rel string, dir bool) string {
+	ext := strings.ToLower(filepath.Ext(rel))
+	switch {
+	case dir && ext == ".lrlibrary":
+		return Lightroom
+	case !dir && ext == ".lrcat" && !strings.Contains("/"+rel, "/Backups/"):
+		return Lightroom
+	}
+	return ""
 }
 
 // AppLibrary is a photo app's library in a folder: where, and whose
@@ -138,6 +165,10 @@ func ReadFolder(ctx context.Context, dir string, hashes Hashes, emit progress.Fu
 	err := walk(dir, func(error) { f.Unreadable++ }, func(path string, entry fs.DirEntry) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		at := relativeTo(dir, path)
+		if app := catalogOf(cmp.Or(strings.TrimPrefix(at, "."), filepath.Base(dir)), entry.IsDir()); app != "" {
+			f.Catalogs = append(f.Catalogs, AppCatalog{App: app, Path: at})
 		}
 		if entry.IsDir() {
 			if read := f.appReader(path, dir); read != nil {

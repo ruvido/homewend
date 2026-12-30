@@ -238,6 +238,14 @@ func (p *printer) event(e progress.Event) {
 			said = text["comparing"]
 		}
 		p.now(going{said: said, bar: fraction(int64(e.N), int64(e.Of)), details: fmt.Sprintf("%d of %d", e.N, e.Of)})
+	case progress.Hash:
+		p.now(going{said: text["hashing"], bar: fraction(e.Done, e.Total), details: fmt.Sprintf("%d of %d", e.N, e.Of)})
+	case progress.Found:
+		p.say(p.out.done(fmt.Sprintf(text["lacks"], e.N, e.Of), " · "+size(e.Total)))
+	case progress.Sent:
+		p.now(going{said: text["sending"], bar: fraction(e.Done, e.Total), details: fmt.Sprintf("%d of %d", e.N, e.Of)})
+	case progress.Away:
+		p.now(going{sign: signWaiting, said: text["away"], bar: -1})
 	case progress.Busy:
 		p.now(now(text["library waiting"], ""))
 	case progress.Update:

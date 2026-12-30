@@ -75,7 +75,7 @@ func pairInto(t *testing.T, profile, install string) Phone {
 	if err != nil {
 		t.Fatal(err)
 	}
-	phone, _, err := Pair(code, "Pixel", install)
+	phone, _, err := Pair(code, "Pixel", install, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestASeatRefusedStillPairs(t *testing.T) {
 		s.Changes[key.ID()] = append(s.Changes[key.ID()], licensetest.Change{Owner: o, Install: o, Plan: "family", At: time.Now()})
 	}
 	s.Unlock()
-	phone, _, err = Pair(code, "Pixel", "install-9")
+	phone, _, err = Pair(code, "Pixel", "install-9", "")
 	if err != nil || phone.Permit != "" || phone.PermitError != "other_person" {
 		t.Errorf("%+v %v; want no permit and other_person", phone, err)
 	}

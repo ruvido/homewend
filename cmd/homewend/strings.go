@@ -19,6 +19,7 @@ Commands:
   status    show the account, the export and the library
   takeout   bring photos home from Google Takeout: all, or a year
   import    bring in the photos of a card or a folder
+  pair      send this computer's photos to a library on another one
   verify    count the library again against its exports
   ui        serve the window of the desktop app
   update    install the latest homewend
@@ -52,6 +53,30 @@ Examples:
   homewend login --new
   homewend login --fallback
   BROWSER_BIN=/usr/bin/brave-browser homewend login`,
+
+	"help pair": `homewend pair — send this computer's photos to a library on another one
+
+Usage:
+  homewend pair [--profile NAME]
+  homewend pair TEXT [--name LIBRARY] [--host HOST:PORT]
+
+On the computer with the library, with Homewend open, it shows a text, good
+once and for five minutes. On the computer with the photos, given that text,
+it pairs the two. From then on: homewend import DIR --to LIBRARY
+
+The two must reach each other: on the same network, over a VPN, or through
+an SSH tunnel, whose end is given with --host.
+
+Flags:
+  --profile NAME    whose photos they will be: the library's folder they go in
+  --name LIBRARY    what to call the library here; by default, its computer's
+                    name
+  --host HOST:PORT  where to reach it, tried before the addresses in the text
+
+Examples:
+  homewend pair --profile ron
+  homewend pair 'homewend://pair?...' --name home
+  homewend pair 'homewend://pair?...' --host 127.0.0.1:45483`,
 
 	"help logout": `homewend logout — sign out of Google
 
@@ -127,6 +152,7 @@ Usage:
                   [--dates-from FOLDER=SOURCE] [--bring-back [NAMES]] [--json]
   homewend import --dry-run [DIR] [--json]
   homewend import TAKEOUT.zip... [VIDEO...] [--profile NAME] [--json]
+  homewend import DIR --to LIBRARY [--dry-run] [--include FOLDER] [--json]
 
 Without DIR, the card that is in: a disk with a camera's DCIM folder on it,
 or one chosen among several.
@@ -158,7 +184,14 @@ it. --dry-run, --link, --include, --date, --dates-from and
 --bring-back are refused for
 zips: what they hold is known only once unpacked.
 
+With --to, the photos go to the library of another computer, paired once with
+homewend pair. They are read here to know their content, that library is
+asked which it lacks, and only those are sent. Stopped, the same command
+carries on. An app's albums, keywords and edits do not travel yet, and an
+unpacked Takeout stays.
+
 Flags:
+  --to LIBRARY    send to a paired library, by its name
   --dry-run       only tell what would happen
   --profile NAME  whose photos: the library's folder they go in; by default
                   your account's, or the only one; asked when it is unclear
@@ -428,15 +461,54 @@ Examples:
 	"verb keep dry":        "keep",
 	"row unreadable":       "files or folders that could not be read",
 	"names more":           "and %d more",
-	"bad include":          "%s is not a folder of photos in the folder imported",
-	"bad include hint":     "the folders are named as **homewend import --dry-run DIR** lists them",
-	"result import":        "%s, %s",
-	"missing":              "%d photos are missing from the library",
-	"fetch them":           "to fetch them, run: **%s**",
-	"stopped":              "Stopped",
-	"resume":               "to resume, run: **%s**",
-	"elapsed":              " · %s",
-	"please wait":          " · please wait…",
+	"row catalog":          "%s catalog found, not read yet: %s. Its photos here come in; its albums, keywords and edits do not",
+	"row takeout stays":    "of an unpacked Takeout: import them on the library's computer, with their dates and albums",
+	"row beside stays":     "pictures an app drew of its photos: only the photos go",
+	"row refused":          "the library did not take: %s",
+
+	// import --to, and pair.
+	"hashing":           "Reading the photos",
+	"lacks":             "**%d of %d** are new to the library",
+	"sending":           "Sending to the library",
+	"away":              "The library does not answer: trying again",
+	"result sent":       "%s sent, %s, to %s",
+	"result sent dry":   "%s to send, %s, to %s",
+	"pair text":         "On the computer with the photos, within five minutes, run:",
+	"paired":            "Paired with **%s**, for %s's photos",
+	"after pair":        "to send photos, run: **homewend import DIR --to %s**",
+	"pair one":          "pair takes one text, between quotes",
+	"to alone":          "--to takes only --dry-run, --include and --json with it",
+	"to alone hint":     "the profile is chosen when the two computers are paired",
+	"to no zips":        "a takeout's zips cannot be sent to another computer yet",
+	"to no zips hint":   "import them on the computer with the library",
+	"bad pairing":       "this is not a pairing text of Homewend",
+	"bad pairing hint":  "it begins with homewend://pair and goes between quotes: its & would end the command",
+	"used pairing":      "the pairing text was used already, or is older than five minutes",
+	"used pairing hint": "to pair, run **homewend pair** on the computer with the library",
+	"old library":       "the library's Homewend is too old to pair with a computer",
+	"old library hint":  "update it, then pair again",
+	"not paired":        "the library no longer knows this computer",
+	"library full":      "the disk of the library is full",
+	"library full hint": "to resume, free up space there and run: **%s**",
+	"library away":      "the library does not answer",
+	"library away hint": "check that Homewend is open there and that this computer reaches it, then run: **%s**",
+	"no such library":   "not paired with a library of that name",
+	"not serving":       "Homewend is not open on this computer",
+	"not serving hint":  "open it, or run **homewend ui**, and leave it open while photos arrive",
+	"step hash":         "Read the photos",
+	"step dates":        "looking through the folder",
+	"step ask":          "Compare with the library",
+	"step send":         "Send what is new",
+	"stop key":          "stop: what arrived stays",
+	"bad include":       "%s is not a folder of photos in the folder imported",
+	"bad include hint":  "the folders are named as **homewend import --dry-run DIR** lists them",
+	"result import":     "%s, %s",
+	"missing":           "%d photos are missing from the library",
+	"fetch them":        "to fetch them, run: **%s**",
+	"stopped":           "Stopped",
+	"resume":            "to resume, run: **%s**",
+	"elapsed":           " · %s",
+	"please wait":       " · please wait…",
 
 	// takeout --list.
 	"list title":     "Exports on Google Takeout for **%s**",

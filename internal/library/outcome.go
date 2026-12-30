@@ -65,6 +65,8 @@ type Counts struct {
 	// for the window's table; this list is what a look and its copy share,
 	// for the end and the command line.
 	LeftOut []OutGroup `json:"left_out,omitempty"`
+	// The libraries of photo apps found and not read yet (Folder.Catalogs).
+	Catalogs []AppCatalog `json:"catalogs,omitempty"`
 	// How it ends, for every screen and line that says it.
 	Outcome Outcome `json:"outcome"`
 }

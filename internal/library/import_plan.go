@@ -689,7 +689,7 @@ func (l *Look) Plan(a Asked) (ImportPlan, error) {
 	if err := a.Choice.check(l.groups); err != nil {
 		return ImportPlan{}, err
 	}
-	plan := ImportPlan{Counts: Counts{Unreadable: l.f.Unreadable, MissingVideos: l.missing}, Years: []ImportYear{}, Files: []ImportFile{}, Others: []ImportOther{}}
+	plan := ImportPlan{Counts: Counts{Unreadable: l.f.Unreadable, MissingVideos: l.missing, Catalogs: l.f.Catalogs}, Years: []ImportYear{}, Files: []ImportFile{}, Others: []ImportOther{}}
 	in := chosen(l.f, l.groups, a.Choice)
 	byPath := map[string]*ImportGroup{}
 	plan.Groups = make([]ImportGroup, len(l.groups))

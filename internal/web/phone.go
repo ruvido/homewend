@@ -43,7 +43,7 @@ const (
 // "permit": the library's id and the phone's permit are handed over
 // (docs/license.md). "albums": an album is made and changed by the marks'
 // call, and read in the list (docs/marks.md, "Albums").
-var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums", "folders"}
+var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums", "folders", "computer"}
 
 // phoneListener is the second listener, on the local network, for the
 // phones' calls only: nothing of /api/ is reachable from it. Over TLS with
@@ -176,6 +176,28 @@ func (l *phoneListener) pairText(code string) string {
 	return "homewend://pair?" + q.Encode()
 }
 
+// ErrNotServing is a computer whose Homewend does not listen for others.
+var ErrNotServing = errors.New("Homewend is not open on this computer")
+
+// ComputerPairText is what pairText says, for a code made outside the window
+// (engine.StartComputerPairing): the window, open, answers it.
+func ComputerPairText(code string) (string, error) {
+	p, err := engine.LoadPhones()
+	if err != nil {
+		return "", err
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.Port)), 2*time.Second)
+	if err != nil {
+		return "", ErrNotServing
+	}
+	c.Close()
+	_, pin, err := engine.PhoneCert()
+	if err != nil {
+		return "", err
+	}
+	return (&phoneListener{port: p.Port, pin: pin}).pairText(code), nil
+}
+
 // hosts are where a phone reaches the listener now: every network's address.
 func (l *phoneListener) hosts() []string {
 	hosts := []string{}
@@ -269,12 +291,12 @@ func phoneRoutes(l *phoneListener) http.Handler {
 	mux.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
 		// Install is the phone's own id, for its seat or trial; an older phone
 		// sends none.
-		var in struct{ Code, Name, Install string }
+		var in struct{ Code, Name, Install, Kind string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAsk)).Decode(&in); err != nil || strings.TrimSpace(in.Name) == "" {
 			phoneError(w, http.StatusBadRequest, "a code and a name are needed")
 			return
 		}
-		phone, token, err := engine.Pair(in.Code, in.Name, in.Install)
+		phone, token, err := engine.Pair(in.Code, in.Name, in.Install, in.Kind)
 		if err != nil {
 			phoneReply(w, nil, err)
 			return
@@ -417,7 +439,12 @@ func phoneRoutes(l *phoneListener) http.Handler {
 		}
 		// Whatever the phone's gallery holds is kept, its extension known or
 		// not: a photo the library cannot show yet is still backed up.
-		got, err := engine.ReceivePhoto(r.Context(), phone, hash, name, r.ContentLength, r.Body)
+		day, err := engine.ReadDay(r.URL.Query().Get("saved"), r.URL.Query().Get("folder"))
+		if err != nil {
+			phoneError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		got, err := engine.ReceivePhoto(r.Context(), phone, hash, name, r.ContentLength, day, r.Body)
 		if err == nil && got.New {
 			phoneJSON(w, http.StatusCreated, got)
 			return

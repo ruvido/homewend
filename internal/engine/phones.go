@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"math/big"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,8 +37,11 @@ import (
 // Phone is a phone paired with this computer (docs/phone.md). Its token is
 // kept as a hash: phones.json read by someone else lets no phone in.
 type Phone struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Kind is Computer for another computer that sends its photos here, ""
+	// for a phone.
+	Kind    string    `json:"kind,omitempty"`
 	Profile string    `json:"profile"` // the library's folder its photos go in
 	Token   string    `json:"token"`   // SHA-256 of the token, hex
 	Paired  time.Time `json:"paired"`
@@ -88,7 +92,7 @@ type Phones struct {
 }
 
 // waiting says whether phone waits for a permit the server did not answer.
-func (p Phone) waiting() bool { return p.Seat || p.Install != "" }
+func (p Phone) waiting() bool { return p.Kind != Computer && (p.Seat || p.Install != "") }
 
 // ownerOf is profile's owner id, made if it has none yet; made, whether it was.
 func (p *Phones) ownerOf(profile string) (id string, made bool) {
@@ -260,7 +264,7 @@ func StopPairing() {
 // Pair takes the code the phone read, once, and gives the phone its token,
 // and its permit: its person's seat, or a trial's for its install id. A
 // permit refused pairs it all the same, the reason in PermitError.
-func Pair(code, name, install string) (Phone, string, error) {
+func Pair(code, name, install, kind string) (Phone, string, error) {
 	pairing.Lock()
 	ok := pairing.code != "" && time.Now().Before(pairing.until) &&
 		subtle.ConstantTimeCompare([]byte(code), []byte(pairing.code)) == 1
@@ -269,14 +273,23 @@ func Pair(code, name, install string) (Phone, string, error) {
 		pairing.code, pairing.phone = "", ""
 	}
 	pairing.Unlock()
+	if !ok && kind == Computer {
+		profile, id, ok = takeComputerCode(code)
+	}
 	if !ok {
 		return Phone{}, "", ErrBadCode
 	}
 	token := rand.Text()
 	// Its seat, or the trial if there is no license; the server away, asked
 	// for at hello and by the hour.
-	phone := askPermit(Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Device: install,
-		Seat: true, Install: install, OwnerID: ownerFor(profile)})
+	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Device: install,
+		OwnerID: ownerFor(profile)}
+	if kind == Computer {
+		phone.Kind = Computer
+	} else {
+		phone.Seat, phone.Install = true, install
+		phone = askPermit(phone)
+	}
 	_, err := UpdatePhones(func(p *Phones) error {
 		phone.Name = p.freeName(profile, name, install)
 		p.Phones = append(p.Phones, phone)
@@ -349,7 +362,7 @@ func PhoneOf(token string) (Phone, error) {
 func Unpair(id, by string) error {
 	defer stopWaiting(id)
 	defer forgetBackup(id)
-	found := false
+	found, computer := false, false
 	_, err := UpdatePhones(func(p *Phones) error {
 		i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == id })
 		if i < 0 {
@@ -358,12 +371,14 @@ func Unpair(id, by string) error {
 		ph := p.Phones[i]
 		p.Unpaired = append(p.Unpaired, Unpaired{Name: ph.Name, Profile: ph.Profile, Paired: ph.Paired, Ended: time.Now(), Photos: ph.Photos, By: by})
 		p.Phones = slices.Delete(p.Phones, i, i+1)
-		found = true
+		found, computer = true, ph.Kind == Computer
 		return nil
 	})
 	if found {
 		forgetPhone(id)
-		releaseLater(id)
+		if !computer {
+			releaseLater(id)
+		}
 		// Its folders hide nothing once it is no longer paired (phoneSet):
 		// a library away now keeps the rows, inert.
 		_ = withCatalog(func(c *library.Catalog) error { return c.DropPhone(id) })
@@ -552,16 +567,16 @@ type Received struct {
 // profile, then its upload removed. The bytes arrive before the library's
 // turn is taken: a slow phone does not hold up a card's import. Those another
 // library has are not read from the phone.
-func ReceivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, body io.Reader) (Received, error) {
+func ReceivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, day Day, body io.Reader) (Received, error) {
 	end := backupSending(phone)
-	got, err := receivePhoto(ctx, phone, hash, name, size, body)
+	got, err := receivePhoto(ctx, phone, hash, name, size, day, body)
 	// Cut off: the phone closed the request before its last byte, or gave
 	// up waiting once they were in. One that left the Wi-Fi is the silence.
 	end(hash, err == nil && got.Path != "", ctx.Err() != nil || errors.Is(err, io.ErrUnexpectedEOF))
 	return got, err
 }
 
-func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, body io.Reader) (Received, error) {
+func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, day Day, body io.Reader) (Received, error) {
 	root, catalog, err := lookAtLibrary()
 	if err != nil {
 		return Received{}, err
@@ -604,7 +619,11 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		return Received{}, err
 	}
 	defer os.RemoveAll(dir)
-	file := filepath.Join(dir, filepath.Base(filepath.Clean("/"+name)))
+	group, from := day.dating()
+	if err := os.MkdirAll(filepath.Join(dir, group), 0o755); err != nil {
+		return Received{}, err
+	}
+	file := filepath.Join(dir, group, filepath.Base(filepath.Clean("/"+name)))
 	// In its turn: what is read of another library's file is what is linked.
 	known := ""
 	if elsewhere {
@@ -646,13 +665,20 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	if err := rw.MoveBackups(); err != nil {
 		return Received{}, err
 	}
+	// Another library's file is left as it is: its date is known there.
+	if !day.Saved.IsZero() && known == "" {
+		if err := os.Chtimes(file, day.Saved, day.Saved); err != nil {
+			return Received{}, err
+		}
+	}
 	folder := library.Folder{Root: dir, Items: []library.Item{{Path: file, Hash: known, Capture: library.Capture{Source: library.NoDate}}}}
 	opt := library.Options{Profile: phone.Profile, SeparateMessaging: true, Account: library.PhoneSource + phone.Name}
 	// Picked: a phone's every photo comes in, a screenshot too, which a
 	// card's look would set apart.
 	how := library.ImportOptions{Link: canLink(dir), Fits: func(n int64) error { return fits(root, n) },
-		// Its folder is made here for one photo: only its name may date it.
-		Asked: library.Asked{Choice: &library.Choice{Pick: []string{filepath.Base(file)}}, Dating: map[string]string{".": library.DateFromName}}}
+		// Its folder is made here for one photo: only its name may date it,
+		// or what the computer that sent it says (Day).
+		Asked: library.Asked{Choice: &library.Choice{Pick: []string{path.Join(group, filepath.Base(file))}}, Dating: map[string]string{group: from}}}
 	// Every byte is here and checked: a phone that drops the connection now
 	// (a timeout, the Wi-Fi) does not throw the photo away; its next
 	// /v1/have finds it.
@@ -660,17 +686,17 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	if err != nil {
 		return Received{}, err
 	}
-	path, _, err := rw.PathOf(key)
+	at, _, err := rw.PathOf(key)
 	if err != nil {
 		return Received{}, err
 	}
 	// Not in, and no error: never answered as "already there", or the phone
 	// would not send it again.
-	if path == "" {
+	if at == "" {
 		return Received{}, ErrNotBroughtIn
 	}
 	if done.Placed == 0 {
-		return Received{Path: path}, nil
+		return Received{Path: at}, nil
 	}
 	_, err = UpdatePhones(func(p *Phones) error {
 		if i := slices.IndexFunc(p.Phones, func(ph Phone) bool { return ph.ID == phone.ID }); i >= 0 {
@@ -679,7 +705,7 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		}
 		return nil
 	})
-	return Received{Path: path, New: true}, err
+	return Received{Path: at, New: true}, err
 }
 
 // sharedInto makes file a second name for the photo of hash in another

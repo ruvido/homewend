@@ -37,6 +37,11 @@ const (
 	Unassigned    = "unassigned"     // photos that have arrived and wait for their date, shown in the library's unassigned folder: N of them
 	Year          = "year"           // one year of the export: Name is the year, Of the photos Google lists for it, N those that have arrived, filed or waiting in unassigned
 	Busy          = "busy"           // another run is placing photos in the library: this one waits for its turn
+	Hash          = "hash"           // a file is read to know its content, to ask another computer's library for it; N of Of, Done of Total the bytes of all
+	Found         = "found"          // that library answered: it lacks N of Of files, Total bytes
+	Sending       = "sending"        // a file, Name, starts on its way to that library
+	Sent          = "sent"           // it is there, or Note says why not; N of Of
+	Away          = "away"           // that library does not answer, and is tried again; Note says why
 	Update        = "update"         // a new homewend is arriving; Done and Total are bytes
 )
 
