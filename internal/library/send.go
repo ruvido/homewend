@@ -17,6 +17,11 @@ type ToSend struct {
 	Path string
 	Size int64
 	Card Card
+	// Preview is one of an app's: it goes after the originals, which it may
+	// be of.
+	Preview bool
+	// with are the other previews of the same original (Card.With).
+	with []ToSend
 }
 
 // Departing is what of a folder goes to another computer's library, and
@@ -25,6 +30,8 @@ type Departing struct {
 	Files []ToSend
 	// Beside are the files their apps kept beside them (Folder.Kept).
 	Beside []KeptFile
+	// Films are those its apps knew that are not in it.
+	Films []CardFilm
 	Counts
 }
 
@@ -53,6 +60,12 @@ func (f Folder) Departing(ctx context.Context, choice *Choice, emit progress.Fun
 	if err != nil {
 		return out, err
 	}
+	knew := map[int64][]cardMaster{}
+	for _, m := range f.masters {
+		if m.size > 0 && !slices.Contains(knew[m.size], m.card()) {
+			knew[m.size] = append(knew[m.size], m.card())
+		}
+	}
 	for _, item := range f.Items {
 		if !in[item.Path] {
 			continue
@@ -62,7 +75,44 @@ func (f Folder) Departing(ctx context.Context, choice *Choice, emit progress.Fun
 		if c, ok := days[item.Path]; ok && !c.yields(item.Capture) {
 			item.Capture = c
 		}
-		out.Files = append(out.Files, ToSend{Path: item.Path, Size: sizeOf(item.Path), Card: item.card()})
+		s := ToSend{Path: item.Path, Size: sizeOf(item.Path), Card: item.card(), Preview: item.preview != nil}
+		s.Card.Knew = knew[s.Size]
+		if s.Preview && item.preview.size != s.Size {
+			s.Card.Knew = append(slices.Clip(s.Card.Knew), knew[item.preview.size]...)
+		}
+		out.Files = append(out.Files, s)
+	}
+	versions := map[cardMaster][]ToSend{}
+	for _, s := range out.Files {
+		if s.Preview {
+			m := s.Card.Preview.master()
+			versions[m] = append(versions[m], s)
+		}
+	}
+	for i := range out.Files {
+		s := &out.Files[i]
+		if !s.Preview {
+			continue
+		}
+		for _, other := range versions[s.Card.Preview.master()] {
+			if other.Path != s.Path {
+				s.with = append(s.with, other)
+			}
+		}
+	}
+	slices.SortStableFunc(out.Files, func(a, b ToSend) int {
+		switch {
+		case a.Preview == b.Preview:
+			return 0
+		case b.Preview:
+			return -1
+		}
+		return 1
+	})
+	for _, film := range f.films {
+		if f.comesFrom(film.path, in) {
+			out.Films = append(out.Films, CardFilm{film.facts.width, film.facts.height, film.facts.length, film.master.card(), film.says.card()})
+		}
 	}
 	out.Beside, _ = f.keptFor(in)
 	out.Files = slices.Clip(out.Files)

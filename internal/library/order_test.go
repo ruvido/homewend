@@ -212,7 +212,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func(t *testing.T, steps []string, stop int) map[string]string {
+	run := func(t *testing.T, steps []string, stop int, sent bool) map[string]string {
 		t.Helper()
 		root := t.TempDir()
 		catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -240,6 +240,13 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 			cancel()
 		}
 		for i, dir := range steps {
+			if sent {
+				gone := arriveIn(t, dir, root, catalog, false)
+				if want := i == 0 && dir == library; (len(gone) == 1) != want {
+					t.Errorf("step %d: missing %v", i, gone)
+				}
+				continue
+			}
 			plan, done := importInto(t, dir, root, fmt.Sprint(i), catalog)
 			if plan.Photos+plan.Videos != done.Placed || plan.Unapplied != 0 || !slices.Equal(plan.MissingVideos, done.MissingVideos) {
 				t.Errorf("step %d: the look %d and %d, missing %v; the copy %d, missing %v", i, plan.Photos, plan.Videos, plan.MissingVideos, done.Placed, done.MissingVideos)
@@ -251,7 +258,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 		}
 		return saidOf(t, root, catalog)
 	}
-	want := run(t, []string{both}, 0)
+	want := run(t, []string{both}, 0, false)
 	// What it is to be: an edit where one draws the same, the app's picture
 	// beside where none does, one heart a photo.
 	for name, says := range map[string]string{
@@ -286,21 +293,26 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 	for name, v := range map[string]struct {
 		steps []string
 		stop  int
+		sent  bool // from another computer
 	}{
-		"library, then camera":         {[]string{library, camera}, 0},
-		"camera, then library":         {[]string{camera, library}, 0},
-		"camera, then both":            {[]string{camera, both}, 0},
-		"library, then both":           {[]string{library, both}, 0},
-		"both, then each again":        {[]string{both, library, camera, both}, 0},
-		"library, camera, library":     {[]string{library, camera, library}, 0},
-		"both, stopped after 1":        {[]string{both}, 1},
-		"both, stopped after 4":        {[]string{both}, 4},
-		"both, stopped after 7":        {[]string{both}, 7},
-		"library, stopped, and camera": {[]string{library, camera}, 3},
-		"camera, stopped, and library": {[]string{camera, library}, 3},
+		"sent, both":                   {[]string{both}, 0, true},
+		"sent, library, then camera":   {[]string{library, camera}, 0, true},
+		"sent, camera, then library":   {[]string{camera, library}, 0, true},
+		"sent, both, then each again":  {[]string{both, library, camera, both}, 0, true},
+		"library, then camera":         {[]string{library, camera}, 0, false},
+		"camera, then library":         {[]string{camera, library}, 0, false},
+		"camera, then both":            {[]string{camera, both}, 0, false},
+		"library, then both":           {[]string{library, both}, 0, false},
+		"both, then each again":        {[]string{both, library, camera, both}, 0, false},
+		"library, camera, library":     {[]string{library, camera, library}, 0, false},
+		"both, stopped after 1":        {[]string{both}, 1, false},
+		"both, stopped after 4":        {[]string{both}, 4, false},
+		"both, stopped after 7":        {[]string{both}, 7, false},
+		"library, stopped, and camera": {[]string{library, camera}, 3, false},
+		"camera, stopped, and library": {[]string{camera, library}, 3, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := run(t, v.steps, v.stop)
+			got := run(t, v.steps, v.stop, v.sent)
 			for name := range maps.Keys(want) {
 				if got[name] != want[name] {
 					t.Errorf("%s\n is   %s\n want %s", name, got[name], want[name])

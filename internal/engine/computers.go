@@ -75,6 +75,34 @@ func Tell(ctx context.Context, phone Phone, told []library.Told) error {
 			return err
 		}
 	}
+	return forComputer(ctx, func(ctx context.Context, root string, catalog *library.Catalog) error {
+		return library.Tell(ctx, told, root, catalog, receivedAs(phone))
+	})
+}
+
+// TellFilms gives the videos the library has what an app says of them
+// elsewhere, and are the names of those it has not (library.Films).
+func TellFilms(ctx context.Context, phone Phone, films []library.CardFilm, dry bool) (missing []string, err error) {
+	err = forComputer(ctx, func(ctx context.Context, root string, catalog *library.Catalog) error {
+		missing, err = library.Films(ctx, films, root, catalog, receivedAs(phone), dry)
+		return err
+	})
+	return missing, err
+}
+
+// Looked are the previews, by hash, sent before (library.Looked).
+func Looked(phone Phone, previews []library.Preview) ([]string, error) {
+	root, catalog, err := lookAtLibrary()
+	if err != nil || catalog == nil {
+		return []string{}, err
+	}
+	defer catalog.Close()
+	return library.Looked(catalog, root, phone.Profile, previews)
+}
+
+// forComputer does what a computer asks of the library, while nothing else
+// writes there; begun, it ends though the computer goes away.
+func forComputer(ctx context.Context, do func(ctx context.Context, root string, catalog *library.Catalog) error) error {
 	root, err := LibraryHere()
 	if err != nil {
 		return err
@@ -94,7 +122,7 @@ func Tell(ctx context.Context, phone Phone, told []library.Told) error {
 		return err
 	}
 	rw.Phones = phoneSetOf(now)
-	return library.Tell(context.WithoutCancel(ctx), told, root, rw, receivedAs(phone))
+	return do(context.WithoutCancel(ctx), root, rw)
 }
 
 // receivedAs is how what phone sends is filed.

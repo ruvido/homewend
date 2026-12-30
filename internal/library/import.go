@@ -4,6 +4,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -36,6 +37,9 @@ type Imported struct {
 	Guessed int `json:"guessed,omitempty"`
 	// The albums the photos in were filed in, new or already there.
 	Albums int `json:"albums,omitempty"`
+	// Last is the photo the last file is, by hash: of a preview its original
+	// stands for, the original.
+	Last string `json:"-"`
 	Counts
 }
 
@@ -238,6 +242,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			held = was
 		}
 		key := Key{hash, opt.Profile}
+		done.Last = hash
 		v := done.judge(seen, hash, f.Root, item.Path, held, back(item.Path))
 		if v == staysOut {
 			out[item.Path] = held
@@ -252,7 +257,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			says := o.said(item)
 			speak = func() error { return catalog.giveKnown(o.Key, says, root, pairs.given, opt) }
 			if o.beside {
-				item = item.besideIts(f.appNamed(item.Path), "", o.taken)
+				item = item.besideIts(cmp.Or(f.appNamed(item.Path), item.preview.app), "", o.taken)
 			}
 		}
 		if v != comesIn {

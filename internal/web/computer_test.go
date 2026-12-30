@@ -100,11 +100,11 @@ type asking struct {
 	put  func(n int32, f remote.File, body io.Reader) error
 }
 
-func (a *asking) Put(ctx context.Context, f remote.File, body io.Reader) (bool, error) {
+func (a *asking) Put(ctx context.Context, f remote.File, body io.Reader) (remote.Taken, error) {
 	n := a.puts.Add(1)
 	if a.put != nil {
 		if err := a.put(n, f, body); err != nil {
-			return false, err
+			return remote.Taken{}, err
 		}
 	}
 	return a.Destination.Put(ctx, f, body)

@@ -595,7 +595,9 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		if err != nil || held.Out() {
 			return Received{Out: held.Out()}, err
 		}
-		if held.Known {
+		// An app's preview is looked at again: what its card says is not only
+		// of the file.
+		if held.Known && (card == nil || card.Preview == nil) {
 			return Received{Path: held.Path}, nil
 		}
 	}
@@ -666,7 +668,7 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	if err := rw.MoveBackups(); err != nil {
 		return Received{}, err
 	}
-	item := library.Item{Path: file, Capture: library.Capture{Source: library.NoDate}}
+	folder := library.Folder{Root: dir, Items: []library.Item{{Path: file, Capture: library.Capture{Source: library.NoDate}}}}
 	if card != nil {
 		// Beside the photo's folder: it is no file of it.
 		beside, err := os.MkdirTemp(phones, phone.ID+"-")
@@ -674,12 +676,11 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 			return Received{}, err
 		}
 		defer os.RemoveAll(beside)
-		if item, err = card.Item(file, beside); err != nil {
+		if folder, err = card.Folder(file, beside); err != nil {
 			return Received{}, err
 		}
 	}
-	item.Hash = known
-	folder := library.Folder{Root: dir, Items: []library.Item{item}}
+	folder.Items[0].Hash = known
 	opt := receivedAs(phone)
 	// Picked: a phone's every photo comes in, a screenshot too, which a
 	// card's look would set apart.
@@ -693,6 +694,11 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	done, err := library.Import(context.WithoutCancel(ctx), folder, root, rw, opt, how, nil)
 	if err != nil {
 		return Received{}, err
+	}
+	if card != nil && card.Preview != nil && done.Last != "" {
+		if err := library.NoteLooked(root, phone.Profile, library.Preview{Hash: hash, Card: card.Digest()}, done.Last); err != nil {
+			return Received{}, err
+		}
 	}
 	at, _, err := rw.PathOf(key)
 	if err != nil {

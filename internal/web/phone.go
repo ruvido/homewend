@@ -445,6 +445,10 @@ func phoneRoutes(l *phoneListener) http.Handler {
 			return
 		}
 		got, err := engine.ReceivePhoto(r.Context(), phone, hash, name, size, card, r.Body)
+		if card != nil {
+			phoneReply(w, map[string]bool{"out": got.Out, "new": got.New}, err)
+			return
+		}
 		if err == nil && got.New {
 			phoneJSON(w, http.StatusCreated, got)
 			return
@@ -461,6 +465,27 @@ func phoneRoutes(l *phoneListener) http.Handler {
 			return
 		}
 		phoneReply(w, struct{}{}, engine.Tell(r.Context(), phone, in.Photos))
+	}))
+	mux.Handle("POST /v1/previews", ofComputer(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		var in struct{ Previews []library.Preview }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCards)).Decode(&in); err != nil || len(in.Previews) > maxHave {
+			phoneError(w, http.StatusBadRequest, fmt.Sprintf("at most %d previews", maxHave))
+			return
+		}
+		looked, err := engine.Looked(phone, in.Previews)
+		phoneReply(w, map[string][]string{"looked": looked}, err)
+	}))
+	mux.Handle("POST /v1/films", ofComputer(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		var in struct {
+			Films []library.CardFilm
+			Dry   bool
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCards)).Decode(&in); err != nil || len(in.Films) > maxHave {
+			phoneError(w, http.StatusBadRequest, fmt.Sprintf("at most %d films", maxHave))
+			return
+		}
+		missing, err := engine.TellFilms(r.Context(), phone, in.Films, in.Dry)
+		phoneReply(w, map[string][]string{"missing": missing}, err)
 	}))
 	mux.Handle("POST /v1/beside", ofComputer(func(w http.ResponseWriter, r *http.Request, _ engine.Phone) {
 		var in struct{ Files []engine.Beside }
@@ -485,6 +510,9 @@ func phoneRoutes(l *phoneListener) http.Handler {
 // maxCards are the bytes of a call that says what is known of photos.
 const maxCards = 16 << 20
 
+// maxCard are those of one, the previews that go with it in it.
+const maxCard = 256 << 20
+
 // cardBefore reads the card before a photo's bytes, "card" of them, and is
 // the size of the photo after it; nil with none.
 func cardBefore(r *http.Request) (*library.Card, int64, error) {
@@ -493,7 +521,7 @@ func cardBefore(r *http.Request) (*library.Card, int64, error) {
 		return nil, r.ContentLength, nil
 	}
 	n, err := strconv.ParseInt(said, 10, 64)
-	if err != nil || n <= 0 || n > maxCards || n > r.ContentLength {
+	if err != nil || n <= 0 || n > maxCard || n > r.ContentLength {
 		return nil, 0, library.ErrBadCard
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, n))

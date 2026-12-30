@@ -30,9 +30,13 @@ type Destination interface {
 	// Have asks about remote.MaxHave hashes at most.
 	Have(ctx context.Context, hashes []string) (remote.Held, error)
 	// Put sends a file; out, it stays out of the library.
-	Put(ctx context.Context, f remote.File, body io.Reader) (out bool, err error)
+	Put(ctx context.Context, f remote.File, body io.Reader) (remote.Taken, error)
+	// Looked are the apps' previews that it was sent before.
+	Looked(ctx context.Context, previews []remote.Preview) ([]string, error)
 	// Tell gives photos it has what is known of them here.
 	Tell(ctx context.Context, told []remote.Told) error
+	// Films does so for videos not here, and are those it has not either.
+	Films(ctx context.Context, films []json.RawMessage, dry bool) ([]string, error)
 	// Lacking and PutBeside are for the files an app kept beside its photos.
 	Lacking(ctx context.Context, files []remote.Beside) ([]string, error)
 	PutBeside(ctx context.Context, f remote.Beside, body io.Reader) error
@@ -172,7 +176,22 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		if err := patient(ctx, say, func() (err error) { held, err = to.Have(ctx, hashes); return err }); err != nil {
 			return out, err
 		}
-		has, stays := map[string]bool{}, map[string]bool{}
+		has, stays, looked := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		var previews []remote.Preview
+		for _, f := range some {
+			if f.Preview {
+				previews = append(previews, remote.Preview{Hash: f.hash, Card: f.Card.Digest()})
+			}
+		}
+		if len(previews) > 0 {
+			var before []string
+			if err := patient(ctx, say, func() (err error) { before, err = to.Looked(ctx, previews); return err }); err != nil {
+				return out, err
+			}
+			for _, h := range before {
+				looked[h] = true
+			}
+		}
 		for _, h := range held.Have {
 			has[h] = true
 		}
@@ -181,6 +200,11 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		}
 		for _, f := range some {
 			switch {
+			case looked[f.hash]:
+				out.InLibrary++
+			// A preview goes whole: what it says is seen with its original.
+			case f.Preview && !stays[f.hash]:
+				lacking = append(lacking, f)
 			case has[f.hash]:
 				out.InLibrary++
 				there = append(there, f)
@@ -207,6 +231,9 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		for _, f := range lacking {
 			counted(f)
 		}
+		if err := tellFilms(ctx, to, going.Films, true, &out, say); err != nil {
+			return out, still(err)
+		}
 		out.Ended(out.Sent)
 		return out, nil
 	}
@@ -231,54 +258,65 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			say.Emit(progress.Event{Stage: progress.Moved, Done: at, Total: total})
 		}
 	}
-	queue := make(chan file)
-	var working sync.WaitGroup
-	for range senders {
-		working.Go(func() {
-			for f := range queue {
-				rel, _ := filepath.Rel(dir, f.Path)
-				rel = filepath.ToSlash(rel)
-				say.Emit(progress.Event{Stage: progress.Sending, Name: rel, Total: f.Size})
-				stays, err := sendOne(run, to, f.ToSend, f.hash, kept, say, move)
-				if run.Err() != nil {
-					return
-				}
-				tally.Lock()
-				note := ""
-				switch {
-				case err == nil && stays:
-					out.Deleted++
-					note = "deleted"
-				case err == nil:
-					counted(f)
-				case errors.Is(err, errUnread):
-					out.Unreadable++
-					note = "unreadable"
-				case errors.Is(err, remote.ErrRefused), errors.Is(err, remote.ErrChanged):
-					refused = append(refused, rel)
-					note = err.Error()
-				default:
+	pool := func(batch []file) {
+		queue := make(chan file)
+		var working sync.WaitGroup
+		for range senders {
+			working.Go(func() {
+				for f := range queue {
+					rel, _ := filepath.Rel(dir, f.Path)
+					rel = filepath.ToSlash(rel)
+					say.Emit(progress.Event{Stage: progress.Sending, Name: rel, Total: f.Size})
+					got, err := sendOne(run, to, f.ToSend, f.hash, kept, say, move)
+					if run.Err() != nil {
+						return
+					}
+					tally.Lock()
+					note := ""
+					switch {
+					case err == nil && got.Out:
+						out.Deleted++
+						note = "deleted"
+					case err == nil && !got.New:
+						out.InLibrary++
+					case err == nil:
+						counted(f)
+					case errors.Is(err, errUnread):
+						out.Unreadable++
+						note = "unreadable"
+					case errors.Is(err, remote.ErrRefused), errors.Is(err, remote.ErrChanged):
+						refused = append(refused, rel)
+						note = err.Error()
+					default:
+						tally.Unlock()
+						stop(err)
+						return
+					}
+					ended++
+					e := progress.Event{Stage: progress.Sent, N: ended, Of: len(lacking), Name: rel, Done: moved, Total: total, Note: note}
 					tally.Unlock()
-					stop(err)
-					return
+					say.Emit(e)
 				}
-				ended++
-				e := progress.Event{Stage: progress.Sent, N: ended, Of: len(lacking), Name: rel, Done: moved, Total: total, Note: note}
-				tally.Unlock()
-				say.Emit(e)
-			}
-		})
-	}
-feed:
-	for _, f := range lacking {
-		select {
-		case queue <- f:
-		case <-run.Done():
-			break feed
+			})
 		}
+	feed:
+		for _, f := range batch {
+			select {
+			case queue <- f:
+			case <-run.Done():
+				break feed
+			}
+		}
+		close(queue)
+		working.Wait()
 	}
-	close(queue)
-	working.Wait()
+	// The originals are in before the previews that may be of them.
+	previews := slices.IndexFunc(lacking, func(f file) bool { return f.Preview })
+	if previews < 0 {
+		previews = len(lacking)
+	}
+	pool(lacking[:previews])
+	pool(lacking[previews:])
 	kept.save()
 	slices.Sort(refused)
 	if n := len(refused) - library.MaxOthers; n > 0 {
@@ -320,6 +358,9 @@ feed:
 	if err := sendBeside(ctx, to, going.Beside, &out, say); err != nil {
 		return out, still(err)
 	}
+	if err := tellFilms(ctx, to, going.Films, false, &out, say); err != nil {
+		return out, still(err)
+	}
 	out.Ended(out.Sent)
 	return out, nil
 }
@@ -327,6 +368,30 @@ feed:
 // tellAtOnce is how many photos are told of in one call: the library is
 // busy with them meanwhile.
 const tellAtOnce = 200
+
+// tellFilms tells the library of the videos the folder's apps knew and that
+// are not in it: they may have come from another folder.
+func tellFilms(ctx context.Context, to Destination, films []library.CardFilm, dry bool, out *SendResult, emit progress.Func) error {
+	for some := range slices.Chunk(films, tellAtOnce) {
+		ask := make([]json.RawMessage, len(some))
+		for i, f := range some {
+			var err error
+			if ask[i], err = json.Marshal(f); err != nil {
+				return err
+			}
+		}
+		if err := patient(ctx, emit, func() error {
+			missing, err := to.Films(ctx, ask, dry)
+			if err == nil {
+				out.MissingVideos = append(out.MissingVideos, missing...)
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // sendBeside sends the files the folder's apps kept beside their photos, as
 // they are: what a library does not read yet is not lost.
@@ -381,10 +446,10 @@ var errUnread = errors.New("the file could not be read")
 
 // sendOne sends the file f, trying again while to is away. One whose bytes
 // are not its hash's was changed since it was read: it is read again, once.
-func sendOne(ctx context.Context, to Destination, f library.ToSend, hash string, kept *hashesKept, emit progress.Func, move func(int64)) (out bool, err error) {
-	card, err := json.Marshal(f.Card)
+func sendOne(ctx context.Context, to Destination, f library.ToSend, hash string, kept *hashesKept, emit progress.Func, move func(int64)) (out remote.Taken, err error) {
+	card, err := json.Marshal(f.Together())
 	if err != nil {
-		return false, err
+		return out, err
 	}
 	for again := false; ; again = true {
 		err = patient(ctx, emit, func() error {
@@ -419,11 +484,11 @@ func sendOne(ctx context.Context, to Destination, f library.ToSend, hash string,
 		}
 		info, serr := os.Stat(f.Path)
 		if serr != nil {
-			return false, errUnread
+			return out, errUnread
 		}
 		kept.forget(f.Path)
 		if hash, serr = kept.of(ctx, f.Path, nil); serr != nil {
-			return false, errUnread
+			return out, errUnread
 		}
 		f.Size = info.Size()
 	}

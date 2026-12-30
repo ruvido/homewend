@@ -5,6 +5,7 @@ package library
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -51,6 +52,17 @@ func TestLightroomIsRecognised(t *testing.T) {
 // at a time, as another computer's do, then what is known of them again.
 func arrive(t *testing.T, dir, root string, bare bool) {
 	t.Helper()
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	arriveIn(t, dir, root, catalog, bare)
+}
+
+// arriveIn is arrive, and the names of the films missing.
+func arriveIn(t *testing.T, dir, root string, catalog *Catalog, bare bool) []string {
+	t.Helper()
 	f, err := ReadFolder(t.Context(), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -59,11 +71,6 @@ func arrive(t *testing.T, dir, root string, bare bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer catalog.Close()
 	opt := Options{Profile: "ron", SeparateMessaging: true, Account: "local/nas"}
 	var told []Told
 	at := map[string]int{}
@@ -81,7 +88,7 @@ func arrive(t *testing.T, dir, root string, bare bool) {
 		files = append(files, s)
 	}
 	for _, s := range files {
-		data, err := json.Marshal(s.Card)
+		data, err := json.Marshal(s.Together())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,18 +100,23 @@ func arrive(t *testing.T, dir, root string, bare bool) {
 			t.Fatalf("%s: %v", s.Path, err)
 		}
 		hash, _ := hashOf(s.Path)
-		told = append(told, Told{hash, card})
+		if card.Digest() != s.Card.Digest() {
+			t.Errorf("%s: its card is another there", s.Path)
+		}
+		if !s.Preview {
+			told = append(told, Told{hash, card})
+		}
 		here := t.TempDir()
 		file := filepath.Join(here, filepath.Base(s.Path))
 		body, _ := os.ReadFile(s.Path)
 		os.WriteFile(file, body, 0o644)
-		item := Item{Path: file, Capture: Capture{Source: NoDate}}
+		folder := Folder{Root: here, Items: []Item{{Path: file, Capture: Capture{Source: NoDate}}}}
 		if !bare {
-			if item, err = card.Item(file, t.TempDir()); err != nil {
+			if folder, err = card.Folder(file, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := Import(t.Context(), Folder{Root: here, Items: []Item{item}}, root, catalog, opt, ImportOptions{Fits: func(int64) error { return nil },
+		if _, err := Import(t.Context(), folder, root, catalog, opt, ImportOptions{Fits: func(int64) error { return nil },
 			Asked: Asked{Choice: &Choice{Pick: []string{filepath.Base(file)}}, Dating: map[string]string{".": DateFromName}}}, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -112,6 +124,29 @@ func arrive(t *testing.T, dir, root string, bare bool) {
 	if err := Tell(t.Context(), told, root, catalog, opt); err != nil {
 		t.Fatal(err)
 	}
+	for _, k := range going.Beside {
+		at, err := KeptAt(root, k.As)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.MkdirAll(filepath.Dir(at), 0o755)
+		body, _ := os.ReadFile(k.Path)
+		os.WriteFile(at, body, 0o644)
+	}
+	data, _ := json.Marshal(going.Films)
+	var films []CardFilm
+	if err := json.Unmarshal(data, &films); err != nil {
+		t.Fatal(err)
+	}
+	dry, err := Films(t.Context(), films, root, catalog, opt, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := Films(t.Context(), films, root, catalog, opt, false)
+	if err != nil || !slices.Equal(gone, dry) {
+		t.Fatalf("missing %v, said %v before; %v", gone, dry, err)
+	}
+	return gone
 }
 
 // known is all that the library at root says of its photos: where each is,
@@ -242,5 +277,30 @@ func TestABadCardIsRefused(t *testing.T) {
 		if at, err := KeptAt("/lib", as); err == nil {
 			t.Errorf("%q is kept at %s", as, at)
 		}
+	}
+}
+
+// A preview sent before is not asked for again, until its card says more, or
+// its photo is gone.
+func TestAPreviewLookedAtIsNotSentAgain(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	write(t, dir, "a.jpg", []byte("a"))
+	importCard(t, dir, root, false)
+	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	of := hashAt(t, filepath.Join(dir, "a.jpg"))
+	p, gone := Preview{"p1", "c1"}, Preview{"p2", "c2"}
+	if err := errors.Join(NoteLooked(root, "ron", p, of), NoteLooked(root, "ron", gone, "nowhere")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Looked(catalog, root, "ron", []Preview{p, gone, {"p1", "more"}, {"p3", "c1"}})
+	if err != nil || !slices.Equal(got, []string{"p1"}) {
+		t.Errorf("looked at: %v, %v", got, err)
+	}
+	if got, err := Looked(catalog, root, "ann", []Preview{p}); err != nil || len(got) != 0 {
+		t.Errorf("another's: %v, %v", got, err)
 	}
 }

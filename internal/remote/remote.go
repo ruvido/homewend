@@ -295,17 +295,33 @@ type File struct {
 	Card       []byte
 }
 
-// Put sends f, its bytes read from body. out: it was deleted from the
-// library meanwhile, and stays out.
-func (c *Client) Put(ctx context.Context, f File, body io.Reader) (out bool, err error) {
+// Taken is what became of a file sent: Out, it was deleted from the library
+// and stays out; New, it is in now, and was not.
+type Taken struct{ Out, New bool }
+
+// Put sends f, its bytes read from body.
+func (c *Client) Put(ctx context.Context, f File, body io.Reader) (got Taken, err error) {
 	q := url.Values{"name": {f.Name}}
 	if n := len(f.Card); n > 0 {
 		q.Set("card", strconv.Itoa(n))
 		body = io.MultiReader(bytes.NewReader(f.Card), body)
 	}
-	var got struct{ Out bool }
 	err = c.call(ctx, "PUT", "/v1/photo/"+f.Hash+"?"+q.Encode(), body, f.Size+int64(len(f.Card)), &got)
-	return got.Out, err
+	return got, err
+}
+
+// Preview is an app's preview, and what names its card.
+type Preview struct {
+	Hash string `json:"hash"`
+	Card string `json:"card"`
+}
+
+// Looked are those of previews, MaxHave at most, that the library was sent
+// before with the same card: there is nothing new in them.
+func (c *Client) Looked(ctx context.Context, previews []Preview) ([]string, error) {
+	var got struct{ Looked []string }
+	err := c.ask(ctx, "/v1/previews", map[string]any{"previews": previews}, &got)
+	return got.Looked, err
 }
 
 // Told is what is known of a photo the library has, as JSON.
@@ -322,6 +338,15 @@ func (c *Client) Tell(ctx context.Context, told []Told) error {
 
 // MaxTold is how many bytes of cards one Tell carries.
 const MaxTold = 8 << 20
+
+// Films gives the videos the library has what an app says of them here, each
+// as JSON (library.CardFilm), MaxHave at most, and are the names of those it
+// has not. dry only looks.
+func (c *Client) Films(ctx context.Context, films []json.RawMessage, dry bool) ([]string, error) {
+	var got struct{ Missing []string }
+	err := c.ask(ctx, "/v1/films", map[string]any{"films": films, "dry": dry}, &got)
+	return got.Missing, err
+}
 
 // Beside is a file an app kept beside its photos: where it goes in the
 // library, and its size.
