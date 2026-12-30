@@ -466,7 +466,6 @@ func (c *choosing) folders(width, rows int) []string {
 	for _, g := range c.look.Groups {
 		named[path.Base(g.Folder)]++
 	}
-	apart := 2*len(c.look.Groups)-1 <= rows // few of them: room to breathe
 	var out []string
 	for i := from; i < to; i++ {
 		g := c.look.Groups[i]
@@ -499,9 +498,6 @@ func (c *choosing) folders(width, rows int) []string {
 			}
 		}
 		out = append(out, c.line(i == c.at, l.mark(n, of), name, under, n > 0, end, width))
-		if apart && i < to-1 {
-			out = append(out, "")
-		}
 	}
 	return out
 }
