@@ -58,7 +58,6 @@
 	}
 	/* Each app its own; one with none, Aperture's. */
 	.app,
-	.takeout,
 	.lightroom {
 		color: var(--on-chip);
 	}
@@ -67,6 +66,7 @@
 	}
 	.takeout {
 		background: var(--app-takeout);
+		color: var(--on-action);
 	}
 	.lightroom {
 		background: var(--app-lightroom);

@@ -37,7 +37,7 @@ var (
 	freeColour   = lipgloss.Color("#3B4261") // field: what stays free
 	appColour    = lipgloss.Color("#F3D768") // app-aperture, and an app with none of its own
 	appColours   = map[string]color.Color{
-		library.GoogleTakeout: lipgloss.Color("#FF9ECB"), // app-takeout
+		library.GoogleTakeout: lipgloss.Color("#E5484D"), // app-takeout
 		library.Lightroom:     lipgloss.Color("#7DCFFF"), // app-lightroom
 	}
 )
