@@ -12,18 +12,19 @@ library folder, import your photos, and watch your library fill.
 
 ## Install it (Linux)
 
-1. Download `Homewend-linux-x86_64.AppImage` from the
-   [latest release](https://github.com/ruvido/homewend/releases/latest).
-2. Make it executable and open it:
+1. In a terminal:
 
    ```sh
-   chmod +x Homewend-*.AppImage
-   ./Homewend-*.AppImage
+   curl -fsSL https://raw.githubusercontent.com/ruvido/homewend/main/install.sh | sh
    ```
 
-The first time it opens, Homewend adds itself to your desktop's application
-menu. If you move the file, open it once from its new place and the menu
-follows.
+2. Open Homewend from your application menu.
+
+It brings the [command line](../README.md#command-line) too, both in
+`~/.local/bin`. Or download `Homewend-linux-x86_64.AppImage` alone from the
+[latest release](https://github.com/ruvido/homewend/releases/latest), make it
+executable and open it: it adds itself to the menu. If you move the file, open
+it once from its new place and the menu follows.
 
 If it says "No suitable fusermount binary found", install `fuse3` with your
 system's package manager. Ubuntu and Fedora Workstation come with it.

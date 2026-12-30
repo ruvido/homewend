@@ -50,14 +50,19 @@ Free and open source. Your photos go from Google to your disk, and never pass th
 
 ## ⬇️ Install
 
-**Linux.** Download `Homewend-linux-x86_64.AppImage` from the [latest release](https://github.com/ruvido/homewend/releases/latest), then:
+**Linux.** One line installs the desktop app and the [command line](#command-line) together:
 
 ```sh
-chmod +x Homewend-*.AppImage
-./Homewend-*.AppImage
+curl -fsSL https://raw.githubusercontent.com/ruvido/homewend/main/install.sh | sh
 ```
 
-The first time it opens, Homewend adds itself to your application menu. Sign-in needs Chrome, Chromium, Brave or Edge installed: Google's sign-in opens in a window of its own, never inside the app.
+Then open Homewend from your application menu. On a server, add `--cli` for the command line alone:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ruvido/homewend/main/install.sh | sh -s -- --cli
+```
+
+Sign-in needs Chrome, Chromium, Brave or Edge installed: Google's sign-in opens in a window of its own, never inside the app.
 
 **Mac and Windows:** coming soon.
 
@@ -74,10 +79,9 @@ The first steps, two Google accounts, takeouts and updates: [the desktop app gui
 
 ## Command line
 
-The same engine, in the terminal, on macOS and Linux:
+The same engine, in the terminal, on macOS and Linux. The line above installs it:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ruvido/homewend/main/install.sh | sh
 homewend login          # sign in to Google, once
 homewend takeout 2025   # one year, to try it
 homewend takeout        # then everything
@@ -85,7 +89,7 @@ homewend takeout        # then everything
 
 On Windows, in PowerShell: `irm https://raw.githubusercontent.com/ruvido/homewend/main/install.ps1 | iex`
 
-[install.sh](install.sh) downloads the binary from the [latest release](https://github.com/ruvido/homewend/releases/latest) and checks it against the release's checksums before installing it in `~/.local/bin`; no root needed. Or download the binary yourself and check its signature as [SECURITY.md](SECURITY.md#checking-a-release) shows. From source: `go build ./cmd/homewend` (Go 1.25+).
+[install.sh](install.sh) downloads both from the [latest release](https://github.com/ruvido/homewend/releases/latest) and checks them against the release's checksums before installing them in `~/.local/bin`; no root needed. Or download them yourself and check their signature as [SECURITY.md](SECURITY.md#checking-a-release) shows. From source: `go build ./cmd/homewend` (Go 1.25+).
 
 Good to know:
 
