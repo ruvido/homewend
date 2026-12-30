@@ -97,7 +97,7 @@ func TestWhatGoesIsChosen(t *testing.T) {
 					t.Errorf("%s %v: %d columns: %q", when, size, w, ansi.Strip(line))
 				}
 			}
-			if all := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(all, signCursor+" [") {
+			if all := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(all, "│ "+signCursor+"  ") {
 				t.Errorf("%s %v: no cursor in\n%s", when, size, all)
 			}
 		}
@@ -140,3 +140,18 @@ func TestWhatGoesIsChosen(t *testing.T) {
 }
 
 var look0 = look{on: true}
+
+// Two folders of one name are told apart by where they are.
+func TestFoldersOfOneNameAreToldApart(t *testing.T) {
+	var look engine.SendLook
+	for i, f := range []string{"rome/day", "oslo/day", "oslo/night"} {
+		look.Groups = append(look.Groups, engine.LookGroup{Group: library.Group{Folder: f, Kind: library.Photos}, Files: []int{i}})
+		look.Files = append(look.Files, engine.LookFile{Path: f + "/a.jpg", Group: i, Hash: f})
+	}
+	rows := strings.Split(ansi.Strip(strings.Join(newChoosing(look0, "", "casa", look).folders(80, 3), "\n")), "\n")
+	for i, want := range []string{"day  rome ", "day  oslo ", "night   "} {
+		if !strings.Contains(rows[i], want) {
+			t.Errorf("%q does not say %q", rows[i], want)
+		}
+	}
+}

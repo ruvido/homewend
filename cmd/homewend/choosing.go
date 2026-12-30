@@ -249,7 +249,11 @@ func (c *choosing) lines(width, height int) []string {
 		}
 	}
 	group := c.look.Groups[c.at]
-	if about := c.about(c.at); about != "" {
+	about := c.about(c.at)
+	if strings.Contains(group.Folder, "/") && c.open < 0 {
+		about = strings.TrimSuffix(group.Folder+" · "+about, " · ")
+	}
+	if about != "" {
 		note(signCursor, accentColour, about)
 	}
 	dating := c.look.Dating(c.at, library.Asked{Dating: c.dating})
@@ -438,15 +442,20 @@ func (c *choosing) name(group int) string {
 	return fmt.Sprintf(text["pick top"], engine.TopName(c.look.Dir()))
 }
 
-// mark is a tick: whole, in part, none.
+// mark is a tick: whole, in part, none. A filled box, as in the window; in
+// brackets where there are no colours.
 func (l look) mark(n, of int) string {
+	sign, colour := "✓", okColour
 	switch {
 	case n == 0:
-		return l.paint("[ ]", faintColour, false)
+		sign, colour = " ", faintColour
 	case n < of:
-		return l.paint("[–]", warnColour, false)
+		sign, colour = "–", warnColour
 	}
-	return l.paint("[✓]", okColour, false)
+	if !l.on {
+		return "[" + sign + "]"
+	}
+	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#000000")).Background(colour).Render(" " + sign + " ")
 }
 
 // window is the part of n rows shown so that at is among them.
@@ -458,6 +467,11 @@ func window(at, n, rows int) (from, to int) {
 func (c *choosing) folders(width, rows int) []string {
 	l := c.out
 	from, to := window(c.at, len(c.look.Groups), rows)
+	named := map[string]int{}
+	for _, g := range c.look.Groups {
+		named[path.Base(g.Folder)]++
+	}
+	apart := 2*len(c.look.Groups)-1 <= rows // few of them: room to breathe
 	var out []string
 	for i := from; i < to; i++ {
 		g := c.look.Groups[i]
@@ -470,7 +484,7 @@ func (c *choosing) folders(width, rows int) []string {
 		}
 		new, colour := fmt.Sprintf(text["pick new"], humanize.Comma(int64(fresh))), accentColour
 		if fresh == 0 {
-			colour = faintColour
+			colour = mutedColour
 		}
 		said := humanize.Comma(int64(len(g.Files)))
 		if n > 0 && n < len(g.Files) {
@@ -480,7 +494,19 @@ func (c *choosing) folders(width, rows int) []string {
 		if width >= 60 {
 			end = l.paint(pad(c.kind(g), 9), mutedColour, false) + end
 		}
-		out = append(out, c.line(i == c.at, l.mark(n, of), c.name(i), n > 0, end, width))
+		// Its own name, whole; where it is, only beside another of that name:
+		// the line under the folders has it in full.
+		name, under := c.name(i), ""
+		if dir, base := path.Split(g.Folder); dir != "" {
+			name = base
+			if named[base] > 1 {
+				under = strings.TrimSuffix(dir, "/")
+			}
+		}
+		out = append(out, c.line(i == c.at, l.mark(n, of), name, under, n > 0, end, width))
+		if apart && i < to-1 {
+			out = append(out, "")
+		}
 	}
 	return out
 }
@@ -495,7 +521,7 @@ func (c *choosing) files(width, rows int) []string {
 		held, colour := text["held new"], accentColour
 		switch f.Held {
 		case engine.HeldIn:
-			held, colour = text["held in"], faintColour
+			held, colour = text["held in"], mutedColour
 		case engine.HeldDeleted:
 			held, colour = text["held deleted"], warnColour
 		case engine.HeldUnread:
@@ -522,27 +548,34 @@ func (c *choosing) files(width, rows int) []string {
 		if c.goes(i) {
 			ticked = 1
 		}
-		out = append(out, c.line(n == c.file, l.mark(ticked, 1), name, ticked == 1, end, width))
+		out = append(out, c.line(n == c.file, l.mark(ticked, 1), name, "", ticked == 1, end, width))
 	}
 	return out
 }
 
-// line is a row: the cursor, a tick, a name as long as fits, and its end.
-func (c *choosing) line(here bool, mark, name string, in bool, end string, width int) string {
+// line is a row: the cursor, a tick, a name as long as fits and, in what is
+// left, where it is, and its end.
+func (c *choosing) line(here bool, mark, name, under string, in bool, end string, width int) string {
 	l := c.out
 	cursor := "  "
 	if here {
 		cursor = l.paint(signCursor, accentColour, true) + " "
 	}
 	room := max(4, width-lipgloss.Width(cursor)-lipgloss.Width(mark)-lipgloss.Width(end)-3)
-	name = pad(shortPath(name, room), room)
+	name = shortPath(name, room)
+	left := room - lipgloss.Width(name)
 	switch {
 	case here:
-		name = l.paint(name, nil, true)
+		name = l.paint(name, accentColour, true)
 	case !in:
-		name = l.paint(name, faintColour, false)
+		name = l.paint(name, mutedColour, false)
+	default:
+		name = l.paint(name, nil, true)
 	}
-	return cursor + mark + " " + name + "  " + end
+	if under != "" && left >= 10 {
+		name += "  " + l.paint(shortPath(under, left-2), mutedColour, false)
+	}
+	return cursor + mark + " " + pad(name, room) + "  " + end
 }
 
 // right is s at the end of n columns.
@@ -566,12 +599,17 @@ func span(o library.DatingOption) string {
 // keyLines are the keys in as many lines as width columns ask.
 func (l look) keyLines(width int, pairs ...string) []string {
 	var out []string
-	var some []string
+	line := ""
 	for i := 0; i+1 < len(pairs); i += 2 {
-		if len(some) > 0 && lipgloss.Width(l.keys(append(slices.Clone(some), pairs[i], pairs[i+1])...)) > width {
-			out, some = append(out, l.keys(some...)), nil
+		key := l.paint(pairs[i], nil, true) + " " + l.paint(pairs[i+1], mutedColour, false)
+		if line != "" && lipgloss.Width(line+"   "+key) > width {
+			out, line = append(out, line), ""
 		}
-		some = append(some, pairs[i], pairs[i+1])
+		if line == "" {
+			line = "  " + key
+		} else {
+			line += "   " + key
+		}
 	}
-	return append(out, l.keys(some...))
+	return append(out, line)
 }
