@@ -28,7 +28,7 @@ func photosOf(name string, n int) ([][]byte, []string) {
 
 func sendPhoto(t *testing.T, phone Phone, hash string, photo []byte) error {
 	t.Helper()
-	_, err := ReceivePhoto(context.Background(), phone, hash, "IMG.JPG", int64(len(photo)), bytes.NewReader(photo))
+	_, err := ReceivePhoto(context.Background(), phone, hash, "IMG.JPG", int64(len(photo)), nil, bytes.NewReader(photo))
 	return err
 }
 

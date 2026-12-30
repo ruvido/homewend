@@ -43,7 +43,7 @@ const (
 // "permit": the library's id and the phone's permit are handed over
 // (docs/license.md). "albums": an album is made and changed by the marks'
 // call, and read in the list (docs/marks.md, "Albums").
-var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums", "folders"}
+var features = []string{"marks", "edits", "library", "dates", "empty", "live", "permit", "albums", "folders", "computer"}
 
 // phoneListener is the second listener, on the local network, for the
 // phones' calls only: nothing of /api/ is reachable from it. Over TLS with
@@ -176,6 +176,28 @@ func (l *phoneListener) pairText(code string) string {
 	return "homewend://pair?" + q.Encode()
 }
 
+// ErrNotServing is a computer whose Homewend does not listen for others.
+var ErrNotServing = errors.New("Homewend is not open on this computer")
+
+// ComputerPairText is what pairText says, for a code made outside the window
+// (engine.StartComputerPairing): the window, open, answers it.
+func ComputerPairText(code string) (string, error) {
+	p, err := engine.LoadPhones()
+	if err != nil {
+		return "", err
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.Port)), 2*time.Second)
+	if err != nil {
+		return "", ErrNotServing
+	}
+	c.Close()
+	_, pin, err := engine.PhoneCert()
+	if err != nil {
+		return "", err
+	}
+	return (&phoneListener{port: p.Port, pin: pin}).pairText(code), nil
+}
+
 // hosts are where a phone reaches the listener now: every network's address.
 func (l *phoneListener) hosts() []string {
 	hosts := []string{}
@@ -269,12 +291,12 @@ func phoneRoutes(l *phoneListener) http.Handler {
 	mux.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
 		// Install is the phone's own id, for its seat or trial; an older phone
 		// sends none.
-		var in struct{ Code, Name, Install string }
+		var in struct{ Code, Name, Install, Kind string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAsk)).Decode(&in); err != nil || strings.TrimSpace(in.Name) == "" {
 			phoneError(w, http.StatusBadRequest, "a code and a name are needed")
 			return
 		}
-		phone, token, err := engine.Pair(in.Code, in.Name, in.Install)
+		phone, token, err := engine.Pair(in.Code, in.Name, in.Install, in.Kind)
 		if err != nil {
 			phoneReply(w, nil, err)
 			return
@@ -417,15 +439,111 @@ func phoneRoutes(l *phoneListener) http.Handler {
 		}
 		// Whatever the phone's gallery holds is kept, its extension known or
 		// not: a photo the library cannot show yet is still backed up.
-		got, err := engine.ReceivePhoto(r.Context(), phone, hash, name, r.ContentLength, r.Body)
+		card, size, err := cardBefore(r)
+		if err != nil {
+			phoneError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		got, err := engine.ReceivePhoto(r.Context(), phone, hash, name, size, card, r.Body)
+		if card != nil {
+			phoneReply(w, map[string]bool{"out": got.Out, "new": got.New}, err)
+			return
+		}
 		if err == nil && got.New {
 			phoneJSON(w, http.StatusCreated, got)
 			return
 		}
 		phoneReply(w, got, err)
 	}))
+	// A computer's: what it knows of photos the library has, and the files
+	// an app kept beside its photos.
+	mux.Handle("POST /v1/cards", ofComputer(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		var in struct{ Photos []library.Told }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCards)).Decode(&in); err != nil || len(in.Photos) > maxHave ||
+			slices.ContainsFunc(in.Photos, func(t library.Told) bool { return !isHash(t.Hash) }) {
+			phoneError(w, http.StatusBadRequest, fmt.Sprintf("at most %d photos, each a hash and a card", maxHave))
+			return
+		}
+		phoneReply(w, struct{}{}, engine.Tell(r.Context(), phone, in.Photos))
+	}))
+	mux.Handle("POST /v1/previews", ofComputer(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		var in struct{ Previews []library.Preview }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCards)).Decode(&in); err != nil || len(in.Previews) > maxHave {
+			phoneError(w, http.StatusBadRequest, fmt.Sprintf("at most %d previews", maxHave))
+			return
+		}
+		looked, err := engine.Looked(phone, in.Previews)
+		phoneReply(w, map[string][]string{"looked": looked}, err)
+	}))
+	mux.Handle("POST /v1/films", ofComputer(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		var in struct {
+			Films []library.CardFilm
+			Dry   bool
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCards)).Decode(&in); err != nil || len(in.Films) > maxHave {
+			phoneError(w, http.StatusBadRequest, fmt.Sprintf("at most %d films", maxHave))
+			return
+		}
+		missing, err := engine.TellFilms(r.Context(), phone, in.Films, in.Dry)
+		phoneReply(w, map[string][]string{"missing": missing}, err)
+	}))
+	mux.Handle("POST /v1/beside", ofComputer(func(w http.ResponseWriter, r *http.Request, _ engine.Phone) {
+		var in struct{ Files []engine.Beside }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCards)).Decode(&in); err != nil || len(in.Files) > maxHave {
+			phoneError(w, http.StatusBadRequest, fmt.Sprintf("at most %d files", maxHave))
+			return
+		}
+		lacking, err := engine.BesideLacking(in.Files)
+		phoneReply(w, map[string][]string{"lacking": lacking}, err)
+	}))
+	mux.Handle("PUT /v1/beside", ofComputer(func(w http.ResponseWriter, r *http.Request, _ engine.Phone) {
+		if r.ContentLength < 0 {
+			phoneError(w, http.StatusBadRequest, "a Content-Length is needed")
+			return
+		}
+		phoneReply(w, struct{}{}, engine.ReceiveBeside(engine.Beside{As: r.URL.Query().Get("as"), Size: r.ContentLength}, r.Body))
+	}))
 	libraryRoutes(mux)
 	return mux
+}
+
+// maxCards are the bytes of a call that says what is known of photos.
+const maxCards = 16 << 20
+
+// maxCard are those of one, the previews that go with it in it.
+const maxCard = 256 << 20
+
+// cardBefore reads the card before a photo's bytes, "card" of them, and is
+// the size of the photo after it; nil with none.
+func cardBefore(r *http.Request) (*library.Card, int64, error) {
+	said := r.URL.Query().Get("card")
+	if said == "" {
+		return nil, r.ContentLength, nil
+	}
+	n, err := strconv.ParseInt(said, 10, 64)
+	if err != nil || n <= 0 || n > maxCard || n > r.ContentLength {
+		return nil, 0, library.ErrBadCard
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, n))
+	if err != nil {
+		return nil, 0, err
+	}
+	var card library.Card
+	if err := json.Unmarshal(data, &card); err != nil {
+		return nil, 0, library.ErrBadCard
+	}
+	return &card, r.ContentLength - n, nil
+}
+
+// ofComputer is paired, for another computer only.
+func ofComputer(next func(http.ResponseWriter, *http.Request, engine.Phone)) http.Handler {
+	return paired(func(w http.ResponseWriter, r *http.Request, phone engine.Phone) {
+		if phone.Kind != engine.Computer {
+			phoneError(w, http.StatusNotFound, engine.ErrNotHere.Error())
+			return
+		}
+		next(w, r, phone)
+	})
 }
 
 // withPermit adds to answer the library's id and phone's permit, those
@@ -483,7 +601,7 @@ func phoneReply(w http.ResponseWriter, v any, err error) {
 	// The phone is gone, or Homewend quits.
 	case errors.Is(err, context.Canceled):
 		phoneError(w, http.StatusServiceUnavailable, err.Error())
-	case errors.Is(err, library.ErrNotMarks):
+	case errors.Is(err, library.ErrNotMarks), errors.Is(err, library.ErrBadCard):
 		phoneError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, engine.ErrNoLibrary), errors.Is(err, engine.ErrEmptyLibrary), errors.Is(err, library.ErrNoMarks), errors.As(err, new(engine.LibraryGoneError)):
 		phoneError(w, http.StatusServiceUnavailable, err.Error())

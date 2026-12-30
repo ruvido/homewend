@@ -579,6 +579,8 @@ export interface Counts {
 	unreadable: number;
 	/** Videos an app knew whose file is nowhere in the folder, by name. */
 	missing_videos?: string[];
+	/** The libraries of photo apps found and not read yet, by path below the folder. */
+	catalogs?: { app: string; path: string }[];
 	/** The groups that stay out, by their kind or as chosen. */
 	left_out?: (Omit<ImportGroup, 'in' | 'photos' | 'videos' | 'in_library'> & { files: number })[];
 	outcome: Outcome;

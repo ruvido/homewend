@@ -308,7 +308,7 @@ func KeepPermits(ctx context.Context) {
 		// licenses, asks its seat, or its trial: once a start, so a phone
 		// refused is not asked every hour.
 		for i, ph := range p.Phones {
-			if ph.Permit == "" && !ph.waiting() {
+			if ph.Kind != Computer && ph.Permit == "" && !ph.waiting() {
 				p.Phones[i].Seat, p.Phones[i].Install = true, ph.Device
 			}
 		}
@@ -344,9 +344,14 @@ func keepPermits() {
 	if key, err := libraryKey(false); err != nil || key == nil || len(p.Phones) == 0 || time.Since(p.Refreshed) < 24*time.Hour {
 		return
 	}
-	ids := make([]string, len(p.Phones))
-	for i, ph := range p.Phones {
-		ids[i] = ph.ID
+	var ids []string
+	for _, ph := range p.Phones {
+		if ph.Kind != Computer {
+			ids = append(ids, ph.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
 	}
 	if _, err := refresh(ids); err != nil {
 		log.Printf("license: renewing the phones' permits: %v", err)

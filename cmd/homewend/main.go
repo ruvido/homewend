@@ -26,13 +26,16 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 
+	"github.com/dustin/go-humanize"
 	"github.com/ruvido/homewend/internal/download"
 	"github.com/ruvido/homewend/internal/engine"
 	"github.com/ruvido/homewend/internal/library"
 	"github.com/ruvido/homewend/internal/progress"
+	"github.com/ruvido/homewend/internal/remote"
 	"github.com/ruvido/homewend/internal/session"
 	"github.com/ruvido/homewend/internal/takeout"
 	"github.com/ruvido/homewend/internal/update"
+	"github.com/ruvido/homewend/internal/web"
 )
 
 const (
@@ -51,6 +54,7 @@ var commands = map[string]func(args []string) int{
 	"import":  importCommand,
 	"login":   login,
 	"logout":  logout,
+	"pair":    pair,
 	"status":  status,
 	"takeout": takeoutCommand,
 	"ui":      ui,
@@ -775,6 +779,11 @@ func verify(args []string) int {
 // --dry-run tells what it would bring.
 func importCommand(args []string) int {
 	w := importArgs(args)
+	if w.to == "" {
+		// Not told, it is an import into this computer's library, which says
+		// what is wrong with its settings itself.
+		w.to, _ = engine.OnlyRemote()
+	}
 	if w.dir == "" {
 		card, code := findCard(w)
 		if code != exitOK {
@@ -783,11 +792,17 @@ func importCommand(args []string) int {
 		w.dir, w.card = card.Path, true
 	}
 	if w.zips != nil {
+		if w.to != "" {
+			return w.failed(text["to no zips"], text["to no zips hint"])
+		}
 		return importTakeout(w, args)
 	}
 	dir := w.dir
 	if w.more {
 		return w.failed(text["import one folder"], text["one folder hint"])
+	}
+	if w.to != "" && (w.link || len(w.dates)+len(w.from)+len(w.bringBack) > 0 || w.profile != "") {
+		return w.failed(text["to alone"], text["to alone hint"])
 	}
 	if info, err := os.Stat(dir); err != nil {
 		// A photo's name typed where the folder goes: one deleted, to bring
@@ -800,6 +815,9 @@ func importCommand(args []string) int {
 		return w.failed(fmt.Sprintf(text["import not a folder"], dir))
 	} else if _, err := os.ReadDir(dir); err != nil {
 		return w.failed(fmt.Sprintf(text["import cannot read"], dir))
+	}
+	if w.to != "" {
+		return importTo(w, args)
 	}
 	if !w.dryRun {
 		return importCopy(w, args)
@@ -844,7 +862,9 @@ func importArgs(args []string) importWords {
 	var back listFlags
 	flags.Var(&back, "bring-back", "NAMES: photos deleted from the library brought in again; alone, all")
 	profile := flags.String("profile", "", "whose photos: the library's folder they go in")
+	to := flags.String("to", "", "LIBRARY: a library on another computer (homewend pair)")
 	asJSON := flags.Bool("json", false, "one JSON object per line")
+	yes := flags.Bool("yes", false, "send without asking, for scripts")
 	var dates, include, from listFlags
 	flags.Var(&dates, "date", "NAMES=WHEN: the right date of photos whose camera had it wrong")
 	flags.Var(&include, "include", "FOLDER: a folder that stays out by itself (a project, no camera data) brought in")
@@ -857,7 +877,7 @@ func importArgs(args []string) importWords {
 		}
 		words = append(words, flags.Arg(0))
 	}
-	w := importWords{dryRun: *dry, link: *link, profile: *profile, json: *asJSON, dates: dates, include: include, from: from, bringBack: back}
+	w := importWords{to: *to, dryRun: *dry, link: *link, profile: *profile, json: *asJSON, yes: *yes, dates: dates, include: include, from: from, bringBack: back}
 	if len(words) > 0 {
 		w.dir, w.more = words[0], len(words) > 1
 	}
@@ -942,6 +962,9 @@ var errBadDate = errors.New("bad date")
 
 // importWords is what import was told.
 type importWords struct {
+	// to is the library on another computer the photos go to, by its name;
+	// "" is this computer's.
+	to      string
 	dir     string
 	dryRun  bool
 	link    bool
@@ -954,6 +977,7 @@ type importWords struct {
 	bringBack listFlags
 	card      bool // a card was found, no folder named
 	json      bool
+	yes       bool // no question asked: what is new is sent
 	more      bool // more than one folder
 	// zips are a takeout downloaded by hand, given instead of a folder:
 	// its zips, and its videos too large for one
@@ -1247,7 +1271,7 @@ func sayImport(out *printer, w importWords, s summary) {
 	row("skip", s.InLibrary, text["row already"], faintColour)
 	row("skip", s.Twins, text["row twins"], faintColour)
 	row("skip", s.Deleted, text["row deleted"], faintColour)
-	if s.Deleted > 0 {
+	if s.Deleted > 0 && w.to == "" {
 		note(text["row deleted hint"])
 	}
 	top := engine.TopName(w.dir)
@@ -1257,14 +1281,23 @@ func sayImport(out *printer, w importWords, s summary) {
 			folder = top
 		}
 		why := text["group "+string(g.Kind)]
-		if g.Mark != "" {
+		if strings.Contains(why, "%s") {
 			why = fmt.Sprintf(why, g.Mark)
 		}
 		row("skip", g.Files, folder+": "+why, faintColour)
 	}
-	if len(s.LeftOut) > 0 {
+	// One left out by the person needs no word on how to bring it in.
+	if slices.ContainsFunc(s.LeftOut, func(g library.OutGroup) bool { return !g.Kind.In() }) {
 		note(text["group include"])
 	}
+	apps := map[string]bool{}
+	for _, c := range s.Catalogs {
+		if !apps[c.App] {
+			note(fmt.Sprintf(text["row catalog"], c.App))
+		}
+		apps[c.App] = true
+	}
+
 	// What is not a photo or a video, by its name at the top of the card
 	// or the folder: a person knows FFDB/ when they see it.
 	if len(s.others) > 0 {
@@ -1306,12 +1339,13 @@ func (w importWords) words(key string) string {
 }
 
 // counted is n of a thing, "1 photo" or "3 photos": key names the plural in
-// the table, key+" one" the singular.
+// the table, key+" one" the singular. Thousands have their comma, as in the
+// window.
 func counted(n int, key string) string {
 	if n == 1 {
 		return text[key+" one"]
 	}
-	return fmt.Sprintf(text[key], n)
+	return strings.Replace(text[key], "%d", humanize.Comma(int64(n)), 1)
 }
 
 // mediaCount is "3 photos · 1 video", leaving out what there is none of.
@@ -1461,6 +1495,22 @@ func explain(err error) (code int, said string, causes, hints []string) {
 	var unknownGroup library.UnknownGroupError
 	var badDating library.BadDatingError
 	switch {
+	case errors.Is(err, remote.ErrBadPairing):
+		return exitError, text["bad pairing"], nil, []string{text["bad pairing hint"]}
+	case errors.Is(err, remote.ErrBadCode):
+		return exitError, text["used pairing"], nil, []string{text["used pairing hint"]}
+	case errors.Is(err, remote.ErrTooOld):
+		return exitError, text["old library"], nil, []string{text["old library hint"]}
+	case errors.Is(err, remote.ErrNotPaired):
+		return exitSignIn, text["not paired"], nil, []string{text["used pairing hint"]}
+	case errors.Is(err, remote.ErrNoSpace):
+		return exitIncomplete, text["library full"], nil, []string{fmt.Sprintf(text["library full hint"], again)}
+	case errors.As(err, new(remote.AwayError)):
+		return exitIncomplete, text["library away"], []string{errors.Unwrap(err).Error()}, []string{fmt.Sprintf(text["library away hint"], again)}
+	case errors.Is(err, engine.ErrNoSuchLibrary):
+		return exitError, text["no such library"], nil, []string{text["used pairing hint"]}
+	case errors.Is(err, web.ErrNotServing):
+		return exitError, text["not serving"], nil, []string{text["not serving hint"]}
 	case errors.As(err, &badDating):
 		return exitError, fmt.Sprintf(text["bad dating"], badDating.From), nil, []string{text["dates hint"]}
 	case errors.As(err, &unknownGroup):

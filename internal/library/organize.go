@@ -151,6 +151,9 @@ type Item struct {
 	// itself, a picture of its own next to it, as no edit draws the same;
 	// besides, that photo's path when it is in the folder too.
 	beside, besides string
+	// decided: its day was decided where it comes from (Card), and is not
+	// proposed again by its folder here.
+	decided bool
 }
 
 // besideIts is item, a preview, as app's own picture beside its original: a

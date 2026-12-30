@@ -6,7 +6,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { tone, children }: { tone: 'ok' | 'warn' | 'err' | 'accent' | 'neutral' | 'photos' | 'videos' | 'app'; children: Snippet } = $props();
+	let { tone, children }: { tone: 'ok' | 'warn' | 'err' | 'accent' | 'neutral' | 'photos' | 'videos' | 'app' | 'takeout' | 'lightroom'; children: Snippet } = $props();
 </script>
 
 <span class="pill {tone}">{@render children()}</span>
@@ -56,9 +56,20 @@
 	.videos {
 		background: var(--storage-videos);
 	}
+	/* Each app its own; one with none, Aperture's. */
+	.app,
+	.lightroom {
+		color: var(--on-chip);
+	}
 	.app {
 		background: var(--app-aperture);
-		color: var(--on-chip);
+	}
+	.takeout {
+		background: var(--app-takeout);
+		color: var(--on-action);
+	}
+	.lightroom {
+		background: var(--app-lightroom);
 	}
 	.neutral {
 		background: var(--app-project);

@@ -19,6 +19,7 @@ Commands:
   status    show the account, the export and the library
   takeout   bring photos home from Google Takeout: all, or a year
   import    bring in the photos of a card or a folder
+  pair      import this computer's photos to a library on another one
   verify    count the library again against its exports
   ui        serve the window of the desktop app
   update    install the latest homewend
@@ -52,6 +53,33 @@ Examples:
   homewend login --new
   homewend login --fallback
   BROWSER_BIN=/usr/bin/brave-browser homewend login`,
+
+	"help pair": `homewend pair — import this computer's photos to a library on another one
+
+Usage:
+  homewend pair [--profile NAME]
+  homewend pair TEXT [--name LIBRARY] [--host HOST:PORT]
+
+On the computer with the library, with Homewend open, it shows a line, good
+once, and copies it. Pasted on the computer with the photos, it pairs the two
+and keeps it. From then on: homewend import DIR
+
+With a library of its own too, or paired with more than one, that computer
+says which: homewend import DIR --to LIBRARY
+
+The two must reach each other: on the same network, over a VPN, or through
+an SSH tunnel, whose end is given with --host.
+
+Flags:
+  --profile NAME    whose photos they will be: the library's folder they go in
+  --name LIBRARY    what to call the library here; by default, its computer's
+                    name
+  --host HOST:PORT  where to reach it, tried before the addresses in the text
+
+Examples:
+  homewend pair --profile ron
+  homewend pair 'homewend://pair?...' --name home
+  homewend pair 'homewend://pair?...' --host 127.0.0.1:45483`,
 
 	"help logout": `homewend logout — sign out of Google
 
@@ -127,6 +155,8 @@ Usage:
                   [--dates-from FOLDER=SOURCE] [--bring-back [NAMES]] [--json]
   homewend import --dry-run [DIR] [--json]
   homewend import TAKEOUT.zip... [VIDEO...] [--profile NAME] [--json]
+  homewend import DIR --to LIBRARY [--dry-run] [--yes] [--include FOLDER]
+                  [--json]
 
 Without DIR, the card that is in: a disk with a camera's DCIM folder on it,
 or one chosen among several.
@@ -158,8 +188,19 @@ it. --dry-run, --link, --include, --date, --dates-from and
 --bring-back are refused for
 zips: what they hold is known only once unpacked.
 
+With --to, the photos go to the library of another computer, paired once with
+homewend pair; so they do without it on a computer paired with one library and
+with none of its own. They are read here to know their content, that library is
+asked which it lacks, and you choose what goes, folder by folder or photo by
+photo: nothing is imported until you say so. Stopped, the same command carries
+on. An imported folder keeps a small hidden file, .homewend.json: come back to
+it and you are told. Albums, favorites, keywords, edits and dates go with each
+photo, and to those already there: from Aperture, iPhoto or an unpacked Takeout.
+
 Flags:
+  --to LIBRARY    import to a paired library, by its name
   --dry-run       only tell what would happen
+  --yes           with --to, import without asking, for scripts
   --profile NAME  whose photos: the library's folder they go in; by default
                   your account's, or the only one; asked when it is unclear
   --link          give each file a second name in the library instead of a
@@ -370,6 +411,7 @@ Examples:
 	"one folder hint":        "name one: **homewend import DIR**",
 	"which card":             "Which card?",
 	"import no date":         "no date",
+	"group photos":           "not selected",
 	"group project":          "a project (%s)",
 	"group previews":         "%s's own previews of other photos",
 	"group unsure":           "mostly no camera's date: scans, screenshots, photos sent or saved",
@@ -407,6 +449,8 @@ Examples:
 	"dates folder":         "the folder's name",
 	"dates none":           "nothing: no date",
 	"dates hint":           "to change it: --dates-from FOLDER=name, saved, folder, none or 2014-02-17",
+	"albums":               "%d albums",
+	"albums one":           "1 album",
 	"row carried":          "with them: %s",
 	"row replaced":         "%d replaced their previews: one photo each, as before",
 	"row replaced dry":     "%d replace their previews: one photo each, as before",
@@ -428,15 +472,146 @@ Examples:
 	"verb keep dry":        "keep",
 	"row unreadable":       "files or folders that could not be read",
 	"names more":           "and %d more",
-	"bad include":          "%s is not a folder of photos in the folder imported",
-	"bad include hint":     "the folders are named as **homewend import --dry-run DIR** lists them",
-	"result import":        "%s, %s",
-	"missing":              "%d photos are missing from the library",
-	"fetch them":           "to fetch them, run: **%s**",
-	"stopped":              "Stopped",
-	"resume":               "to resume, run: **%s**",
-	"elapsed":              " · %s",
-	"please wait":          " · please wait…",
+	"row catalog":          "Only photos are imported from %s, not albums, keywords or edits",
+	"row refused":          "couldn't be imported: %s",
+
+	// import --to, and pair.
+	"hashing":           "Looking for new photos and videos",
+	"lacks":             "**%d of %d** are new",
+	"sending":           "Importing",
+	"away":              "Homewend can't reach your library. It keeps trying",
+	"result sent":       "%s imported, %s, to %s",
+	"result sent dry":   "%s to import, %s, to %s",
+	"pair copied":       "**Copied.** Paste it on the computer with the photos, and press Enter",
+	"pair maybe copied": "Copied, if your terminal allows it. If not, copy the line below",
+	"sent before":       "On %s, to %s: %s",
+	"sent before left":  "%s, %s skipped",
+	"sent before ask":   "You already imported this folder. Import it again?",
+	"sent before no":    "Don't import",
+	"sent before yes":   "Import again",
+	"nothing sent":      "Nothing was imported",
+	"say yes":           "nothing was imported: to import, add **--yes**",
+	"plan more":         "and %d more",
+	"pick to import":    "%s to import.",
+	"pick nothing new":  "Nothing new to import.",
+	"pick nothing":      "Nothing selected to import.",
+	"pick known":        "Everything here is already in your library.",
+	"pick update":       "Its albums, favorites and edits will be updated.",
+	"pick deleted":      "Items no longer in your library will be skipped. Select any you want to import again.",
+	"pick unread":       "None of the photos or videos here could be read.",
+	"pick some":         "Select any you want to import.",
+	"pick inside":       "Choose photos to import",
+	"pick taken":        "Taken %s",
+	"pick taken too":    "taken %s",
+	"pick inside of":    "In %s",
+	"pick in library":   "%s already in your library",
+	"pick project":      "Looks like a software project (%s)",
+	"pick previews":     "Previews made by %s, not the original photos",
+	"pick unreadable":   "%d couldn't be read",
+	"pick missing":      "%d missing videos",
+	"pick missing one":  "1 missing video",
+	"pick no date":      "No date",
+	"kind videos":       "Videos",
+	"key none":          "deselect all",
+	"from name":         "Date from the file name",
+	"from saved":        "Date the file was saved",
+	"from folder":       "Date from the folder name",
+	"from none":         "No date",
+	"pick files":        "%d files",
+	"pick files one":    "1 file",
+	"pick top":          "%s (this folder)",
+	"box folders":       "Folder",
+	"disk free":         "%s free of %s",
+	"disk photos":       "Photos",
+	"disk raw":          "RAW",
+	"disk videos":       "Videos",
+	"disk other":        "Other",
+	"disk this":         "This import",
+	"disk after":        "Free after",
+	"disk short":        "Not enough space to copy. Free up space.",
+	"pick catalog":      "Albums, keywords and edits in %s aren't imported yet. The photos in your folders are.",
+	"pick not yet":      "not supported yet",
+	"box sends":         "Summary",
+	"pick of":           "%s of %s",
+	"pick new":          "%s new",
+	"kind photos":       "Photos",
+	"kind project":      "Project",
+	"kind previews":     "Previews",
+	"pick undated":      "%s with no camera date · %s",
+	"held new":          "new",
+	"held in":           "in your library",
+	"held deleted":      "no longer in your library",
+	"held unread":       "couldn't be read",
+	"key tick":          "select",
+	"key open":          "choose photos",
+	"key back":          "back",
+	"key all":           "select all",
+	"key dates":         "change date",
+	"key bring":         "import deleted again",
+	"key send":          "import",
+	"key leave":         "quit",
+	"tally size":        "Size",
+	"tally back":        "Imported again",
+	"tally told":        "Albums to update",
+	"pair text":         "On the computer with the photos, run:",
+	"paired":            "Paired with **%s**, for %s's photos",
+	"after pair":        "to import photos, run: **homewend import DIR --to %s**",
+	"after pair only":   "to import photos, run: **homewend import DIR**",
+	"pair one":          "pair takes one line, in quotes",
+	"to alone":          "--to takes only --dry-run, --include and --json with it",
+	"to alone hint":     "the profile is chosen when the two computers are paired",
+	"to no zips":        "Takeout zips can't be imported to another computer yet",
+	"to no zips hint":   "import them on the computer with the library",
+	"bad pairing":       "that isn't a Homewend pairing line",
+	"bad pairing hint":  "copy it again from **homewend pair**, and keep the quotes around it",
+	"used pairing":      "this pairing line was already used or replaced",
+	"used pairing hint": "to get a new one, run **homewend pair** on the computer with the library",
+	"old library":       "the library's Homewend is too old to pair with a computer",
+	"old library hint":  "update it, then pair again",
+	"not paired":        "your library no longer knows this computer",
+	"library full":      "there isn't enough space on your library's disk",
+	"library full hint": "free up space, then run: **%s**",
+	"library away":      "Homewend can't reach your library",
+	"library away hint": "check that Homewend is open there and that this computer can reach it, then run: **%s**",
+	"no such library":   "not paired with a library of that name",
+	"not serving":       "Homewend is not open on this computer",
+	"not serving hint":  "open it, or run **homewend ui**, and keep it open until the import is done",
+	"step hash":         "Checking",
+	"step dates":        "Looking for new photos and videos",
+	"step send":         "Importing",
+	"send to":           "to %s",
+	"stopping":          "Stopping",
+	"box folder":        "Folder",
+	"box library":       "Library",
+	"box pace":          "Speed",
+	"box flying":        "Importing",
+	"box log":           "Activity",
+	"tally photos":      "Photos",
+	"tally videos":      "Videos",
+	"tally albums":      "Albums",
+	"tally app":         "From",
+	"tally left-out":    "Skipped",
+	"tally unreadable":  "Couldn't be read",
+	"tally in-library":  "In your library",
+	"tally new":         "To import",
+	"tally sent":        "Imported",
+	"tally twins":       "Duplicates",
+	"tally deleted":     "No longer in library",
+	"tally refused":     "Not imported",
+	"pace now":          "%s/s",
+	"pace left":         "%s left",
+	"pace none":         "Nothing to import yet",
+	"flying none":       "Nothing yet",
+	"stop key":          "stop",
+	"bad include":       "%s is not a folder of photos in the folder imported",
+	"bad include hint":  "the folders are named as **homewend import --dry-run DIR** lists them",
+	"result import":     "%s, %s",
+	"missing":           "%d photos are missing from the library",
+	"fetch them":        "to fetch them, run: **%s**",
+	"stopped":           "Stopped",
+	"resume":            "to resume, run: **%s**",
+	"elapsed":           " · %s",
+	"please wait":       " · please wait…",
 
 	// takeout --list.
 	"list title":     "Exports on Google Takeout for **%s**",

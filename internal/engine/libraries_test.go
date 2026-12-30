@@ -36,7 +36,7 @@ func send(t *testing.T, phone Phone, name, body string) (Received, string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(body))
 	hash := hex.EncodeToString(sum[:])
-	got, err := ReceivePhoto(context.Background(), phone, hash, name, int64(len(body)), strings.NewReader(body))
+	got, err := ReceivePhoto(context.Background(), phone, hash, name, int64(len(body)), nil, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestAPhotoAnotherLibraryHasIsNotSentAgain(t *testing.T) {
 	haveIs(t, ron, hash, "have")
 	haveIs(t, ann, hash, "")
 	haveIs(t, ann, hash, "") // asking brings nothing in
-	got, err := ReceivePhoto(context.Background(), ann, hash, "IMG-HERS.JPG", 1<<60, unread{})
+	got, err := ReceivePhoto(context.Background(), ann, hash, "IMG-HERS.JPG", 1<<60, nil, unread{})
 	if err != nil || !got.New || !strings.HasPrefix(got.Path, "ann/") || filepath.Base(got.Path) != "IMG-HERS.JPG" {
 		t.Fatalf("ann's: %+v %v", got, err)
 	}
@@ -84,7 +84,7 @@ func TestAPhotoAnotherLibraryHasIsNotSentAgain(t *testing.T) {
 	if errA != nil || errB != nil || !os.SameFile(a, b) {
 		t.Errorf("two files on the disk: %v %v", errA, errB)
 	}
-	if again, err := ReceivePhoto(context.Background(), ann, hash, "IMG-HERS.JPG", 14, unread{}); err != nil || again.New || again.Path != got.Path {
+	if again, err := ReceivePhoto(context.Background(), ann, hash, "IMG-HERS.JPG", 14, nil, unread{}); err != nil || again.New || again.Path != got.Path {
 		t.Errorf("sent again: %+v %v", again, err)
 	}
 	for _, phone := range []Phone{ron, ann} {
@@ -110,7 +110,7 @@ func TestWhatOneDoesToAPhotoIsNotDoneToTheOthers(t *testing.T) {
 	}
 	haveIs(t, ron, hash, "out")
 	haveIs(t, ann, hash, "")
-	anns, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, unread{})
+	anns, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, nil, unread{})
 	if err != nil || !anns.New {
 		t.Fatalf("%+v %v", anns, err)
 	}
@@ -150,7 +150,7 @@ func TestWhatOneDoesToAPhotoIsNotDoneToTheOthers(t *testing.T) {
 	}
 	haveIs(t, ron, hash, "out")
 	haveIs(t, ann, hash, "have archived")
-	if back, err := ReceivePhoto(context.Background(), ron, hash, "IMG_1.JPG", 14, unread{}); err != nil || !back.Out {
+	if back, err := ReceivePhoto(context.Background(), ron, hash, "IMG_1.JPG", 14, nil, unread{}); err != nil || !back.Out {
 		t.Errorf("deleted, sent again by ron: %+v %v", back, err)
 	}
 	if path, _, err := pictureOf(library.Key{Hash: hash, Profile: "ron"}, os.Stat); err != nil || path != filepath.Join(root, "ann", "2020", "05", "IMG_1.JPG") {
@@ -216,7 +216,7 @@ func TestTwoPhonesSendTheSamePhotoAtOnce(t *testing.T) {
 	answers := make(chan answer, 2)
 	for _, phone := range []Phone{ron, ann} {
 		go func() {
-			got, err := ReceivePhoto(context.Background(), phone, hash, "B.JPG", int64(len(body)), bytes.NewReader(body))
+			got, err := ReceivePhoto(context.Background(), phone, hash, "B.JPG", int64(len(body)), nil, bytes.NewReader(body))
 			answers <- answer{got, err}
 		}()
 	}
@@ -522,7 +522,7 @@ func TestWhoseATileIs(t *testing.T) {
 	if l := list(); len(l.Photos) != 1 || l.Photos[0].Also != nil || l.Photos[0].Of != 1 {
 		t.Errorf("ron's alone: %+v", l)
 	}
-	if _, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, unread{}); err != nil {
+	if _, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, nil, unread{}); err != nil {
 		t.Fatal(err)
 	}
 	send(t, ann, "IMG_2.JPG", "ann's alone")

@@ -23,7 +23,7 @@ func TestALivePhotoIsActedOnWhole(t *testing.T) {
 	phone := Phone{ID: "p1", Name: "iPhone", Profile: "ron"}
 	keys := map[string]library.Key{}
 	for _, name := range []string{"IMG_1.HEIC", "IMG_1.MOV"} {
-		if _, err := ReceivePhoto(context.Background(), phone, hashText(name), name, int64(len(name)), strings.NewReader(name)); err != nil {
+		if _, err := ReceivePhoto(context.Background(), phone, hashText(name), name, int64(len(name)), nil, strings.NewReader(name)); err != nil {
 			t.Fatal(err)
 		}
 		keys[name] = library.Key{Hash: hashText(name), Profile: "ron"}
@@ -73,7 +73,7 @@ func TestALivePhotoIsMissingAndEmptiedWhole(t *testing.T) {
 	phone := Phone{ID: "p1", Name: "iPhone", Profile: "ron"}
 	keys := map[string]library.Key{}
 	for _, name := range []string{"IMG_1.HEIC", "IMG_1.MOV", "IMG_2.HEIC", "IMG_2.MOV"} {
-		if _, err := ReceivePhoto(context.Background(), phone, hashText(name), name, int64(len(name)), strings.NewReader(name)); err != nil {
+		if _, err := ReceivePhoto(context.Background(), phone, hashText(name), name, int64(len(name)), nil, strings.NewReader(name)); err != nil {
 			t.Fatal(err)
 		}
 		keys[name] = library.Key{Hash: hashText(name), Profile: "ron"}

@@ -217,7 +217,7 @@ func groupOf(root, path string, markOf func(string) string) (folder string, kind
 			return at, Previews, app
 		}
 		if strings.HasSuffix(name, ".lrdata") {
-			return at, Previews, "Lightroom"
+			return at, Previews, Lightroom
 		}
 		if i == 0 {
 			continue
