@@ -191,8 +191,8 @@ With --to, the photos go to the library of another computer, paired once with
 homewend pair; so they do without it on a computer paired with one library and
 with none of its own. They are read here to know their content, that library is
 asked which it lacks, and only those are sent. Stopped, the same command
-carries on. An app's albums, keywords and edits do not travel yet, and an
-unpacked Takeout stays.
+carries on. Albums, hearts, keywords, edits and dates go with each photo, and
+to those already there: from Aperture, iPhoto or an unpacked Takeout.
 
 Flags:
   --to LIBRARY    send to a paired library, by its name
@@ -444,6 +444,8 @@ Examples:
 	"dates folder":         "the folder's name",
 	"dates none":           "nothing: no date",
 	"dates hint":           "to change it: --dates-from FOLDER=name, saved, folder, none or 2014-02-17",
+	"albums":               "%d albums",
+	"albums one":           "1 album",
 	"row carried":          "with them: %s",
 	"row replaced":         "%d replaced their previews: one photo each, as before",
 	"row replaced dry":     "%d replace their previews: one photo each, as before",
@@ -466,8 +468,6 @@ Examples:
 	"row unreadable":       "files or folders that could not be read",
 	"names more":           "and %d more",
 	"row catalog":          "%s catalog found, not read yet: %s. Its photos here come in; its albums, keywords and edits do not",
-	"row takeout stays":    "of an unpacked Takeout: import them on the library's computer, with their dates and albums",
-	"row beside stays":     "pictures an app drew of its photos: only the photos go",
 	"row refused":          "the library did not take: %s",
 
 	// import --to, and pair.

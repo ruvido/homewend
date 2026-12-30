@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +31,11 @@ type Destination interface {
 	Have(ctx context.Context, hashes []string) (remote.Held, error)
 	// Put sends a file; out, it stays out of the library.
 	Put(ctx context.Context, f remote.File, body io.Reader) (out bool, err error)
+	// Tell gives photos it has what is known of them here.
+	Tell(ctx context.Context, told []remote.Told) error
+	// Lacking and PutBeside are for the files an app kept beside its photos.
+	Lacking(ctx context.Context, files []remote.Beside) ([]string, error)
+	PutBeside(ctx context.Context, f remote.Beside, body io.Reader) error
 }
 
 // SendOptions are how a folder is sent.
@@ -48,9 +54,7 @@ type SendResult struct {
 	// folder, library.MaxOthers at most, and RefusedMore the others.
 	Refused     []string `json:"refused,omitempty"`
 	RefusedMore int      `json:"refused_more,omitempty"`
-	// Takeout and Beside stay (library.Departing).
-	Takeout int `json:"takeout,omitempty"`
-	Beside  int `json:"beside,omitempty"`
+	Albums      int      `json:"albums,omitempty"` // of the photos of the folder
 	library.Counts
 }
 
@@ -99,7 +103,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		return SendResult{}, err
 	}
 	going, err := folder.Departing(ctx, how.Choice, say)
-	out := SendResult{Counts: going.Counts, Takeout: going.Takeout, Beside: going.Beside}
+	out := SendResult{Counts: going.Counts}
 	if err != nil {
 		return out, err
 	}
@@ -121,7 +125,8 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		total += f.Size
 	}
 	var files []file
-	seen := map[string]bool{}
+	seen := map[string]int{} // hash → its place in files
+	albums := map[string]bool{}
 	for i, f := range going.Files {
 		if err := ctx.Err(); err != nil {
 			kept.save()
@@ -133,15 +138,22 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		tell(0)
 		hash, err := kept.of(ctx, f.Path, tell)
 		done += f.Size
+		at, twin := seen[hash]
 		switch {
 		case ctx.Err() != nil:
+			continue
 		case err != nil:
 			out.Unreadable++
-		case seen[hash]:
+			continue
+		case twin:
 			out.Twins++
+			files[at].Card.Twin(f.Card)
 		default:
-			seen[hash] = true
+			seen[hash] = len(files)
 			files = append(files, file{f, hash})
+		}
+		for _, a := range f.Card.Albums {
+			albums[a] = true
 		}
 	}
 	kept.save()
@@ -149,7 +161,8 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 		return out, err
 	}
 
-	var lacking []file
+	out.Albums = len(albums)
+	var lacking, there []file
 	for some := range slices.Chunk(files, remote.MaxHave) {
 		hashes := make([]string, len(some))
 		for i, f := range some {
@@ -170,6 +183,7 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			switch {
 			case has[f.hash]:
 				out.InLibrary++
+				there = append(there, f)
 			case stays[f.hash]:
 				out.Deleted++
 			default:
@@ -274,8 +288,91 @@ feed:
 	if err := still(context.Cause(run)); err != nil {
 		return out, err
 	}
+	// Those in already take what is known of them here, as those that came
+	// did: an album made since, or a photo that arrived with no word of it.
+	var told []remote.Told
+	bytes := 0
+	tell := func() error {
+		defer func() { told, bytes = nil, 0 }()
+		if len(told) == 0 {
+			return nil
+		}
+		return patient(ctx, say, func() error { return to.Tell(ctx, told) })
+	}
+	for _, f := range there {
+		if !f.Card.Says() {
+			continue
+		}
+		card, err := json.Marshal(f.Card)
+		if err != nil {
+			return out, err
+		}
+		if len(told) == tellAtOnce || bytes+len(card) > remote.MaxTold {
+			if err := tell(); err != nil {
+				return out, err
+			}
+		}
+		told, bytes = append(told, remote.Told{Hash: f.hash, Card: card}), bytes+len(card)
+	}
+	if err := tell(); err != nil {
+		return out, err
+	}
+	if err := sendBeside(ctx, to, going.Beside, &out, say); err != nil {
+		return out, still(err)
+	}
 	out.Ended(out.Sent)
 	return out, nil
+}
+
+// tellAtOnce is how many photos are told of in one call: the library is
+// busy with them meanwhile.
+const tellAtOnce = 200
+
+// sendBeside sends the files the folder's apps kept beside their photos, as
+// they are: what a library does not read yet is not lost.
+func sendBeside(ctx context.Context, to Destination, files []library.KeptFile, out *SendResult, emit progress.Func) error {
+	n := 0
+	for some := range slices.Chunk(files, remote.MaxHave) {
+		ask := make([]remote.Beside, len(some))
+		for i, f := range some {
+			ask[i] = remote.Beside{As: f.As, Size: f.Size}
+		}
+		var lacking []string
+		if err := patient(ctx, emit, func() (err error) { lacking, err = to.Lacking(ctx, ask); return err }); err != nil {
+			return err
+		}
+		lacks := map[string]bool{}
+		for _, as := range lacking {
+			lacks[as] = true
+		}
+		for i, f := range some {
+			n++
+			emit.Emit(progress.Event{Stage: progress.Keep, N: n, Of: len(files)})
+			if lacks[f.As] {
+				err := patient(ctx, emit, func() error {
+					file, err := os.Open(f.Path)
+					if err != nil {
+						return errUnread
+					}
+					defer file.Close()
+					if info, err := file.Stat(); err != nil || info.Size() != f.Size {
+						return errUnread
+					}
+					return to.PutBeside(ctx, ask[i], file)
+				})
+				if errors.Is(err, errUnread) || errors.Is(err, remote.ErrRefused) {
+					out.Unreadable++
+					continue
+				}
+				if err != nil {
+					return err
+				}
+			}
+			out.Kept++
+			out.KeptBytes += f.Size
+		}
+	}
+	return nil
 }
 
 // errUnread is a file of the folder that could not be read, not one that
@@ -285,6 +382,10 @@ var errUnread = errors.New("the file could not be read")
 // sendOne sends the file f, trying again while to is away. One whose bytes
 // are not its hash's was changed since it was read: it is read again, once.
 func sendOne(ctx context.Context, to Destination, f library.ToSend, hash string, kept *hashesKept, emit progress.Func, move func(int64)) (out bool, err error) {
+	card, err := json.Marshal(f.Card)
+	if err != nil {
+		return false, err
+	}
 	for again := false; ; again = true {
 		err = patient(ctx, emit, func() error {
 			file, err := os.Open(f.Path)
@@ -300,7 +401,7 @@ func sendOne(ctx context.Context, to Destination, f library.ToSend, hash string,
 				return remote.ErrChanged
 			}
 			body := &leaving{Reader: file, moved: move}
-			out, err = to.Put(ctx, remote.File{Hash: hash, Name: filepath.Base(f.Path), Size: f.Size, Saved: f.Saved, Folder: f.Folder}, body)
+			out, err = to.Put(ctx, remote.File{Hash: hash, Name: filepath.Base(f.Path), Size: f.Size, Card: card}, body)
 			n, unread := body.said()
 			if err == nil {
 				// Known by the library meanwhile, it is not read whole.

@@ -198,7 +198,7 @@ func Import(ctx context.Context, f Folder, root string, catalog *Catalog, opt Op
 			return done, err
 		}
 		item = item.dated()
-		if c, ok := captures[item.Path]; ok && !c.yields(item.Capture) {
+		if c, ok := captures[item.Path]; ok && !item.decided && !c.yields(item.Capture) {
 			item.Capture = c
 		}
 		// A file of a few GB is minutes on a card, read once to know it and

@@ -27,7 +27,7 @@ func TestThePhonesPhotoIsEmptied(t *testing.T) {
 		t.Setenv(dir, t.TempDir())
 	}
 	root, ron, ann, hash, rons := twoPhones(t)
-	anns, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, Day{}, unread{})
+	anns, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, nil, unread{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestThePhonesPhotoIsEmptied(t *testing.T) {
 	there(true, append(pictures(), filepath.Join(root, anns.Path))...)
 	haveIs(t, ron, hash, "out")
 	haveIs(t, ann, hash, "have")
-	if back, err := ReceivePhoto(context.Background(), ron, hash, "IMG_1.JPG", 14, Day{}, unread{}); err != nil || !back.Out {
+	if back, err := ReceivePhoto(context.Background(), ron, hash, "IMG_1.JPG", 14, nil, unread{}); err != nil || !back.Out {
 		t.Errorf("sent again: %+v %v", back, err)
 	}
 	if done, err := MarkOf(ron, library.Trashed, []string{hash}, false); err != nil || len(done) != 0 {

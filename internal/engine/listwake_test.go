@@ -125,7 +125,7 @@ func TestAQuestionIsHeldUntilTheListIsAnother(t *testing.T) {
 		return
 	}
 	root, ron, ann, hash, _ := twoPhones(t)
-	if _, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, Day{}, unread{}); err != nil {
+	if _, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, nil, unread{}); err != nil {
 		t.Fatal(err)
 	}
 	was := marksEvery
@@ -167,7 +167,7 @@ func TestAQuestionIsHeldUntilTheListIsAnother(t *testing.T) {
 	r = rons.waits()
 	held(t, 2)
 	photo := "another of ron's"
-	if _, err := ReceivePhoto(context.Background(), ron, hashText(photo), "IMG_2.JPG", int64(len(photo)), Day{}, strings.NewReader(photo)); err != nil {
+	if _, err := ReceivePhoto(context.Background(), ron, hashText(photo), "IMG_2.JPG", int64(len(photo)), nil, strings.NewReader(photo)); err != nil {
 		t.Fatal(err)
 	}
 	rons.told("come in", r, 5*time.Second)
@@ -218,7 +218,7 @@ func TestAQuestionIsHeldUntilTheListIsAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	photo = "the second's"
-	if _, err := ReceivePhoto(context.Background(), ron, hashText(photo), "IMG_3.JPG", int64(len(photo)), Day{}, strings.NewReader(photo)); err != nil {
+	if _, err := ReceivePhoto(context.Background(), ron, hashText(photo), "IMG_3.JPG", int64(len(photo)), nil, strings.NewReader(photo)); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-r; got.err == nil && !got.list && !got.changed {

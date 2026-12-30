@@ -84,7 +84,7 @@ func TestAQuestionIsHeldUntilAHeart(t *testing.T) {
 		return
 	}
 	root, ron, ann, hash, _ := twoPhones(t)
-	if _, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, Day{}, unread{}); err != nil {
+	if _, err := ReceivePhoto(context.Background(), ann, hash, "IMG_1.JPG", 14, nil, unread{}); err != nil {
 		t.Fatal(err)
 	}
 	was := marksEvery

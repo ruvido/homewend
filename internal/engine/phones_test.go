@@ -142,10 +142,10 @@ func TestAPhotoFromAPhone(t *testing.T) {
 	hash := hex.EncodeToString(sum[:])
 	ctx := context.Background()
 
-	if _, err := ReceivePhoto(ctx, phone, hash, "IMG_1.JPG", int64(len(photo)), Day{}, strings.NewReader("other bytes")); !errors.Is(err, ErrNotThisHash) {
+	if _, err := ReceivePhoto(ctx, phone, hash, "IMG_1.JPG", int64(len(photo)), nil, strings.NewReader("other bytes")); !errors.Is(err, ErrNotThisHash) {
 		t.Fatalf("wrong bytes: %v, want ErrNotThisHash", err)
 	}
-	got, err := ReceivePhoto(ctx, phone, hash, "../../IMG_1.JPG", int64(len(photo)), Day{}, bytes.NewReader(photo))
+	got, err := ReceivePhoto(ctx, phone, hash, "../../IMG_1.JPG", int64(len(photo)), nil, bytes.NewReader(photo))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestAPhotoFromAPhone(t *testing.T) {
 	if held, err := Have(phone, []string{hash, strings.Repeat("0", 64)}); err != nil || len(held.Have) != 1 || len(held.Out) != 0 {
 		t.Errorf("%+v %v, want it had", held, err)
 	}
-	again, err := ReceivePhoto(ctx, phone, hash, "IMG_1.JPG", int64(len(photo)), Day{}, bytes.NewReader(photo))
+	again, err := ReceivePhoto(ctx, phone, hash, "IMG_1.JPG", int64(len(photo)), nil, bytes.NewReader(photo))
 	if err != nil || again.New || again.Path != got.Path {
 		t.Errorf("sent twice: %+v %v, want the same path, not new", again, err)
 	}
@@ -169,7 +169,7 @@ func TestAPhotoFromAPhone(t *testing.T) {
 	if held, _ := Have(phone, []string{hash}); len(held.Out) != 1 {
 		t.Errorf("out %v, want it said deleted", held.Out)
 	}
-	if back, err := ReceivePhoto(ctx, phone, hash, "IMG_1.JPG", int64(len(photo)), Day{}, bytes.NewReader(photo)); err != nil || !back.Out {
+	if back, err := ReceivePhoto(ctx, phone, hash, "IMG_1.JPG", int64(len(photo)), nil, bytes.NewReader(photo)); err != nil || !back.Out {
 		t.Errorf("deleted, sent again: %+v %v, want out", back, err)
 	}
 }
@@ -186,7 +186,7 @@ func TestTwoPhotosFromOnePhoneAtOnce(t *testing.T) {
 	// not this test's case.
 	first := []byte("the first photo")
 	sum := sha256.Sum256(first)
-	if _, err := ReceivePhoto(context.Background(), phone, hex.EncodeToString(sum[:]), "IMG.JPG", int64(len(first)), Day{}, bytes.NewReader(first)); err != nil {
+	if _, err := ReceivePhoto(context.Background(), phone, hex.EncodeToString(sum[:]), "IMG.JPG", int64(len(first)), nil, bytes.NewReader(first)); err != nil {
 		t.Fatal(err)
 	}
 	errs := make(chan error, 2)
@@ -195,7 +195,7 @@ func TestTwoPhotosFromOnePhoneAtOnce(t *testing.T) {
 			photo := []byte(strings.Repeat("photo ", 100000) + string(rune('a'+i)))
 			sum := sha256.Sum256(photo)
 			// One holds the library's turn: the other waits for it.
-			_, err := ReceivePhoto(context.Background(), phone, hex.EncodeToString(sum[:]), "IMG.JPG", int64(len(photo)), Day{}, bytes.NewReader(photo))
+			_, err := ReceivePhoto(context.Background(), phone, hex.EncodeToString(sum[:]), "IMG.JPG", int64(len(photo)), nil, bytes.NewReader(photo))
 			errs <- err
 		}()
 	}
@@ -233,7 +233,7 @@ func TestArchiveAndTrashOnTheComputer(t *testing.T) {
 	for _, b := range []string{"one", "two"} {
 		sum := sha256.Sum256([]byte(b))
 		h := hex.EncodeToString(sum[:])
-		if _, err := ReceivePhoto(context.Background(), phone, h, b+".JPG", int64(len(b)), Day{}, strings.NewReader(b)); err != nil {
+		if _, err := ReceivePhoto(context.Background(), phone, h, b+".JPG", int64(len(b)), nil, strings.NewReader(b)); err != nil {
 			t.Fatal(err)
 		}
 		hashes = append(hashes, h)
@@ -279,7 +279,7 @@ func TestAPhotoFiledAfterThePhoneWentAway(t *testing.T) {
 	cancel()
 	photo := []byte("sent, then gone")
 	sum := sha256.Sum256(photo)
-	got, err := ReceivePhoto(ctx, Phone{ID: "p1", Name: "Pixel", Profile: "ron"}, hex.EncodeToString(sum[:]), "IMG.JPG", int64(len(photo)), Day{}, bytes.NewReader(photo))
+	got, err := ReceivePhoto(ctx, Phone{ID: "p1", Name: "Pixel", Profile: "ron"}, hex.EncodeToString(sum[:]), "IMG.JPG", int64(len(photo)), nil, bytes.NewReader(photo))
 	if err != nil || !got.New {
 		t.Errorf("%+v %v, want it filed", got, err)
 	}

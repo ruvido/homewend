@@ -4,13 +4,13 @@
 package engine
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"time"
 
 	"github.com/ruvido/homewend/internal/library"
 )
@@ -67,40 +67,94 @@ func takeComputerCode(code string) (profile, id string, ok bool) {
 	return c.Profile, rand.Text()[:8], true
 }
 
-// Day is what the computer a photo comes from knows of its date, when its
-// camera wrote none: when its file was saved, or the day or the year its
-// folder is named for. The zero one leaves it to its name.
-type Day struct {
-	Saved  time.Time
-	Folder string
-}
-
-var errBadDay = errors.New("saved is a time as RFC 3339 has it, and folder a day or a year")
-
-var folderNamed = regexp.MustCompile(`^\d{4}(-\d{2}-\d{2})?$`)
-
-// ReadDay reads a Day as it is sent.
-func ReadDay(saved, folder string) (d Day, err error) {
-	if saved != "" {
-		if d.Saved, err = time.Parse(time.RFC3339, saved); err != nil {
-			return d, errBadDay
+// Tell gives photos of phone's profile that the library has what is known of
+// them elsewhere (library.Tell).
+func Tell(ctx context.Context, phone Phone, told []library.Told) error {
+	for _, t := range told {
+		if err := t.Card.Check(); err != nil {
+			return err
 		}
 	}
-	if folder != "" && !folderNamed.MatchString(folder) {
-		return d, errBadDay
+	root, err := LibraryHere()
+	if err != nil {
+		return err
 	}
-	d.Folder = folder
-	return d, nil
+	unlock, err := waitLibrary(ctx, root, nil)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rw, err := library.OpenCatalog(catalogPath(root))
+	if err != nil {
+		return err
+	}
+	defer rw.Close()
+	now, err := LoadPhones()
+	if err != nil {
+		return err
+	}
+	rw.Phones = phoneSetOf(now)
+	return library.Tell(context.WithoutCancel(ctx), told, root, rw, receivedAs(phone))
 }
 
-// dating is the folder a photo of d is put in on its way in, and where the
-// import is to take its date from.
-func (d Day) dating() (folder, from string) {
-	switch {
-	case d.Folder != "":
-		return d.Folder, library.DateFromFolder
-	case !d.Saved.IsZero():
-		return ".", library.DateFromSaved
+// receivedAs is how what phone sends is filed.
+func receivedAs(phone Phone) library.Options {
+	return library.Options{Profile: phone.Profile, SeparateMessaging: true, Account: library.PhoneSource + phone.Name}
+}
+
+// Beside is a file an app kept beside its photos, on its way to a library:
+// where it goes there (library.KeptAt) and its size.
+type Beside struct {
+	As   string `json:"as"`
+	Size int64  `json:"size"`
+}
+
+// BesideLacking are those of files the library has not, by where they go.
+func BesideLacking(files []Beside) ([]string, error) {
+	root, err := LibraryHere()
+	if err != nil {
+		return nil, err
 	}
-	return ".", library.DateFromName
+	lacking := []string{}
+	for _, f := range files {
+		at, err := library.KeptAt(root, f.As)
+		if err != nil {
+			return nil, err
+		}
+		if info, err := os.Stat(at); err != nil || info.Size() != f.Size {
+			lacking = append(lacking, f.As)
+		}
+	}
+	return lacking, nil
+}
+
+// ReceiveBeside keeps one such file, whole or not at all.
+func ReceiveBeside(f Beside, body io.Reader) error {
+	root, err := LibraryHere()
+	if err != nil {
+		return err
+	}
+	at, err := library.KeptAt(root, f.As)
+	if err != nil {
+		return err
+	}
+	if err := fits(root, f.Size); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(at), ".arriving-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	n, err := io.Copy(file, body)
+	if err = errors.Join(err, file.Sync(), file.Chmod(0o644), file.Close()); err != nil {
+		return err
+	}
+	if n != f.Size {
+		return io.ErrUnexpectedEOF
+	}
+	return os.Rename(file.Name(), at)
 }

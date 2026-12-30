@@ -23,7 +23,6 @@ import (
 	"io/fs"
 	"math/big"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -566,17 +565,23 @@ type Received struct {
 // checked against hash, imported as a card's file is, into the phone's
 // profile, then its upload removed. The bytes arrive before the library's
 // turn is taken: a slow phone does not hold up a card's import. Those another
-// library has are not read from the phone.
-func ReceivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, day Day, body io.Reader) (Received, error) {
+// library has are not read from the phone. card is what another computer
+// knows of it, nil for a phone's, which says it in calls of their own.
+func ReceivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, card *library.Card, body io.Reader) (Received, error) {
+	if card != nil {
+		if err := card.Check(); err != nil {
+			return Received{}, err
+		}
+	}
 	end := backupSending(phone)
-	got, err := receivePhoto(ctx, phone, hash, name, size, day, body)
+	got, err := receivePhoto(ctx, phone, hash, name, size, card, body)
 	// Cut off: the phone closed the request before its last byte, or gave
 	// up waiting once they were in. One that left the Wi-Fi is the silence.
 	end(hash, err == nil && got.Path != "", ctx.Err() != nil || errors.Is(err, io.ErrUnexpectedEOF))
 	return got, err
 }
 
-func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, day Day, body io.Reader) (Received, error) {
+func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int64, card *library.Card, body io.Reader) (Received, error) {
 	root, catalog, err := lookAtLibrary()
 	if err != nil {
 		return Received{}, err
@@ -619,11 +624,7 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 		return Received{}, err
 	}
 	defer os.RemoveAll(dir)
-	group, from := day.dating()
-	if err := os.MkdirAll(filepath.Join(dir, group), 0o755); err != nil {
-		return Received{}, err
-	}
-	file := filepath.Join(dir, group, filepath.Base(filepath.Clean("/"+name)))
+	file := filepath.Join(dir, filepath.Base(filepath.Clean("/"+name)))
 	// In its turn: what is read of another library's file is what is linked.
 	known := ""
 	if elsewhere {
@@ -665,20 +666,27 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	if err := rw.MoveBackups(); err != nil {
 		return Received{}, err
 	}
-	// Another library's file is left as it is: its date is known there.
-	if !day.Saved.IsZero() && known == "" {
-		if err := os.Chtimes(file, day.Saved, day.Saved); err != nil {
+	item := library.Item{Path: file, Capture: library.Capture{Source: library.NoDate}}
+	if card != nil {
+		// Beside the photo's folder: it is no file of it.
+		beside, err := os.MkdirTemp(phones, phone.ID+"-")
+		if err != nil {
+			return Received{}, err
+		}
+		defer os.RemoveAll(beside)
+		if item, err = card.Item(file, beside); err != nil {
 			return Received{}, err
 		}
 	}
-	folder := library.Folder{Root: dir, Items: []library.Item{{Path: file, Hash: known, Capture: library.Capture{Source: library.NoDate}}}}
-	opt := library.Options{Profile: phone.Profile, SeparateMessaging: true, Account: library.PhoneSource + phone.Name}
+	item.Hash = known
+	folder := library.Folder{Root: dir, Items: []library.Item{item}}
+	opt := receivedAs(phone)
 	// Picked: a phone's every photo comes in, a screenshot too, which a
 	// card's look would set apart.
 	how := library.ImportOptions{Link: canLink(dir), Fits: func(n int64) error { return fits(root, n) },
 		// Its folder is made here for one photo: only its name may date it,
-		// or what the computer that sent it says (Day).
-		Asked: library.Asked{Choice: &library.Choice{Pick: []string{path.Join(group, filepath.Base(file))}}, Dating: map[string]string{group: from}}}
+		// or its card.
+		Asked: library.Asked{Choice: &library.Choice{Pick: []string{filepath.Base(file)}}, Dating: map[string]string{".": library.DateFromName}}}
 	// Every byte is here and checked: a phone that drops the connection now
 	// (a timeout, the Wi-Fi) does not throw the photo away; its next
 	// /v1/have finds it.
@@ -693,6 +701,11 @@ func receivePhoto(ctx context.Context, phone Phone, hash, name string, size int6
 	// Not in, and no error: never answered as "already there", or the phone
 	// would not send it again.
 	if at == "" {
+		// An app's preview of a photo the library has, or had: the photo
+		// has all it said.
+		if done.InLibrary+done.Deleted > 0 {
+			return Received{Out: done.Deleted > 0}, nil
+		}
 		return Received{}, ErrNotBroughtIn
 	}
 	if done.Placed == 0 {

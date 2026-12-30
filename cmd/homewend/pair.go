@@ -127,15 +127,11 @@ func importTo(w importWords, args []string) int {
 			}
 			out.say(out.out.failed(fmt.Sprintf("%d ", n), fmt.Sprintf(text["row refused"], names)))
 		}
-		for _, stays := range []struct {
-			n    int
-			said string
-		}{{got.Takeout, "row takeout stays"}, {got.Beside, "row beside stays"}} {
-			if stays.n > 0 {
-				out.say(out.out.waiting(fmt.Sprintf("%d ", stays.n), text[stays.said]))
-			}
+		albums := ""
+		if got.Albums > 0 {
+			albums = counted(got.Albums, "albums")
 		}
-		sayImport(out, w, summary{Counts: got.Counts, copied: got.Sent, last: last})
+		sayImport(out, w, summary{Counts: got.Counts, copied: got.Sent, carried: albums, last: last})
 	}
 	if len(got.Refused) > 0 || got.Unreadable > 0 {
 		return exitIncomplete
@@ -160,7 +156,7 @@ type sendScreen struct {
 type sendSeen struct {
 	mu                 sync.Mutex
 	read, hash         progress.Event
-	found, sent        progress.Event
+	found, sent, keep  progress.Event
 	asked              bool // the library answered what it lacks
 	moved              int64
 	away               bool
@@ -197,6 +193,8 @@ func (s *sendSeen) event(e progress.Event) {
 			s.notes = append(s.notes, e.Name+": "+e.Note)
 			s.notes = s.notes[max(0, len(s.notes)-keptNotes):]
 		}
+	case progress.Keep:
+		s.keep, s.away = e, false
 	case progress.Away:
 		s.away = true
 	}
@@ -273,6 +271,9 @@ func (s *sendScreen) lines() []string {
 		lines = append(lines, going(text["step send"], fraction(d.moved, d.found.Total), of(n)+d.sendPace.said(d.moved, d.found.Total)))
 	} else {
 		lines = append(lines, later(text["step send"]))
+	}
+	if d.keep.Of > 0 {
+		lines = append(lines, going(text["finishing"], fraction(int64(d.keep.N), int64(d.keep.Of)), fmt.Sprintf(text["finishing files"], d.keep.N, d.keep.Of)))
 	}
 	if len(d.flying) > 0 {
 		lines = append(lines, "")

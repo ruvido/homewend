@@ -157,7 +157,7 @@ func TestAPhoneIsToldHowAPhotoCame(t *testing.T) {
 	phone := Phone{ID: "p1", Name: "Pixel", Profile: "ron"}
 	info := func(name string, data []byte) PhoneInfo {
 		hash := hashText(string(data))
-		if _, err := ReceivePhoto(context.Background(), phone, hash, name, int64(len(data)), Day{}, bytes.NewReader(data)); err != nil {
+		if _, err := ReceivePhoto(context.Background(), phone, hash, name, int64(len(data)), nil, bytes.NewReader(data)); err != nil {
 			t.Fatal(err)
 		}
 		got, err := PhoneInfoOf(context.Background(), phone, hash)

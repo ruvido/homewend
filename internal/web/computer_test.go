@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -249,5 +251,58 @@ func TestTheOnlyLibraryIsNotAsked(t *testing.T) {
 	}
 	if err := engine.SetDefaultLibrary(lib); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Albums, hearts and dates cross with the photos; an album made since is
+// told of photos already there; an app's own files are kept, and only a
+// computer may send them.
+func TestAllThatIsKnownIsSent(t *testing.T) {
+	lib, said := openLibrary(t)
+	home := pairedWith(t, said)
+	dir := t.TempDir()
+	note := `{"title":"%s","photoTakenTime":{"timestamp":"1262304000"},"favorited":true}`
+	writeFiles(t, dir, map[string]string{
+		"Takeout/Google Photos/Sea/a.jpg": "a", "Takeout/Google Photos/Sea/a.jpg.json": fmt.Sprintf(note, "a.jpg"),
+	})
+	got, err := engine.Send(t.Context(), dir, home, engine.SendOptions{}, nil)
+	if err != nil || got.Sent != 1 || got.Albums != 1 {
+		t.Fatalf("sent: %+v, %v", got, err)
+	}
+	there := func(name string) bool {
+		found, _ := filepath.Glob(filepath.Join(lib, "ron", "albums", name, "*.jpg"))
+		return len(found) == 1
+	}
+	if !there("Sea") {
+		t.Error("the album did not come")
+	}
+	if in, _ := filepath.Glob(filepath.Join(lib, "ron", "2010", "01", "*.jpg")); len(in) != 1 {
+		t.Error("the date of its sidecar did not come")
+	}
+	writeFiles(t, dir, map[string]string{
+		"Takeout/Google Photos/Summer/a.jpg": "a", "Takeout/Google Photos/Summer/a.jpg.json": fmt.Sprintf(note, "a.jpg"),
+	})
+	if got, err = engine.Send(t.Context(), dir, home, engine.SendOptions{}, nil); err != nil || got.Sent != 0 || !there("Summer") {
+		t.Errorf("an album made since: %+v, %v", got, err)
+	}
+
+	file := remote.Beside{As: "aperture/Old-1/a.db", Size: 4}
+	if lacking, err := home.Lacking(t.Context(), []remote.Beside{file}); err != nil || len(lacking) != 1 {
+		t.Fatalf("lacking: %v, %v", lacking, err)
+	}
+	if err := home.PutBeside(t.Context(), file, strings.NewReader("data")); err != nil {
+		t.Fatal(err)
+	}
+	if lacking, err := home.Lacking(t.Context(), []remote.Beside{file}); err != nil || len(lacking) != 0 {
+		t.Errorf("still lacking: %v, %v", lacking, err)
+	}
+	out := remote.Beside{As: "aperture/../../../out", Size: 4}
+	if err := home.PutBeside(t.Context(), out, strings.NewReader("data")); !errors.Is(err, remote.ErrRefused) {
+		t.Errorf("written elsewhere: %v", err)
+	}
+	srv := httptest.NewServer(phoneRoutes(&phoneListener{port: 1}))
+	defer srv.Close()
+	if code, _ := pairWith(t, srv.URL, "ron").call("PUT", "/v1/beside?as="+file.As, "data"); code != http.StatusNotFound {
+		t.Errorf("a phone: %d", code)
 	}
 }

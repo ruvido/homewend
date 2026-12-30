@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -286,26 +287,57 @@ func (c *Client) Have(ctx context.Context, hashes []string) (Held, error) {
 	return h, err
 }
 
-// File is a file to send: its content's hash, its name, its size, and what
-// its folder says of its day when its camera and its name say nothing.
+// File is a photo to send: its content's hash, its name, its size, and all
+// that is known of it, as JSON (library.Card).
 type File struct {
 	Hash, Name string
 	Size       int64
-	Saved      time.Time
-	Folder     string
+	Card       []byte
 }
 
 // Put sends f, its bytes read from body. out: it was deleted from the
 // library meanwhile, and stays out.
 func (c *Client) Put(ctx context.Context, f File, body io.Reader) (out bool, err error) {
 	q := url.Values{"name": {f.Name}}
-	if !f.Saved.IsZero() {
-		q.Set("saved", f.Saved.Format(time.RFC3339))
-	}
-	if f.Folder != "" {
-		q.Set("folder", f.Folder)
+	if n := len(f.Card); n > 0 {
+		q.Set("card", strconv.Itoa(n))
+		body = io.MultiReader(bytes.NewReader(f.Card), body)
 	}
 	var got struct{ Out bool }
-	err = c.call(ctx, "PUT", "/v1/photo/"+f.Hash+"?"+q.Encode(), body, f.Size, &got)
+	err = c.call(ctx, "PUT", "/v1/photo/"+f.Hash+"?"+q.Encode(), body, f.Size+int64(len(f.Card)), &got)
 	return got.Out, err
+}
+
+// Told is what is known of a photo the library has, as JSON.
+type Told struct {
+	Hash string          `json:"hash"`
+	Card json.RawMessage `json:"card"`
+}
+
+// Tell gives photos the library has what is known of them here; MaxHave at
+// most, and MaxTold bytes.
+func (c *Client) Tell(ctx context.Context, told []Told) error {
+	return c.ask(ctx, "/v1/cards", map[string]any{"photos": told}, nil)
+}
+
+// MaxTold is how many bytes of cards one Tell carries.
+const MaxTold = 8 << 20
+
+// Beside is a file an app kept beside its photos: where it goes in the
+// library, and its size.
+type Beside struct {
+	As   string `json:"as"`
+	Size int64  `json:"size"`
+}
+
+// Lacking are those of files, MaxHave at most, that the library has not.
+func (c *Client) Lacking(ctx context.Context, files []Beside) ([]string, error) {
+	var got struct{ Lacking []string }
+	err := c.ask(ctx, "/v1/beside", map[string]any{"files": files}, &got)
+	return got.Lacking, err
+}
+
+// PutBeside sends one.
+func (c *Client) PutBeside(ctx context.Context, f Beside, body io.Reader) error {
+	return c.call(ctx, "PUT", "/v1/beside?"+url.Values{"as": {f.As}}.Encode(), body, f.Size, nil)
 }
