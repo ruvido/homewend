@@ -413,7 +413,7 @@ func (s *liveLine) line(t time.Time) string {
 	case g.sign != "":
 		line = l.step(g.sign, warnColour, g.said, details)
 	case g.bar >= 0:
-		line = l.paint(spin, accentColour, false) + " " + l.marked(g.said, nil) + "  " + l.bar(g.bar) + "  " + l.paint(details, mutedColour, false)
+		line = l.paint(spin, accentColour, false) + " " + l.marked(g.said, nil) + "  " + l.bar(g.bar, barWidth) + "  " + l.paint(details, mutedColour, false)
 	default:
 		line = l.paint(spin, accentColour, false) + " " + l.marked(g.said, nil) + l.paint(details, mutedColour, false)
 	}
@@ -432,14 +432,15 @@ func (s *liveLine) line(t time.Time) string {
 	return line
 }
 
-// barWidth is the cells of a bar: room for the line around it at 80 columns.
+// barWidth is the cells of a bar on a line of words: room for the line around it at 80 columns.
 const barWidth = 20
 
-// bar draws how much is done, in the accent, over what is left.
-func (l look) bar(done float64) string {
-	n := int(done*barWidth + 0.5)
-	n = max(0, min(barWidth, n))
-	return l.paint(strings.Repeat("━", n), accentColour, false) + l.paint(strings.Repeat("━", barWidth-n), lineColour, false)
+// bar draws how much is done, in the accent, over what is left: the one bar
+// of every screen, width cells long.
+func (l look) bar(done float64, width int) string {
+	n := int(done*float64(width) + 0.5)
+	n = max(0, min(width, n))
+	return l.paint(strings.Repeat("━", n), accentColour, false) + l.paint(strings.Repeat("━", width-n), lineColour, false)
 }
 
 func fraction(done, total int64) float64 {

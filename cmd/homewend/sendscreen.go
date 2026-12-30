@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -34,7 +33,6 @@ type sendScreen struct {
 	width, height int
 	ended         bool
 	cancel        func()
-	bar, small    progress.Model
 	seen          *sendSeen
 	// choosing is the folder shown for the person to choose from, nil before
 	// and after; answer takes what they chose.
@@ -401,8 +399,7 @@ func (s *sendScreen) lines(now time.Time) []string {
 		share = fraction(int64(d.read.N), int64(d.read.Of))
 		details += fmt.Sprintf(" · %s of %s", number(d.read.N), number(d.read.Of))
 	}
-	s.bar.SetWidth(width)
-	lines = append(lines, "", s.bar.ViewAs(share), l.paint(details, mutedColour, false), "")
+	lines = append(lines, "", l.bar(share, max(1, width-6))+right(fmt.Sprintf("%d%%", int(share*100)), 6), l.paint(details, mutedColour, false), "")
 
 	foot := l.keys("q", text["stop key"])
 	switch {
@@ -417,10 +414,9 @@ func (s *sendScreen) lines(now time.Time) []string {
 	free := height - len(lines) - 2
 	if rows := senderRows; free >= rows+2 {
 		var flying []string
-		s.small.SetWidth(min(24, max(8, width/4)))
 		for _, f := range d.flying {
 			bytes := size(f.Done) + " of " + size(f.Total)
-			end := s.small.ViewAs(fraction(f.Done, f.Total)) + "  " + l.paint(fmt.Sprintf("%-20s", bytes), mutedColour, false)
+			end := l.bar(fraction(f.Done, f.Total), min(barWidth, max(8, width/4))) + "  " + l.paint(fmt.Sprintf("%-20s", bytes), mutedColour, false)
 			name := max(8, width-4-lipgloss.Width(end)-2)
 			flying = append(flying, pad(shortPath(f.Name, name), name)+"  "+end)
 		}
@@ -488,12 +484,7 @@ func shortPath(path string, n int) string {
 }
 
 func newSendScreen(l look, title, to string, cancel func()) *sendScreen {
-	bar := func(options ...progress.Option) progress.Model {
-		m := progress.New(append(options, progress.WithColors(accentColour, okColour))...)
-		m.EmptyColor = lineColour
-		return m
-	}
-	return &sendScreen{out: l, title: title, to: to, cancel: cancel, bar: bar(), small: bar(progress.WithoutPercentage()), answer: make(chan chosenToSend, 1),
+	return &sendScreen{out: l, title: title, to: to, cancel: cancel, answer: make(chan chosenToSend, 1),
 		seen: &sendSeen{began: time.Now(), count: map[string]int{}, size: map[string]int64{}}}
 }
 

@@ -143,7 +143,7 @@ func TestPlainLines(t *testing.T) {
 // A bar is 20 cells, whatever it counts.
 func TestBarIsTwentyCells(t *testing.T) {
 	for _, f := range []float64{0, 0.33, 1, 2} {
-		if got := len([]rune(look{}.bar(f))); got != barWidth {
+		if got := len([]rune(look{}.bar(f, barWidth))); got != barWidth {
 			t.Errorf("bar(%v) is %d cells", f, got)
 		}
 	}
