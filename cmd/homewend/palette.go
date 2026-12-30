@@ -9,6 +9,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"golang.org/x/term"
+
+	"github.com/ruvido/homewend/internal/library"
 )
 
 // Every colour the CLI uses, and the only place one is written down: Tokyo
@@ -31,7 +33,13 @@ var (
 	rawColour    = lipgloss.Color("#D95926") // storage-raw
 	videosColour = lipgloss.Color("#199E70") // storage-videos
 	otherColour  = lipgloss.Color("#565F89") // storage-other
-	appColour    = lipgloss.Color("#F3D768") // app-aperture: a photo app's library
+	fillColour   = lipgloss.Color("#C0CAF5") // fg: what this import takes of the disk
+	freeColour   = lipgloss.Color("#3B4261") // field: what stays free
+	appColour    = lipgloss.Color("#F3D768") // app-aperture, and an app with none of its own
+	appColours   = map[string]color.Color{
+		library.GoogleTakeout: lipgloss.Color("#FF9ECB"), // app-takeout
+		library.Lightroom:     lipgloss.Color("#7DCFFF"), // app-lightroom
+	}
 )
 
 // paint colours s when out is a terminal, and leaves it plain anywhere else.

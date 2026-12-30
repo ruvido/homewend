@@ -396,46 +396,49 @@ func (l look) freeOf(d remote.Disk) string {
 	return fmt.Sprintf(text["disk free"], size(d.Free), strings.Replace(size(d.Total), ".0 ", " ", 1))
 }
 
-// disk is the library's disk as the desktop draws it: what is free, a block
-// for each kind that fills it, what this import takes, and each by name. In
-// fewer than its rows, the bar alone; in none, nothing.
+// disk is the library's disk as the desktop draws it: what is free, a part
+// of the bar for each kind that fills it and for this import, and each by
+// name. In fewer than its rows, the bar alone; in none, nothing.
 func (c *choosing) disk(width, rows int) []string {
 	l, d := c.out, c.look.Disk
 	if d.Total <= 0 || rows < 2 {
 		return nil
 	}
-	takes, takesColour := min(c.plan.Bytes, d.Free), color.Color(mutedColour)
+	takes, takesColour := min(c.plan.Bytes, d.Free), fillColour
 	var free color.Color
 	if c.short() {
 		takesColour, free = errColour, errColour
 	}
-	type part struct {
-		name, sign, dot string
-		bytes, said     int64
-		colour          color.Color
-	}
-	parts := []part{
-		{"photos", "█", "●", d.Photos, d.Photos, photosColour},
-		{"raw", "█", "●", d.Raw, d.Raw, rawColour},
-		{"videos", "█", "●", d.Videos, d.Videos, videosColour},
-	}
-	other := max(0, d.Total-d.Free-d.Photos-d.Raw-d.Videos)
-	parts = append(parts, part{"other", "█", "●", other, other, otherColour}, part{"this", "▒", "▒", takes, c.plan.Bytes, takesColour})
+	const block = "▄"
 	bar, left := "", width
 	var names []string
-	for _, p := range parts {
+	named := func(name string, n int64, colour color.Color) {
+		names = append(names, l.paint("●", colour, false)+" "+l.row(text["disk "+name], size(n), nil, width-2))
+	}
+	for _, p := range []struct {
+		name   string
+		bytes  int64
+		said   int64
+		colour color.Color
+	}{
+		{"photos", d.Photos, d.Photos, photosColour},
+		{"raw", d.Raw, d.Raw, rawColour},
+		{"videos", d.Videos, d.Videos, videosColour},
+		{"other", d.Total - d.Free - d.Photos - d.Raw - d.Videos, d.Total - d.Free - d.Photos - d.Raw - d.Videos, otherColour},
+		{"this", takes, c.plan.Bytes, takesColour},
+	} {
 		if p.said <= 0 {
 			continue
 		}
 		// Whatever is there is seen.
 		n := min(left, max(1, int(float64(p.bytes)/float64(d.Total)*float64(width)+0.5)))
 		left -= n
-		bar += l.paint(strings.Repeat(p.sign, n), p.colour, false)
-		names = append(names, l.paint(p.dot, p.colour, false)+" "+l.row(text["disk "+p.name], size(p.said), nil, width-2))
+		bar += l.paint(strings.Repeat(block, n), p.colour, false)
+		named(p.name, p.said, p.colour)
 	}
-	bar += l.paint(strings.Repeat("░", left), otherColour, false)
+	bar += l.paint(strings.Repeat(block, left), freeColour, false)
 	if !c.short() {
-		names = append(names, l.paint("○", mutedColour, false)+" "+l.row(text["disk after"], size(d.Free-takes), nil, width-2))
+		named("after", d.Free-takes, freeColour)
 	}
 	out := []string{l.paint(l.freeOf(d), free, true), bar}
 	if len(out)+len(names) <= rows {
@@ -526,6 +529,15 @@ func (c *choosing) about(group int) string {
 	return strings.Join(said, " · ")
 }
 
+// app is a photo app's name in its colour, in width columns.
+func (l look) app(name string, width int) string {
+	c, ok := appColours[name]
+	if !ok {
+		c = appColour
+	}
+	return l.paint(pad(name, width), c, false)
+}
+
 // kind is a folder's type, in the desktop's words and colours: an app's
 // library, or what it holds.
 func (c *choosing) kind(g engine.LookGroup) string {
@@ -534,7 +546,7 @@ func (c *choosing) kind(g engine.LookGroup) string {
 		return l.paint(text["kind "+string(g.Kind)], mutedColour, false)
 	}
 	if g.Mark != "" {
-		return l.paint(g.Mark, appColour, false)
+		return l.app(g.Mark, 0)
 	}
 	var photos, videos bool
 	for _, i := range g.Files {
@@ -592,7 +604,7 @@ func (c *choosing) folders(width, rows int) []string {
 			a := c.look.Catalogs[at]
 			end := l.paint(right(text["pick not yet"], 26), mutedColour, false)
 			if width >= kindFrom {
-				end = l.paint(pad(a.App, kindWidth), appColour, false) + end
+				end = l.app(a.App, kindWidth) + end
 			}
 			name := path.Base(a.Path)
 			if name == "." {

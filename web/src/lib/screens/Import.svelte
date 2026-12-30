@@ -402,12 +402,13 @@
 	let nameWidth = $state(0);
 	let tenChars = $state(0);
 	const pathRoom = $derived(tenChars ? Math.floor((nameWidth * 10) / tenChars) : Infinity);
-	/** Its labels, a colour for each thing and never one for two: photos and videos as in the disk's legend, an app's library, what stays out. */
-	const kinds = (g: ImportGroup): { label: string; tone: 'photos' | 'videos' | 'app' | 'neutral' }[] =>
+	const appTones: Record<string, 'takeout' | 'lightroom'> = { 'Google Takeout': 'takeout', Lightroom: 'lightroom' };
+	/** Its labels, a colour for each thing and never one for two: photos and videos as in the disk's legend, each app's library, what stays out. */
+	const kinds = (g: ImportGroup): { label: string; tone: 'photos' | 'videos' | 'app' | 'takeout' | 'lightroom' | 'neutral' }[] =>
 		g.kind === 'project' || g.kind === 'previews'
 			? [{ label: text.groupKind[g.kind], tone: 'neutral' }]
 			: g.mark
-				? [{ label: g.mark, tone: 'app' }]
+				? [{ label: g.mark, tone: appTones[g.mark] ?? 'app' }]
 				: [
 						...(g.photos || !g.videos ? [{ label: text.groupKind.photos, tone: 'photos' as const }] : []),
 						...(g.videos ? [{ label: text.groupKind.videos, tone: 'videos' as const }] : [])
