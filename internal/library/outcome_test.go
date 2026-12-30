@@ -15,6 +15,7 @@ import (
 // The look and the copy of the same folder end the same way: the line the
 // command line and the window say is decided once.
 func TestALookAndItsCopyEndAlike(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/A.JPG", exifPhoto("2019:07:14 10:00:00", "a"))
 	write(t, card, "DCIM/B.JPG", exifPhoto("2019:07:15 10:00:00", "b"))
@@ -74,6 +75,7 @@ func TestALookAndItsCopyEndAlike(t *testing.T) {
 // out and kept out, an import leaves it out as deleted. Its file back, it
 // is in the lists again.
 func TestAPhotoNotOnTheDiskIsTakenOutOrKeptOut(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	importCard(t, card, root, false)

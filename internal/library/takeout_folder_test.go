@@ -33,6 +33,7 @@ func unpackedTakeout(t *testing.T) (string, int64) {
 }
 
 func TestATakeoutUnpackedByHandIsReadAsATakeout(t *testing.T) {
+	t.Parallel()
 	dir, taken := unpackedTakeout(t)
 	f, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {
@@ -61,6 +62,7 @@ func TestATakeoutUnpackedByHandIsReadAsATakeout(t *testing.T) {
 }
 
 func TestATakeoutUnpackedByHandComesInWithItsDatesAlbumsAndSidecars(t *testing.T) {
+	t.Parallel()
 	dir, _ := unpackedTakeout(t)
 	root := t.TempDir()
 	done := importCard(t, dir, root, false)
@@ -78,6 +80,7 @@ func TestATakeoutUnpackedByHandComesInWithItsDatesAlbumsAndSidecars(t *testing.T
 }
 
 func TestAYearFolderGivesAYearAndNoMonth(t *testing.T) {
+	t.Parallel()
 	dir, _ := unpackedTakeout(t)
 	// No sidecar of its own: Google's folder says the year only.
 	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
@@ -103,6 +106,7 @@ func TestAYearFolderGivesAYearAndNoMonth(t *testing.T) {
 }
 
 func TestATakeoutUnpackedOnAMacBringsNoSystemFiles(t *testing.T) {
+	t.Parallel()
 	dir, _ := unpackedTakeout(t)
 	gp := "Downloads/Takeout/Google Photos/"
 	write(t, dir, gp+"Trip/._IMG_0001.jpg", []byte("a Mac's twin"))
@@ -117,6 +121,7 @@ func TestATakeoutUnpackedOnAMacBringsNoSystemFiles(t *testing.T) {
 }
 
 func TestAFolderOfATakeoutThatCannotBeReadIsPassedOver(t *testing.T) {
+	t.Parallel()
 	// A mode of 0 hides nothing from root, nor on Windows, which keeps no
 	// such bits.
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
@@ -136,6 +141,7 @@ func TestAFolderOfATakeoutThatCannotBeReadIsPassedOver(t *testing.T) {
 }
 
 func TestATakeoutPartOfAlbumsOnlyIsATakeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	taken := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
 	write(t, dir, "takeout-002/Takeout/Google Photos/Trip2/D.jpg", []byte("an album's photo"))
@@ -150,6 +156,7 @@ func TestATakeoutPartOfAlbumsOnlyIsATakeout(t *testing.T) {
 }
 
 func TestAYearFolderChosenAloneIsATakeout(t *testing.T) {
+	t.Parallel()
 	dir, taken := unpackedTakeout(t)
 	year := filepath.Join(dir, "Downloads/Takeout/Google Photos/Photos from 2019")
 	f, err := ReadFolder(context.Background(), year, nil, nil)
@@ -162,6 +169,7 @@ func TestAYearFolderChosenAloneIsATakeout(t *testing.T) {
 }
 
 func TestAFolderNamedLikeGooglesIsNotATakeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "Pictures/Photos from 2019/a.jpg", exifPhoto("2019:05:05 10:00:00", "a"))
 	write(t, dir, "Pictures/Photos from 2019/notes.json", []byte("{}"))
@@ -176,6 +184,7 @@ func TestAFolderNamedLikeGooglesIsNotATakeout(t *testing.T) {
 }
 
 func TestTheEndSaysNoMonthForAYearFolder(t *testing.T) {
+	t.Parallel()
 	dir, _ := unpackedTakeout(t)
 	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
 	root := t.TempDir()
@@ -204,6 +213,7 @@ func TestTheEndSaysNoMonthForAYearFolder(t *testing.T) {
 }
 
 func TestAYearFolderPhotoShowsNoDay(t *testing.T) {
+	t.Parallel()
 	dir, _ := unpackedTakeout(t)
 	write(t, dir, "Downloads/Takeout/Google Photos/Photos from 2019/IMG_0002.jpg", []byte("no date of its own"))
 	f, err := ReadFolder(context.Background(), dir, nil, nil)
@@ -222,6 +232,7 @@ func TestAYearFolderPhotoShowsNoDay(t *testing.T) {
 }
 
 func TestAGooglePhotosFolderThatCannotBeReadIsSaid(t *testing.T) {
+	t.Parallel()
 	// A mode of 0 hides nothing from root, nor on Windows, which keeps no
 	// such bits.
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
@@ -240,6 +251,7 @@ func TestAGooglePhotosFolderThatCannotBeReadIsSaid(t *testing.T) {
 }
 
 func TestATakeoutInAnotherLanguageIsATakeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	taken := time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC).Unix()
 	write(t, dir, "Takeout/Google Foto/Foto del 2021/IMG_1.jpg", []byte("a photo"))
@@ -257,6 +269,7 @@ func TestATakeoutInAnotherLanguageIsATakeout(t *testing.T) {
 }
 
 func TestPixelSidecarsCutShortAreFound(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// Google cuts a sidecar's name to 51 characters.
 	write(t, dir, "Takeout/Google Photos/Photos from 2023/PXL_20230101_123456789.jpg", []byte("a Pixel's photo"))
@@ -271,6 +284,7 @@ func TestPixelSidecarsCutShortAreFound(t *testing.T) {
 }
 
 func TestAFolderWithOnePairedAlbumIsNotATakeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "Wedding/IMG_1.jpg", []byte("a photo"))
 	write(t, dir, "Wedding/IMG_1.jpg.json", []byte("{}"))
@@ -287,6 +301,7 @@ func TestAFolderWithOnePairedAlbumIsNotATakeout(t *testing.T) {
 }
 
 func TestTheLookAndTheCopyDateATakeoutAlike(t *testing.T) {
+	t.Parallel()
 	dir, _ := unpackedTakeout(t)
 	f, err := ReadFolder(context.Background(), dir, nil, nil)
 	if err != nil {

@@ -434,7 +434,7 @@ func OpenCatalog(path string) (*Catalog, error) {
 		return nil, fmt.Errorf("opening the catalog: %w", err)
 	}
 	c := newCatalog(db, path)
-	info, statErr := os.Stat(path)
+	info, statErr := atomicfile.Stat(path)
 	if was, ok := upToDate.Load(path); ok && statErr == nil && atomicfile.Same(was.(os.FileInfo), info) {
 		c.lives = true
 		return c, nil
@@ -445,7 +445,7 @@ func OpenCatalog(path string) (*Catalog, error) {
 	}
 	// Brought up to date, a catalog stays so: its version only goes up.
 	if c.lives = livesIn(db); c.lives {
-		if info, err := os.Stat(path); err == nil {
+		if info, err := atomicfile.Stat(path); err == nil {
 			upToDate.Store(path, info)
 		}
 	}

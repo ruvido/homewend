@@ -89,3 +89,15 @@ func TestSameSeesAWriteOfTheSameSize(t *testing.T) {
 		t.Error("a file written again at its size and time says the same")
 	}
 }
+
+// The first time it is asked, too: nothing looked at the file in between.
+func TestSameSeesAWriteAtTheFirstLook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	Write(path, []byte("dark"), 0o644, false)
+	was, _ := Stat(path)
+	Write(path, []byte("lite"), 0o644, false)
+	os.Chtimes(path, was.ModTime(), was.ModTime())
+	if now, _ := Stat(path); Same(was, now) {
+		t.Error("a file written again at its size and time says the same")
+	}
+}

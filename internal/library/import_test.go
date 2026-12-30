@@ -45,6 +45,7 @@ func importWith(t *testing.T, card, root string, link bool, ctx context.Context,
 }
 
 func TestACardIsCopiedByDateAndLeftAsItWas(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	write(t, card, "DCIM/101_FUJI/DSCF0002.JPG", exifPhoto("2018:01:01 00:01:36", "two")) // the same photo again
 	before := snapshot(t, card)
@@ -73,6 +74,7 @@ func TestACardIsCopiedByDateAndLeftAsItWas(t *testing.T) {
 }
 
 func TestWhatComesInIsCountedByKind(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	write(t, card, "DCIM/101_FUJI/DSCF0004.RAF", []byte("raw"))
 	done := importCard(t, card, t.TempDir(), false)
@@ -82,6 +84,7 @@ func TestWhatComesInIsCountedByKind(t *testing.T) {
 }
 
 func TestACardBroughtInTwiceAddsNothing(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	importCard(t, card, root, false)
@@ -94,6 +97,7 @@ func TestACardBroughtInTwiceAddsNothing(t *testing.T) {
 // A run stopped halfway — the card taken out — leaves a half copy in the
 // arrivals: the next run starts from what is in the library, not from it.
 func TestWhatAStoppedRunLeftIsNotKept(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	write(t, arrivals(root), "0/DSCF0001.JPG", []byte("half a photo"))
@@ -108,6 +112,7 @@ func TestWhatAStoppedRunLeftIsNotKept(t *testing.T) {
 }
 
 func TestALinkIsTheSameFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	card := filepath.Join(dir, "old-laptop")
 	write(t, card, "Pictures/IMG_1.JPG", exifPhoto("2019:07:14 18:22:05", "one"))
@@ -149,6 +154,7 @@ var errFull = errors.New("full")
 // A photo the library holds is not copied again: only the new one asks for
 // room, and a nearly full disk takes a card already brought in.
 func TestOnlyWhatIsNewIsCopied(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	importCard(t, card, root, false)
@@ -162,6 +168,7 @@ func TestOnlyWhatIsNewIsCopied(t *testing.T) {
 
 // A disk too full stops the import before the copy that would not fit.
 func TestAFullDiskStopsBeforeTheCopy(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	done := importWith(t, card, root, false, context.Background(), func(int64) error { return errFull })
@@ -175,6 +182,7 @@ func TestAFullDiskStopsBeforeTheCopy(t *testing.T) {
 
 // A stop asked between two files keeps what was in and copies no more.
 func TestAStopKeepsWhatIsIn(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -194,6 +202,7 @@ func TestAStopKeepsWhatIsIn(t *testing.T) {
 // A folder imported with links into the library reaches the folder's file,
 // not a link to it.
 func TestALinkToALinkIsTheFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	card := filepath.Join(dir, "old-laptop")
 	write(t, dir, "elsewhere/IMG_2.JPG", exifPhoto("2019:07:14 18:22:05", "two"))
@@ -217,6 +226,7 @@ func TestALinkToALinkIsTheFile(t *testing.T) {
 // A suffix counts up the file's name, never a folder above it: under a
 // folder named Disk-2, a second DSCF0001 stays in the library.
 func TestASuffixIsTheNamesOnly(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		n    int
@@ -236,6 +246,7 @@ func TestASuffixIsTheNamesOnly(t *testing.T) {
 // A card brought into a second profile, then again, gives each photo one
 // name there, not one more each time.
 func TestASecondProfileGetsOneNameEach(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	importCard(t, card, root, false)
@@ -269,6 +280,7 @@ func TestASecondProfileGetsOneNameEach(t *testing.T) {
 // the card still holds it. Brought back, it is new. Another library never had
 // it: it comes in there.
 func TestAPhotoDeletedFromTheLibraryStaysOutUnlessBroughtBack(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	importCard(t, card, root, false)
@@ -325,6 +337,7 @@ func TestAPhotoDeletedFromTheLibraryStaysOutUnlessBroughtBack(t *testing.T) {
 // On a disk with no hard links, a photo's name in a second profile is a
 // copy: the next run must know it for the same photo, not add another.
 func TestACopyIsTheSamePhoto(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "a/DSCF0001.JPG", []byte("one photo"))
 	write(t, dir, "b/DSCF0001.JPG", []byte("one photo"))
@@ -341,6 +354,7 @@ func TestACopyIsTheSamePhoto(t *testing.T) {
 // flash its first bytes at every one. A large one tells them as it goes,
 // past a quarter of a second (tried by hand on a 300 MB video).
 func TestSmallFilesTellNoBytes(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -370,6 +384,7 @@ func TestSmallFilesTellNoBytes(t *testing.T) {
 // each other, and carry it in a .xmp beside the copy: the photo itself is
 // the card's, byte for byte.
 func TestADateGivenGoesWithThePhoto(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/100_FUJI/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "four"))
 	write(t, card, "DCIM/100_FUJI/DSCF0005.JPG", exifPhoto("2018:01:01 00:02:46", "five"))
@@ -411,6 +426,7 @@ func TestADateGivenGoesWithThePhoto(t *testing.T) {
 // A name given a date that the folder does not have is said before any
 // copy: a typing mistake, not a photo to skip in silence.
 func TestADateForANameNotThereIsSaid(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -450,6 +466,7 @@ func importDated(t *testing.T, card, root string, redates []Redate) (Imported, e
 // The likeliest use: a first import shows 2018 in the library, and the
 // date is given on the next. The photo already in moves to its date.
 func TestADateGivenToAPhotoAlreadyInMovesIt(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/100_FUJI/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "four"))
 	root := t.TempDir()
@@ -474,6 +491,7 @@ func TestADateGivenToAPhotoAlreadyInMovesIt(t *testing.T) {
 // Two cameras both name a photo DSCF0004.JPG: the name alone is refused,
 // its path chooses, and the other photo keeps its date.
 func TestANameInTwoFoldersIsChosenByItsPath(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/100_FUJI/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "reset"))
 	write(t, card, "DCIM/101_FUJI/DSCF0004.JPG", exifPhoto("2025:06:01 12:00:00", "right"))
@@ -494,6 +512,7 @@ func TestANameInTwoFoldersIsChosenByItsPath(t *testing.T) {
 // time the clock skipped keeps the time given; one a crash left half
 // written goes.
 func TestTheXMPIsWellFormed(t *testing.T) {
+	t.Parallel()
 	photo := filepath.Join(t.TempDir(), "IMG_1.JPG")
 	crashed := photo + ".xmp.123.tmp"
 	os.WriteFile(crashed, nil, 0o644)
@@ -519,6 +538,7 @@ func TestTheXMPIsWellFormed(t *testing.T) {
 
 // A dry run counts photos where the dates given put them.
 func TestADryRunCountsTheDatesGiven(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "four"))
 	folder, err := ReadFolder(context.Background(), card, nil, nil)
@@ -534,6 +554,7 @@ func TestADryRunCountsTheDatesGiven(t *testing.T) {
 // A date given as a photo comes into a second library is that library's
 // alone: the first keeps its place and its date.
 func TestADateInOneLibraryLeavesTheOthers(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "four"))
 	root := t.TempDir()
@@ -566,6 +587,7 @@ func TestADateInOneLibraryLeavesTheOthers(t *testing.T) {
 
 // Dating a profile's only undated photo leaves the profile's own folder.
 func TestTheProfilesFolderStays(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "clip.mov", []byte("a video with no header"))
 	root := t.TempDir()
@@ -583,6 +605,7 @@ func TestTheProfilesFolderStays(t *testing.T) {
 // A dry run says the photos already in that a date would move; a name is
 // also taken as the shell completes it, whole or from ./.
 func TestADryRunSaysWhatADateWouldMove(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/DSCF0004.JPG", exifPhoto("2018:01:01 00:01:36", "four"))
 	root := t.TempDir()
@@ -645,6 +668,7 @@ func TestADryRunTakesAPathFromHereAndKnowsTheProfile(t *testing.T) {
 // A bare name is the file at the folder's top before another of the same
 // name further down: A.JPG beside edited/A.JPG.
 func TestABareNameIsTheTopFileFirst(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "A.JPG", []byte("top"))
 	write(t, dir, "edited/A.JPG", []byte("edited"))
@@ -660,6 +684,7 @@ func TestABareNameIsTheTopFileFirst(t *testing.T) {
 // A photo already in the library, met again on a card, has the card for a
 // source too; a deleted photo's twin given a date stays out with it.
 func TestAKnownPhotoTakesTheCardAndADeletedTwinStaysOut(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/A.JPG", exifPhoto("2018:01:01 00:01:36", "a"))
 	write(t, card, "DCIM/B.JPG", exifPhoto("2019:07:14 10:00:00", "b"))
@@ -699,6 +724,7 @@ func TestAKnownPhotoTakesTheCardAndADeletedTwinStaysOut(t *testing.T) {
 // The run's bytes gone through only grow, and end at all of them, a photo
 // already in the library counted whole once it is done.
 func TestARunTellsItsBytesGoneThrough(t *testing.T) {
+	t.Parallel()
 	card := cameraCard(t)
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
@@ -735,6 +761,7 @@ func TestARunTellsItsBytesGoneThrough(t *testing.T) {
 // by, though a second camera wrote the same name; the others deleted stay
 // out, named so.
 func TestOneDeletedPhotoComesBackByName(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/100/A.JPG", exifPhoto("2019:07:14 10:00:00", "a"))
 	write(t, card, "DCIM/101/A.JPG", exifPhoto("2019:07:16 10:00:00", "c"))
@@ -775,6 +802,7 @@ func TestOneDeletedPhotoComesBackByName(t *testing.T) {
 // date too: the look says so as the copy does, and does not name it as
 // left out.
 func TestTheTwinOfAPhotoBroughtBackComesInWithIt(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/100/A.JPG", exifPhoto("2019:07:14 10:00:00", "a"))
 	write(t, card, "DCIM/101/A.JPG", exifPhoto("2019:07:14 10:00:00", "a"))
@@ -809,6 +837,7 @@ func TestTheTwinOfAPhotoBroughtBackComesInWithIt(t *testing.T) {
 // A photo in the Trash stays out of the look and the copy alike, even with
 // every deleted photo asked back: in the library, not offered back.
 func TestAPhotoInTheTrashStaysOutOfAnImport(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/100/A.JPG", exifPhoto("2019:07:14 10:00:00", "a"))
 	root := t.TempDir()
@@ -845,6 +874,7 @@ func TestAPhotoInTheTrashStaysOutOfAnImport(t *testing.T) {
 // Dates given in the library: the earliest takes the date, the others keep
 // their distance; one with no date takes the date; each stays in its profile.
 func TestDatesGivenInTheLibrary(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	importCard(t, cameraCard(t), root, false)
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))

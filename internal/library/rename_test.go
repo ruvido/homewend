@@ -15,6 +15,7 @@ import (
 )
 
 func TestRenamedPath(t *testing.T) {
+	t.Parallel()
 	for rel, want := range map[string]string{
 		"ron/2026/a.jpg":                         "ann marie/2026/a.jpg",
 		"ron":                                    "ann marie",
@@ -149,6 +150,7 @@ func (l *trashing) renamed(to string) {
 }
 
 func TestAProfileIsRenamed(t *testing.T) {
+	t.Parallel()
 	for _, to := range []string{"Ron", "papà rossi"} {
 		l := renameFixture(t)
 		var followed int
@@ -169,6 +171,7 @@ func TestAProfileIsRenamed(t *testing.T) {
 // Killed after any step, the library shows every photo, and the next turn
 // finishes the rename.
 func TestARenameKilledIsFinished(t *testing.T) {
+	t.Parallel()
 	r := Renaming{From: "ron", To: "papà"}
 	steps := []func(l *trashing){
 		func(l *trashing) { // the first folder moved
@@ -228,6 +231,7 @@ func TestARenameKilledIsFinished(t *testing.T) {
 // A name the library has, by a folder of it or a photo, is refused, and
 // nothing changes.
 func TestARenameToANameTakenIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, taken := range []string{"ann", ".trash/zoe", metadataDir + "/zoe", "catalog:zoe"} {
 		l := renameFixture(t)
 		to := filepath.Base(taken)
@@ -250,6 +254,7 @@ func TestARenameToANameTakenIsRefused(t *testing.T) {
 // A folder that will not move (on Windows, a file in it open) leaves the
 // library as it was: those moved are moved back, the catalog is not touched.
 func TestARenameThatCannotMoveChangesNothing(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a folder that refuses a rename is made by its rights")
 	}
@@ -277,6 +282,7 @@ func TestARenameThatCannotMoveChangesNothing(t *testing.T) {
 // finishing merges the old folder into the new one, a name taken in both and
 // a photo the new name has too staying under the old, every file still found.
 func TestARenameFinishedOverPhotosFiledUnderTheOldName(t *testing.T) {
+	t.Parallel()
 	l := renameFixture(t)
 	r := Renaming{"ron", "papà", true}
 	if err := writeSynced(renameJournal(l.root), r); err != nil {
@@ -327,6 +333,7 @@ func TestARenameFinishedOverPhotosFiledUnderTheOldName(t *testing.T) {
 // A journal that does not read, or whose new name is another profile with
 // nothing moved yet, is set aside, and the turn goes on.
 func TestABadRenameJournalIsSetAside(t *testing.T) {
+	t.Parallel()
 	for _, journal := range []string{`{"from": "ron"`, `{"from": "ron", "to": "ann"}`, `{"from": "ron", "to": "../x"}`, `{"from": "ron", "to": "ron"}`} {
 		l := renameFixture(t)
 		if err := os.WriteFile(renameJournal(l.root), []byte(journal), 0o644); err != nil {

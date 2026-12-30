@@ -13,6 +13,7 @@ import (
 // An old laptop's folder: photos come in by themselves; a project, an
 // app's previews and images with no camera's date stay out until chosen.
 func TestAMessyFolderIsToldApart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "Pictures/Greece 2019/DSC_0001.JPG", exifPhoto("2019:07:14 10:00:00", "greece"))
 	write(t, dir, "Pictures/Greece 2019/DSC_0002.JPG", exifPhoto("2019:07:15 10:00:00", "greece 2"))
@@ -77,6 +78,7 @@ func TestAMessyFolderIsToldApart(t *testing.T) {
 
 // A folder that is a project itself is one: all of it stays out.
 func TestAProjectImportedWholeStaysOut(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "go.mod", []byte("module x"))
 	write(t, dir, "assets/photo.jpg", exifPhoto("2020:05:01 12:00:00", "x"))
@@ -94,6 +96,7 @@ func TestAProjectImportedWholeStaysOut(t *testing.T) {
 // date comes in too; a folder named in a choice that is none of the
 // folder's is said; and a copy says what stayed out.
 func TestRawFilesComeInAndWhatStaysOutIsSaid(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "Pictures/Trip/IMG_0001.CR3", []byte("a Canon raw, its date where no reader here looks"))
 	write(t, dir, "Scans/1987-christmas.png", []byte("a scan"))

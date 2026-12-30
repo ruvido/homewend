@@ -205,6 +205,7 @@ func saidOf(t *testing.T, root string, c *Catalog) map[string]string {
 // library whether its original and its app's library come together, one after
 // the other, in either order, again, or stopped halfway and started again.
 func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	both := t.TempDir()
 	for _, dir := range []string{library, camera} {
@@ -300,6 +301,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 		"camera, stopped, and library": {[]string{camera, library}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			got := run(t, v.steps, v.stop)
 			for name := range maps.Keys(want) {
 				if got[name] != want[name] {
@@ -318,6 +320,7 @@ func TestTheOrderOfImportsIsNotSeen(t *testing.T) {
 // What the person deleted stays out, the photo and its app's picture alike,
 // whichever they deleted, and in whichever order the two come again.
 func TestWhatIsDeletedStaysOutWithItsPreview(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	both := t.TempDir()
 	for _, dir := range []string{library, camera} {
@@ -372,6 +375,7 @@ func TestWhatIsDeletedStaysOutWithItsPreview(t *testing.T) {
 // away, a turn undone, an edit removed, one of their own; and a photo that was
 // theirs before its app's library came keeps what they took away.
 func TestAnAppGivesOnce(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	key := func(name string) Key { return Key{hashAt(t, filepath.Join(camera, name)), "ron"} }
 	exposed, turned, film, wordless := key("fuji/DSCF7100.JPG"), key("fuji/DSCF7102.JPG"), key("canon/MVI_7105.MOV"), key("fuji/DSCF7110.JPG")
@@ -424,6 +428,7 @@ func TestAnAppGivesOnce(t *testing.T) {
 // An import killed once an original was in, before its preview there made way
 // for it, is put right by the next one, which finds the original known.
 func TestAnOriginalKilledBeforeItsPreviewWent(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	run := func(killed bool) map[string]string {
 		root := t.TempDir()
@@ -465,6 +470,7 @@ func TestAnOriginalKilledBeforeItsPreviewWent(t *testing.T) {
 // Two of Aperture's libraries that knew the same photos: the first says how
 // each is shown and has its picture beside it, whichever comes when.
 func TestOneLibrarySpeaksForAPhoto(t *testing.T) {
+	t.Parallel()
 	first, camera := originalsApart(t)
 	second, all := t.TempDir(), t.TempDir()
 	name := "aperture #2013 100%.aplibrary"
@@ -530,6 +536,7 @@ func TestOneLibrarySpeaksForAPhoto(t *testing.T) {
 
 // Two films of one name are two, and one that two libraries knew is one.
 func TestMissingFilmsAreCountedEach(t *testing.T) {
+	t.Parallel()
 	a := film{master: apertureMaster{name: "mvi_0001.mov", size: 10}, path: "a/MVI_0001.MOV"}
 	b := film{master: apertureMaster{name: "mvi_0001.mov", size: 20}, path: "b/MVI_0001.MOV"}
 	again := film{master: a.master, path: "c/MVI_0001.MOV"}
@@ -542,6 +549,7 @@ func TestMissingFilmsAreCountedEach(t *testing.T) {
 // one that cannot be seen is framed and no more, the preview beside it; and
 // what was found of one original is not another's of the same preview.
 func TestNoLookIsDrawnUnseen(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	look := exposedBy(1)
 	look.W, look.H = 0.5, 0.5
@@ -631,8 +639,9 @@ func openedAt(t *testing.T) (string, *Catalog) {
 // either is the photo's, in any order; of two edits that differ the photo has
 // one, the same in any order, and a copy of it the other.
 func TestWhatTwoLibrariesSayOfAPhotoIsJoined(t *testing.T) {
+	t.Parallel()
 	for _, oneID := range []bool{false, true} {
-		t.Run(fmt.Sprintf("one id %v", oneID), func(t *testing.T) { whatTwoLibrariesSayIsJoined(t, oneID) })
+		t.Run(fmt.Sprintf("one id %v", oneID), func(t *testing.T) { t.Parallel(); whatTwoLibrariesSayIsJoined(t, oneID) })
 	}
 }
 
@@ -652,6 +661,7 @@ func whatTwoLibrariesSayIsJoined(t *testing.T, oneID bool) {
 		"both dodged alike":  {said{adjustments: dodged}, said{stars: 5, adjustments: dodged}, 0, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if v.a.look == (edit.Look{}) {
 				v.a.look = edit.Whole
 			}
@@ -712,6 +722,7 @@ func whatTwoLibrariesSayIsJoined(t *testing.T, oneID bool) {
 // a JPEG by any other, and knew as many as could be it, or its picture is
 // black, as every frame with the lens covered.
 func TestABurstsFramesAreTwoPhotos(t *testing.T) {
+	t.Parallel()
 	for name, v := range map[string]struct {
 		here, known string
 		more        string // known to Aperture too, and nowhere
@@ -804,6 +815,7 @@ func TestABurstsFramesAreTwoPhotos(t *testing.T) {
 // A preview that is its original's very file, as Aperture may keep a small
 // photo's, is that photo, never taken for one in its place.
 func TestAPreviewThatIsItsOriginalStays(t *testing.T) {
+	t.Parallel()
 	camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
 	file := filepath.Join(camera, "fuji/DSCF7200.JPG")
 	data, err := os.ReadFile(file)
@@ -833,6 +845,7 @@ func TestAPreviewThatIsItsOriginalStays(t *testing.T) {
 // An original in Aperture's own folders that it shows as it came is so here,
 // another version's picture beside it, whichever preview is met.
 func TestAnotherVersionDoesNotSpeakForAManagedOriginal(t *testing.T) {
+	t.Parallel()
 	_, libs := twiceKnown(t, false, said{look: edit.Whole})
 	lib := filepath.Join(libs[0], "aperture #2013 100%.aplibrary")
 	data := cameraPhoto(t, "2013:09:05 11:00:00", 7200)
@@ -905,6 +918,7 @@ func TestTheAppsDateIsOneInAnyOrder(t *testing.T) {
 // An app's picture of another version, or one of which nothing is known,
 // stays when the original comes, and with it the edit a person made on it.
 func TestNoPictureGoesThatTheOriginalHasNot(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	at := func(version, name string) Key {
 		return Key{hashAt(t, filepath.Join(library, "aperture #2013 100%.aplibrary/Previews/2013/09/05/20130905-100000", version, name)), "ron"}
@@ -951,9 +965,11 @@ func TestNoPictureGoesThatTheOriginalHasNot(t *testing.T) {
 // one heart, each picture named for what it is, what the person did still
 // there.
 func TestAKillLosesNothingOfThePreviews(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	lib := filepath.Join(library, "aperture #2013 100%.aplibrary/Previews/2013/09/05/20130905-100000")
-	run := func(kill string) map[string]string {
+	run := func(t *testing.T, kill string) map[string]string {
+		t.Helper()
 		root, catalog := openedAt(t)
 		importInto(t, library, root, "0", catalog)
 		// The person's own, on a picture that goes and on one that stays.
@@ -980,7 +996,7 @@ func TestAKillLosesNothingOfThePreviews(t *testing.T) {
 		importInto(t, camera, root, "1", catalog)
 		return saidOf(t, root, catalog)
 	}
-	want := run("")
+	want := run(t, "")
 	if !strings.Contains(want["DSCF7102.JPG"], `"Contrast":30`) || !strings.Contains(want["DSCF7101 (Aperture).jpg"], `"Contrast":30`) {
 		t.Fatalf("the person's edits: %s, %s", want["DSCF7102.JPG"], want["DSCF7101 (Aperture).jpg"])
 	}
@@ -997,7 +1013,8 @@ func TestAKillLosesNothingOfThePreviews(t *testing.T) {
 		"before a picture beside is no preview":            `BEFORE DELETE ON previews WHEN EXISTS (SELECT 1 FROM library_photos WHERE id = OLD.photo AND name LIKE '%(Aperture)%')`,
 	} {
 		t.Run(at, func(t *testing.T) {
-			got := run(`CREATE TRIGGER killed ` + on + ` BEGIN SELECT RAISE(ABORT, 'killed'); END`)
+			t.Parallel()
+			got := run(t, `CREATE TRIGGER killed `+on+` BEGIN SELECT RAISE(ABORT, 'killed'); END`)
 			for name := range want {
 				if got[name] != want[name] {
 					t.Errorf("%s\n is   %s\n want %s", name, got[name], want[name])
@@ -1015,6 +1032,7 @@ func TestAKillLosesNothingOfThePreviews(t *testing.T) {
 // A date the person gave a preview is its original's too, whether the preview
 // goes or stays beside it.
 func TestADateGivenToAPreviewIsItsOriginals(t *testing.T) {
+	t.Parallel()
 	library, camera := originalsApart(t)
 	root, catalog := openedAt(t)
 	importInto(t, library, root, "0", catalog)
@@ -1036,6 +1054,7 @@ func TestADateGivenToAPreviewIsItsOriginals(t *testing.T) {
 // A photo deleted for good stays out when its app's library, which knew it by
 // a second name alone, comes by itself.
 func TestADeletedPhotoStaysOutByItsSecondName(t *testing.T) {
+	t.Parallel()
 	camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
 	db, err := sql.Open("sqlite", aperture3DB(filepath.Join(libs[0], "aperture #2013 100%.aplibrary")))
 	if err != nil {
@@ -1062,6 +1081,7 @@ func TestADeletedPhotoStaysOutByItsSecondName(t *testing.T) {
 // A copy of an app's preview among the camera's files, of the original's name
 // and second, takes none of what is the original's.
 func TestACopyOfThePreviewIsNotTheOriginal(t *testing.T) {
+	t.Parallel()
 	camera, libs := twiceKnown(t, false, said{stars: 5, look: edit.Whole})
 	preview, _ := filepath.Glob(filepath.Join(libs[0], "*/Previews/*/*/*/*/*/*"))
 	data, err := os.ReadFile(preview[0])

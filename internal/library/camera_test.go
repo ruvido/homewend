@@ -13,6 +13,7 @@ import (
 // The camera is the make and the model, the make once; a short text is in
 // its entry, and nothing that cannot be shown comes out.
 func TestTheCameraAPhotoNames(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ maker, model, want string }{
 		{"FUJIFILM\x00", "X-T3\x00", "FUJIFILM X-T3"},
 		{"Canon\x00", "Canon EOS R6\x00", "Canon EOS R6"},
@@ -48,6 +49,7 @@ func TestTheCameraAPhotoNames(t *testing.T) {
 
 // How a photo was taken is read beside its camera, from its Exif directory.
 func TestHowAPhotoWasTaken(t *testing.T) {
+	t.Parallel()
 	camera, shot := CameraOf(filepath.Join("testdata", "shot.jpg"))
 	if want := (Shot{FNumber: 2.8, Exposure: 1.0 / 250, ISO: 400, Focal: 23}); camera != "FUJIFILM X-T3" || shot != want {
 		t.Errorf("%q %+v, want FUJIFILM X-T3 %+v", camera, shot, want)
@@ -57,6 +59,7 @@ func TestHowAPhotoWasTaken(t *testing.T) {
 // Some writers give ISO as a LONG, and the exposure and the aperture as
 // signed rationals: they are read alike.
 func TestHowAPhotoWasTakenInOtherTypes(t *testing.T) {
+	t.Parallel()
 	le := binary.LittleEndian
 	entry := func(b []byte, tag, kind uint16, value uint32) []byte {
 		return le.AppendUint32(le.AppendUint32(le.AppendUint16(le.AppendUint16(b, tag), kind), 1), value)

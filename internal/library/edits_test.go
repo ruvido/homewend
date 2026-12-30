@@ -64,6 +64,7 @@ func editIs(t testing.TB, c *Catalog, profile, want string) {
 
 // The last edit wins whole, as a heart; one with no time only fills.
 func TestTheLastEditWins(t *testing.T) {
+	t.Parallel()
 	const removed = `{"adjust":{"Exposure":0}, "tools":2}`
 	phone := func(install string, marks ...MarkAction) func(*testing.T, *Catalog) {
 		return func(t *testing.T, c *Catalog) { tell(t, c, install, 0, marks...) }
@@ -115,6 +116,7 @@ func TestTheLastEditWins(t *testing.T) {
 // A heart and an edit of one photo are two things: each is answered for, the
 // seqs are one count, and an unknown photo is said once.
 func TestHeartsAndEditsAreHeard(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	gone := edited(3, bright, 0)
 	gone.Hash = hashed(9)
@@ -139,6 +141,7 @@ func TestHeartsAndEditsAreHeard(t *testing.T) {
 // What is not an edit is refused by its count, and what is said beside it is
 // applied.
 func TestARefusedEditHoldsNothing(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	long := `{"adjust":{},"tools":2,"x":"` + strings.Repeat("y", edit.MaxSize) + `"}`
 	bad := []string{long, `[]`, `"x"`, `7`, `true`, `{}`, `{"adjust":{}}`, `{"adjust":{},"tools":1}`, `{"adjust":{},"tools":"2"}`, `{"tools":2}`,
@@ -169,6 +172,7 @@ func TestARefusedEditHoldsNothing(t *testing.T) {
 // A phone that asks of hearts alone neither says, hears nor is woken by an
 // edit; its cursor goes past them.
 func TestAPhoneFromBeforeEdits(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	s, err := c.Shelf("ron")
 	if err != nil {
@@ -205,6 +209,7 @@ func TestAPhoneFromBeforeEdits(t *testing.T) {
 
 // Edits are heard 256 KB at a time, one at least, none missed.
 func TestEditsAreHeardInPages(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 20)
 	big := func(n int) string {
 		head := `{"tools":3,"x":"`
@@ -246,6 +251,7 @@ func TestEditsAreHeardInPages(t *testing.T) {
 // An edit is its library's, as its photo is: it stays in the Trash and kept
 // out, unknown to a phone then; forgotten, it goes, its seq never another's.
 func TestAnEditGoesWithItsPhoto(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	addPhotos(t, c, "ann", 1)
 	k := []Key{{hashed(0), "ron"}}
@@ -305,6 +311,7 @@ func TestAnEditGoesWithItsPhoto(t *testing.T) {
 // A photo of no library filed in one takes its edit there; one that library
 // has already, the last of the two.
 func TestAPhotoFiledTakesItsEdit(t *testing.T) {
+	t.Parallel()
 	set := func(t *testing.T, c *Catalog, profile, value string, at int64) {
 		s, err := c.Shelf(profile)
 		if err != nil {
@@ -349,6 +356,7 @@ func TestAPhotoFiledTakesItsEdit(t *testing.T) {
 // A program from before edits refiles a photo, or forgets it: its edit too. It
 // reads the hearts as ever, and its version going back loses none.
 func TestAProgramFromBeforeEdits(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 2)
 	tell(t, c, "A", 0, edited(1, bright, 0))
 	if _, err := c.db.Exec(`UPDATE edits SET profile = ''; UPDATE library_photos SET profile = '' WHERE hash = ?`, hashed(0)); err != nil {
@@ -381,6 +389,7 @@ func TestAProgramFromBeforeEdits(t *testing.T) {
 // An older catalog is given its edits' table once, its hearts and shelf as
 // they were, and still looks for the links it had to.
 func TestACatalogFromBeforeEdits(t *testing.T) {
+	t.Parallel()
 	for version, want := range map[int]int{marksSince: editsSince, linksBeforeEdits: saidSince} {
 		c, path := marking(t, 1)
 		say(t, c, "A", act(1, true, 0))
@@ -431,6 +440,7 @@ func TestACatalogFromBeforeEdits(t *testing.T) {
 // Where nothing can be written, a catalog from before edits says its hearts to
 // a phone that asks for both, and has no edits.
 func TestEditsWhereNothingCanBeWritten(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" || os.Getenv("HOMEWEND_TEST_VFS") != "" {
 		t.Skip("a mode takes no one's writing away")
 	}
@@ -463,6 +473,7 @@ func TestEditsWhereNothingCanBeWritten(t *testing.T) {
 // Links found where a table could not be made leave it to be made by the next
 // opening.
 func TestLinksFoundWithNoTable(t *testing.T) {
+	t.Parallel()
 	for version, drop := range map[int]string{
 		marksSince:     dropEdits,
 		librariesSince: dropEdits + `DROP TABLE catalog_id; DROP TABLE marks; DROP TABLE mark_seqs; DROP TRIGGER mark_noted; DROP TRIGGER mark_refiled; DROP TRIGGER mark_forgotten;`,
@@ -491,6 +502,7 @@ func TestLinksFoundWithNoTable(t *testing.T) {
 // one not drawn here, or of a video, the turn alone. Many are asked otherwise
 // than a few.
 func TestAListSaysTheEdits(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{4, fewEdits + 1} {
 		c, _ := marking(t, n)
 		if err := c.Put(Photo{Hash: hashed(2), Profile: "ron", Path: "film.mp4", Name: "film.mp4"}); err != nil {
@@ -543,6 +555,7 @@ func TestAListSaysTheEdits(t *testing.T) {
 // Rotate on a photo with an edit is an edit, of now, that a phone hears; one
 // not known here stays, and so does the photo.
 func TestRotateIsAnEdit(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	k := Key{hashed(0), "ron"}
 	a := tell(t, c, "A", 0, edited(7, bright, 100))

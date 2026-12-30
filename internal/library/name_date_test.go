@@ -66,6 +66,7 @@ func TestTheDateInAName(t *testing.T) {
 }
 
 func TestAPhotoWithNoDateInsideTakesTheOneInItsName(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/20260826_152150.jpg", []byte("no exif here"))
 	root := t.TempDir()
@@ -91,6 +92,7 @@ func TestAPhotoWithNoDateInsideTakesTheOneInItsName(t *testing.T) {
 }
 
 func TestPhotosAlreadyInWithNoDateTakeTheOneInTheirName(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	catalog, err := OpenCatalog(filepath.Join(root, "catalog.db"))
 	if err != nil {
@@ -152,6 +154,7 @@ func TestPhotosAlreadyInWithNoDateTakeTheOneInTheirName(t *testing.T) {
 }
 
 func TestThePlanFilesANameDateAsTheCopyWill(t *testing.T) {
+	t.Parallel()
 	card := t.TempDir()
 	write(t, card, "DCIM/Screenshot_20260826-152150.png", []byte("no exif here"))
 	folder, err := ReadFolder(context.Background(), card, nil, nil)
@@ -171,6 +174,7 @@ func TestThePlanFilesANameDateAsTheCopyWill(t *testing.T) {
 }
 
 func TestANameStandsAgainstGooglesYear(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, want := range map[string]string{
 		"IMG-20161229-WA0010.jpg": "2016-12-29 nameday", // filed under its upload's year
@@ -187,6 +191,7 @@ func TestANameStandsAgainstGooglesYear(t *testing.T) {
 }
 
 func TestAWhatsAppFileUploadedLateTakesItsNamesDay(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := func(y int, m time.Month, d, h, min int) int64 {
 		return time.Date(y, m, d, h, min, 0, 0, time.Local).Unix()
@@ -230,6 +235,7 @@ func TestAWhatsAppFileUploadedLateTakesItsNamesDay(t *testing.T) {
 // Only an app Google names and no badge knows is another app: a camera's
 // file whose name no app imposes comes from nowhere known.
 func TestAnAppIsNotAnUnknownFile(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		app, name string
 		want      Origin

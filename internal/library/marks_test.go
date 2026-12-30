@@ -101,6 +101,7 @@ func heartIs(t testing.TB, c *Catalog, profile string, want bool) {
 // The last action wins, by when it was made; one with no time only adds; one
 // said twice, however late, is as once.
 func TestTheLastHeartWins(t *testing.T) {
+	t.Parallel()
 	window := func(on bool, ago int64) func(*testing.T, *Catalog) {
 		return func(t *testing.T, c *Catalog) {
 			for _, on := range []bool{!on, on} { // from what it was: the same makes no mark
@@ -162,6 +163,7 @@ func TestTheLastHeartWins(t *testing.T) {
 
 // A heart set here while a phone's older one waited its turn is believed.
 func TestAHeartSetWhileAPhoneWaited(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	s, err := c.Shelf("ron")
 	if err != nil {
@@ -181,6 +183,7 @@ func TestAHeartSetWhileAPhoneWaited(t *testing.T) {
 // The window's action leaves the phone's count, and a phone's lost one is not
 // kept as the last applied.
 func TestWhoseCountIsKept(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 2)
 	say(t, c, "A", act(5, true, 100))
 	if _, err := c.Mark(Favorite, []Key{{hashed(0), "ron"}}, false); err != nil {
@@ -208,6 +211,7 @@ func TestWhoseCountIsKept(t *testing.T) {
 // What a question is answered: what the library holds of each hash said, once,
 // what it does not have, and nothing of what it does not know.
 func TestWhatIsSaidIsAnswered(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 3)
 	keys := []Key{{hashed(1), "ron"}, {hashed(2), "ron"}}
 	if _, err := c.Mark(Trashed, keys[:1], true); err != nil {
@@ -257,6 +261,7 @@ func TestWhatIsSaidIsAnswered(t *testing.T) {
 // Another library's shelf, another catalog's, or a seq not reached: nothing is
 // applied.
 func TestAnotherShelf(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	other, _ := marking(t, 1)
 	addPhotos(t, c, "ann", 1)
@@ -301,6 +306,7 @@ func TestAnotherShelf(t *testing.T) {
 
 // What is not a question of marks is refused whole.
 func TestWhatIsNotAQuestionOfMarks(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	s, _ := c.Shelf("ron")
 	with := func(change func(*MarkAction)) MarkQuestion {
@@ -342,6 +348,7 @@ func TestWhatIsNotAQuestionOfMarks(t *testing.T) {
 // A library of hearts is heard 500 at a time, none missed or twice, one set
 // again meanwhile heard at the end.
 func TestALibraryIsHeardInPages(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1100)
 	keys := make([]Key, 1100)
 	for i := range keys {
@@ -387,6 +394,7 @@ func TestALibraryIsHeardInPages(t *testing.T) {
 // A seq is never given again, whatever is forgotten, and a photo forgotten
 // takes its mark with it.
 func TestASeqIsNeverGivenAgain(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	k := []Key{{hashed(0), "ron"}}
 	for want := int64(1); want < 4; want++ {
@@ -462,6 +470,7 @@ func before(t *testing.T, version int) string {
 // kept; one that looks for links still does, and no opening after the first
 // writes.
 func TestHeartsBecomeMarks(t *testing.T) {
+	t.Parallel()
 	for version, want := range map[int]int{librariesSince: editsSince, linksBeforeMarks: saidSince} {
 		path := before(t, version)
 		for name, open := range map[string]func(string) (*Catalog, error){"to look": OpenCatalogReadOnly, "to write": OpenCatalog} {
@@ -530,6 +539,7 @@ func TestHeartsBecomeMarks(t *testing.T) {
 // A program from before marks sets a heart, or forgets a photo: it is noted,
 // and its mark is forgotten.
 func TestAProgramFromBeforeMarks(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 2)
 	olderAt(t, path, linksSince, `UPDATE library_photos SET favorite = 1 WHERE hash = '`+hashed(0)+`' AND profile = 'ron' AND out = 0`)
 	heartIs(t, c, "ron", true)
@@ -564,6 +574,7 @@ func TestAProgramFromBeforeMarks(t *testing.T) {
 // A library that cannot be written, from before marks, is shown and looked
 // at; it has none.
 func TestHeartsWhereNothingCanBeWritten(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 || runtime.GOOS == "windows" || os.Getenv("HOMEWEND_TEST_VFS") != "" {
 		t.Skip("a mode takes no one's writing away")
 	}
@@ -611,6 +622,7 @@ func TestHeartsWhereNothingCanBeWritten(t *testing.T) {
 // Two processes give an older catalog its marks at once, then both set hearts
 // on it: one gives them, each heart has a seq of its own.
 func TestTwoProcessesMark(t *testing.T) {
+	t.Parallel()
 	const each = 100
 	work := func(path, profile string) error {
 		for i := range each {
@@ -687,6 +699,7 @@ func TestTwoProcessesMark(t *testing.T) {
 // A photo of no library filed in one takes its mark there, with a seq of that
 // library; one that library has already, the last heart set on the two.
 func TestAPhotoFiledTakesItsMark(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		its, there string // the hearts' SQL of the one filed and of the one there
 		want       bool
@@ -738,6 +751,7 @@ func TestAPhotoFiledTakesItsMark(t *testing.T) {
 // A photo put in a second library has no heart there, whatever the first's
 // has; a new date leaves it.
 func TestAPhotoSharedHasNoMark(t *testing.T) {
+	t.Parallel()
 	c, _ := marking(t, 1)
 	say(t, c, "A", act(1, true, 0))
 	if err := c.inTx(func(tx *sql.Tx) error {

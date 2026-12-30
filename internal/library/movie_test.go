@@ -43,6 +43,7 @@ func filmFile(w, h, seconds uint32, here bool, from ...uint32) []byte {
 const past = 1 << 20
 
 func TestAReferenceMovieIsKnownByWhatIsInIt(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, v := range map[string]struct {
 		data      []byte
@@ -70,6 +71,7 @@ func TestAReferenceMovieIsKnownByWhatIsInIt(t *testing.T) {
 // in the folder, by its name, frame and length, takes its version's heart and
 // albums; one nowhere in the folder is said, and its movie kept.
 func TestAReferenceMovieIsNoVideo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lib := aperture3Library(t, dir)
 	db, err := sql.Open("sqlite", aperture3DB(lib))

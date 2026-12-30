@@ -12,6 +12,7 @@ import (
 
 // One write is told from two, whoever made them.
 func TestAWriteIsToldFromTwo(t *testing.T) {
+	t.Parallel()
 	c, path := marking(t, 2)
 	other, err := OpenCatalog(path)
 	if err != nil {
@@ -49,6 +50,7 @@ func TestAWriteIsToldFromTwo(t *testing.T) {
 // A month says of a photo how much of its date is a guess, and its tag moves
 // when that changes, so a phone lists it again.
 func TestAMonthSaysAGuessedDate(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)

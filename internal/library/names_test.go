@@ -6,6 +6,7 @@ package library
 import "testing"
 
 func TestWindowsFileName(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"Summer 2019":             "Summer 2019",
 		"Trip: Rome?":             "Trip_ Rome_",

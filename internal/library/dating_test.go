@@ -16,6 +16,7 @@ import (
 func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
 
 func TestAFoldersNameSaysItsDate(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		folder string
 		want   time.Time
@@ -42,6 +43,7 @@ func TestAFoldersNameSaysItsDate(t *testing.T) {
 }
 
 func TestADayBeforeWordsInANameIsRead(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]time.Time{
 		"20141228-wedding-1562.jpg": day(2014, 12, 28),
 		"2014-12-28 wedding.jpg":    day(2014, 12, 28),
@@ -83,6 +85,7 @@ func undatedFolders(t *testing.T) string {
 // The look says where each folder's undated photos take their dates from,
 // and the copy files them so, each photo by its own.
 func TestPhotosWithNoCameraDateTakeOneAsChosen(t *testing.T) {
+	t.Parallel()
 	proposed := map[string]string{"2014/20140217 ipod": DateFromSaved, "wedding": DateFromName, "scans/1998": DateFromFolder, "misc": DateFromNone}
 	for name, c := range map[string]struct {
 		asked map[string]string
@@ -155,6 +158,7 @@ func TestPhotosWithNoCameraDateTakeOneAsChosen(t *testing.T) {
 }
 
 func TestASourceOfDatesThatIsNoneIsSaid(t *testing.T) {
+	t.Parallel()
 	f, err := ReadFolder(t.Context(), undatedFolders(t), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +176,7 @@ func TestASourceOfDatesThatIsNoneIsSaid(t *testing.T) {
 // An editor writes a TIFF's directories after its pixels, and what they
 // point at.
 func TestATIFFSaysItsDateAfterItsPixels(t *testing.T) {
+	t.Parallel()
 	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
 		b := []byte("II")
 		if order == binary.BigEndian {
@@ -213,6 +218,7 @@ func TestATIFFSaysItsDateAfterItsPixels(t *testing.T) {
 // A date for all of a folder is for its photos that come in: one the
 // library has keeps the date it has there.
 func TestOneDateForAllLeavesThePhotosTheLibraryHas(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "scans")
 	saved(t, dir, "a.jpg", "a", day(2020, 1, 2))
 	root := t.TempDir()
@@ -262,6 +268,7 @@ func TestOneDateForAllLeavesThePhotosTheLibraryHas(t *testing.T) {
 
 // 1 January at midnight is both a day in a name and a year alone.
 func TestAYearAloneIsAfterItsDays(t *testing.T) {
+	t.Parallel()
 	c, err := OpenCatalog(filepath.Join(t.TempDir(), "catalog.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -82,6 +82,7 @@ func hashAt(t *testing.T, path string) string {
 // look before says so. The person's turn adds to Aperture's; an edit of the
 // preview is moved onto the original as Aperture showed it.
 func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
+	t.Parallel()
 	const edited = `{"adjust":{"Exposure":10},"tools":2}`
 	for _, by := range []string{"turn", "edit"} {
 		t.Run(by, func(t *testing.T) {
@@ -211,6 +212,7 @@ func TestTheOriginalTakesItsPreviewsPlace(t *testing.T) {
 // as the photo the library has; and a preview the person put in the Trash
 // keeps its original out too.
 func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
+	t.Parallel()
 	t.Run("original first", func(t *testing.T) {
 		library, camera, previewFile := yearsApart(t)
 		root := t.TempDir()
@@ -315,6 +317,7 @@ func TestAPreviewOfAnOriginalInIsThatOriginal(t *testing.T) {
 // for its app, of the same moment, with one heart for the two. Any of it
 // imported again adds nothing.
 func TestAPreviewNoEditDrawsIsBesideItsOriginal(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"together", "library first", "camera first"} {
 		t.Run(order, func(t *testing.T) {
 			library, camera, previewFile := yearsApart(t)
@@ -398,6 +401,7 @@ func TestAPreviewNoEditDrawsIsBesideItsOriginal(t *testing.T) {
 
 // A catalog from before the marks given are kept gets their table, once.
 func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	c, err := OpenCatalog(path)
 	if err != nil {
@@ -422,6 +426,7 @@ func TestMarksGivenAreKeptInAnOlderCatalog(t *testing.T) {
 // A catalog whose previews were made by their draft, with a crop and no
 // look, gets the look: the phone's backup reads it.
 func TestPreviewsOfTheDraftGetTheirLook(t *testing.T) {
+	t.Parallel()
 	for _, version := range []int{editsSince, givenSince} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) { previewsOfTheDraftGetTheirLook(t, version) })
 	}
@@ -462,6 +467,7 @@ func previewsOfTheDraftGetTheirLook(t *testing.T, version int) {
 // previews with their originals in the folder, then, counted on, those of
 // its previews with their originals in the library.
 func TestALooksPicturesComparedAreOneCount(t *testing.T) {
+	t.Parallel()
 	library, camera, _ := yearsApart(t)
 	var told []progress.Event
 	emit := func(e progress.Event) {

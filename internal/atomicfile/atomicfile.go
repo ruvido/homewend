@@ -35,7 +35,17 @@ func Write(path string, data []byte, perm os.FileMode, sync bool) error {
 	return err
 }
 
-// Same is whether now is the file was, unchanged: the same file, its size
+// Stat is os.Stat for Same. On Windows os.Stat looks for which file it is only
+// when that is first asked, at the path, where another may be by then.
+func Stat(path string) (os.FileInfo, error) {
+	info, err := os.Stat(path)
+	if err == nil {
+		os.SameFile(info, info) // asks
+	}
+	return info, err
+}
+
+// Same is whether now is the file was, both from Stat, unchanged: the same file, its size
 // and time as they were. Write puts a new file in place, so a write within
 // one tick of the clock still says changed.
 func Same(was, now os.FileInfo) bool {

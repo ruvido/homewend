@@ -11,6 +11,7 @@ import (
 
 // Names of real exports, from immich-go's tests (AGPL-3.0).
 func TestASidecarIsFoundByItsName(t *testing.T) {
+	t.Parallel()
 	const own, shared, none = "own", "shared", ""
 	for _, c := range []struct{ media, sidecar, want string }{
 		{"PXL_20211013_220651983.jpg", "PXL_20211013_220651983.jpg.json", own},
@@ -83,6 +84,7 @@ func TestASidecarIsFoundByItsName(t *testing.T) {
 }
 
 func TestAPhotoAndItsEditedCopyShareADate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	year := "Takeout/Google Photos/Photos from 2019"
 	write(t, dir, year+"/IMG_4471.jpg", []byte("original"))
@@ -108,6 +110,7 @@ func TestAPhotoAndItsEditedCopyShareADate(t *testing.T) {
 
 // Two files that could claim one sidecar, as a folder holds them.
 func TestAPhotoNeverTakesAnothersDate(t *testing.T) {
+	t.Parallel()
 	const year2001, year2017 = "978350400", "1483272000"
 	note := func(title, at string) []byte {
 		return []byte(`{"title":"` + title + `","photoTakenTime":{"timestamp":"` + at + `"}}`)
@@ -200,6 +203,7 @@ func TestAPhotoNeverTakesAnothersDate(t *testing.T) {
 }
 
 func TestAScanOfBefore1970KeepsItsDate(t *testing.T) {
+	t.Parallel()
 	src, root := t.TempDir(), t.TempDir()
 	year := "Takeout/Google Photos/Photos from 1955"
 	write(t, src, year+"/scan.jpg", []byte("a scan"))

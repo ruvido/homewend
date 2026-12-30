@@ -37,6 +37,7 @@ func movie(created time.Time) []byte {
 }
 
 func TestAVideoIsDatedByItsHeader(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// Measured on a Samsung phone: 11:57:38 UTC, the end of a recording
 	// started at 12:56:35 in Rome.
@@ -133,6 +134,7 @@ func TestAFilmOfACameraWithNoZoneKeepsItsClock(t *testing.T) {
 }
 
 func TestAVideoWithNoDateHasNone(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "clip.mov", movie(time.Time{}))
 	if when, _, ok := cameraDate(filepath.Join(dir, "clip.mov")); ok {
@@ -147,6 +149,7 @@ func TestAVideoWithNoDateHasNone(t *testing.T) {
 // The camera's clock has no zone and is the clock of where the photo was
 // taken: it is not moved, or New Year's Eve lands in the next year.
 func TestNewYearsEveStaysInItsYear(t *testing.T) {
+	t.Parallel()
 	rome, err := time.LoadLocation("Europe/Rome")
 	if err != nil {
 		t.Skip("no timezone database")
@@ -181,6 +184,7 @@ func TestNewYearsEveStaysInItsYear(t *testing.T) {
 // A damaged HEIC has no date; it does not bring the import down. Measured:
 // a meta box claiming more than the file holds made the decoder panic.
 func TestADamagedHEICHasNoDate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	damaged := []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" +
 		"\x00\x00\x00\x01meta\x7f\xff\xff\xff\xff\xff\xff\xff")
@@ -192,6 +196,7 @@ func TestADamagedHEICHasNoDate(t *testing.T) {
 
 // A JPEG saved under a .heic name keeps its EXIF where a JPEG keeps it.
 func TestAJPEGNamedHEICIsStillDated(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, dir, "IMG_0002.heic", exifPhoto("2024:07:22 08:14:30", "a jpeg"))
 	when, source, ok := cameraDate(filepath.Join(dir, "IMG_0002.heic"))
@@ -203,6 +208,7 @@ func TestAJPEGNamedHEICIsStillDated(t *testing.T) {
 // A video that came through a chat was made again on the way: its date is
 // when it was received.
 func TestAChatVideoWasReceived(t *testing.T) {
+	t.Parallel()
 	c := Capture{When: time.Now(), Source: FromVideo, Origin: OriginOf("", "VID-20190714-WA0001.mp4")}
 	if got := c.Kind(); got != DateReceived {
 		t.Errorf("kind %q, want %q", got, DateReceived)
@@ -315,6 +321,7 @@ func TestALivePhotosVideoHasItsPhotosDate(t *testing.T) {
 
 // Every kind of file the library takes has a type to be sent as.
 func TestEveryKindOfFileHasAType(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"A.JPG": "image/jpeg", "a.heic": "image/heic", "a.Dng": "image/x-adobe-dng", "a.MOV": "video/quicktime", "a.txt": "application/octet-stream", "a": "application/octet-stream"} {
 		if got := TypeOf(name); got != want || IsMedia(name) != (got != "application/octet-stream") {
 			t.Errorf("%s is %s, want %s", name, got, want)
