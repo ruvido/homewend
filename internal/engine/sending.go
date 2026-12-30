@@ -22,9 +22,9 @@ import (
 	"github.com/ruvido/homewend/internal/remote"
 )
 
-// Destination is where photos are sent by their content: it says which it
-// has, and takes the others. A library on another computer is one
-// (remote.Client); a storage that only keeps them would be another.
+// Destination is where photos are sent by their content: a library on
+// another computer (remote.Client), which says which it has and takes the
+// others.
 type Destination interface {
 	// Have asks about remote.MaxHave hashes at most.
 	Have(ctx context.Context, hashes []string) (remote.Held, error)
