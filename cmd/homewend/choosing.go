@@ -250,9 +250,6 @@ func (c *choosing) lines(width, height int) []string {
 	}
 	group := c.look.Groups[c.at]
 	about := c.about(c.at)
-	if strings.Contains(group.Folder, "/") && c.open < 0 {
-		about = strings.TrimSuffix(group.Folder+" · "+about, " · ")
-	}
 	if about != "" {
 		note(signCursor, accentColour, about)
 	}
@@ -264,10 +261,18 @@ func (c *choosing) lines(width, height int) []string {
 				from += " · " + span(o)
 			}
 		}
-		note(signCursor, accentColour, fmt.Sprintf(text["pick undated"], humanize.Comma(int64(dating.Undated)), from))
+		if dating.From == library.DateFromNone {
+			from = ""
+		}
+		note(signCursor, accentColour, strings.TrimSuffix(fmt.Sprintf(text["pick undated"], humanize.Comma(int64(dating.Undated)), from), " · "))
 	}
+	apps := map[string]bool{}
 	for _, a := range c.look.Catalogs {
-		note(signWarning, warnColour, fmt.Sprintf(text["row catalog"], a.App, a.Path))
+		if apps[a.App] {
+			continue
+		}
+		apps[a.App] = true
+		note(signWarning, warnColour, fmt.Sprintf(text["row catalog"], a.App))
 	}
 	if n := len(c.look.MissingVideos); n > 0 {
 		note(signWarning, warnColour, counted(n, "pick missing"))
@@ -396,7 +401,10 @@ func (c *choosing) about(group int) string {
 		return fmt.Sprintf(text["pick "+string(g.Kind)], g.Mark)
 	}
 	var said []string
-	if g.Mark != "" {
+	// Where it is, but for its own name, on the row already.
+	if dir := path.Dir(g.Folder); dir != "." && c.open < 0 {
+		said = append(said, fmt.Sprintf(text["pick inside of"], dir))
+	} else if g.Mark != "" {
 		said = append(said, g.Mark)
 	}
 	var first, last time.Time
@@ -414,8 +422,14 @@ func (c *choosing) about(group int) string {
 			held++
 		}
 	}
-	if !first.IsZero() {
-		said = append(said, fmt.Sprintf(text["pick taken"], span(library.DatingOption{First: first, Last: last})))
+	// All with no camera's date: the line on them says what they take.
+	dating := c.look.Dating(group, library.Asked{Dating: c.dating})
+	if !first.IsZero() && (dating == nil || dating.Undated < len(g.Files)) {
+		taken := text["pick taken"]
+		if len(said) > 0 {
+			taken = text["pick taken too"]
+		}
+		said = append(said, fmt.Sprintf(taken, span(library.DatingOption{First: first, Last: last})))
 	}
 	if held > 0 {
 		said = append(said, fmt.Sprintf(text["pick in library"], humanize.Comma(int64(held))))
@@ -580,11 +594,16 @@ func span(o library.DatingOption) string {
 	if o.Year {
 		return strconv.Itoa(o.First.Year())
 	}
-	first, last := o.First.Format(layout), o.Last.Format(layout)
-	if first == last {
-		return first
+	last := o.Last.Format(layout)
+	switch {
+	case o.First.Format(layout) == last:
+		return last
+	case o.First.Format("Jan 2006") == o.Last.Format("Jan 2006"):
+		layout = "2"
+	case o.First.Year() == o.Last.Year():
+		layout = "2 Jan"
 	}
-	return first + " – " + last
+	return o.First.Format(layout) + " – " + last
 }
 
 // keyLines are the keys in as many lines as width columns ask.

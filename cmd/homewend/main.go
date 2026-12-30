@@ -1289,13 +1289,14 @@ func sayImport(out *printer, w importWords, s summary) {
 	if slices.ContainsFunc(s.LeftOut, func(g library.OutGroup) bool { return !g.Kind.In() }) {
 		note(text["group include"])
 	}
+	apps := map[string]bool{}
 	for _, c := range s.Catalogs {
-		at := c.Path
-		if at == "." {
-			at = top
+		if !apps[c.App] {
+			note(fmt.Sprintf(text["row catalog"], c.App))
 		}
-		note(fmt.Sprintf(text["row catalog"], c.App, at))
+		apps[c.App] = true
 	}
+
 	// What is not a photo or a video, by its name at the top of the card
 	// or the folder: a person knows FFDB/ when they see it.
 	if len(s.others) > 0 {
