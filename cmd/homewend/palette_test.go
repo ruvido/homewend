@@ -41,7 +41,7 @@ func TestTheColoursAreTheDesktops(t *testing.T) {
 	for name, c := range map[string]color.Color{
 		"storage-photos": photosColour, "storage-raw": rawColour, "storage-videos": videosColour, "storage-other": otherColour,
 		"fg": fillColour, "field": freeColour,
-		"app-aperture": appColour, "app-takeout": appColours[library.GoogleTakeout], "app-lightroom": appColours[library.Lightroom],
+		"app-aperture": appColour, "app-takeout-text": appColours[library.GoogleTakeout], "app-lightroom": appColours[library.Lightroom],
 	} {
 		if dark[name] != c {
 			t.Errorf("%s: %v here, %v on the desktop", name, c, dark[name])
