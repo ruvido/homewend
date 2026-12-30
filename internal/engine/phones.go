@@ -207,8 +207,7 @@ type keptFile struct {
 	data []byte
 }
 
-// UpdatePhones changes phones.json as it is now and writes it. The command
-// line makes a key while the window notes a phone seen: one program at a time.
+// UpdatePhones changes phones.json as it is now and writes it.
 func UpdatePhones(change func(*Phones) error) (Phones, error) {
 	phonesMu.Lock()
 	defer phonesMu.Unlock()
@@ -216,11 +215,6 @@ func UpdatePhones(change func(*Phones) error) (Phones, error) {
 	if err != nil {
 		return Phones{}, err
 	}
-	unlock, err := lockPhones(path)
-	if err != nil {
-		return Phones{}, err
-	}
-	defer unlock()
 	p, err := readJSON[Phones](path)
 	if err != nil {
 		return p, err
@@ -270,7 +264,7 @@ func StopPairing() {
 // Pair takes the code the phone read, once, and gives the phone its token,
 // and its permit: its person's seat, or a trial's for its install id. A
 // permit refused pairs it all the same, the reason in PermitError.
-func Pair(code, name, install string) (Phone, string, error) {
+func Pair(code, name, install, kind string) (Phone, string, error) {
 	pairing.Lock()
 	ok := pairing.code != "" && time.Now().Before(pairing.until) &&
 		subtle.ConstantTimeCompare([]byte(code), []byte(pairing.code)) == 1
@@ -279,15 +273,23 @@ func Pair(code, name, install string) (Phone, string, error) {
 		pairing.code, pairing.phone = "", ""
 	}
 	pairing.Unlock()
+	if !ok && kind == Computer {
+		profile, id, ok = takeComputerCode(code)
+	}
 	if !ok {
 		return Phone{}, "", ErrBadCode
 	}
 	token := rand.Text()
 	// Its seat, or the trial if there is no license; the server away, asked
 	// for at hello and by the hour.
-	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Device: install, Seat: true, Install: install,
+	phone := Phone{ID: id, Name: name, Profile: profile, Token: hashText(token), Paired: time.Now(), Device: install,
 		OwnerID: ownerFor(profile)}
-	phone = askPermit(phone)
+	if kind == Computer {
+		phone.Kind = Computer
+	} else {
+		phone.Seat, phone.Install = true, install
+		phone = askPermit(phone)
+	}
 	_, err := UpdatePhones(func(p *Phones) error {
 		phone.Name = p.freeName(profile, name, install)
 		p.Phones = append(p.Phones, phone)

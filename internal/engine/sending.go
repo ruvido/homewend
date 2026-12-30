@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -458,4 +459,73 @@ func (k *hashesKept) save() {
 	if k.path != "" && k.new && writeJSONAs(k.path, k.files, 0o600) == nil {
 		k.new = false
 	}
+}
+
+// RemoteLibraries are the libraries on other computers this one is paired
+// with, kept with their tokens for the user alone.
+func RemoteLibraries() ([]remote.Library, error) {
+	path, err := remotePath()
+	if err != nil {
+		return nil, err
+	}
+	return readJSON[[]remote.Library](path)
+}
+
+func remotePath() (string, error) {
+	dir, err := configDir()
+	return filepath.Join(dir, "libraries.json"), err
+}
+
+// OnlyRemote is the name of the library photos go to unasked: the one this
+// computer is paired with, when it has none of its own; else "".
+func OnlyRemote() (string, error) {
+	own, err := DefaultLibrary()
+	if err != nil || own != "" {
+		return "", err
+	}
+	all, err := RemoteLibraries()
+	if err != nil || len(all) != 1 {
+		return "", err
+	}
+	return all[0].Name, nil
+}
+
+// ErrNoSuchLibrary is a name no paired library has.
+var ErrNoSuchLibrary = errors.New("not paired with a library of that name")
+
+// RemoteLibrary is the paired library called name, in any case.
+func RemoteLibrary(name string) (remote.Library, error) {
+	all, err := RemoteLibraries()
+	if err != nil {
+		return remote.Library{}, err
+	}
+	i := slices.IndexFunc(all, func(l remote.Library) bool { return strings.EqualFold(l.Name, name) })
+	if i < 0 {
+		return remote.Library{}, ErrNoSuchLibrary
+	}
+	return all[i], nil
+}
+
+// PairWith pairs this computer with the library p is of, and keeps it as
+// name, in the place of one of that name.
+func PairWith(ctx context.Context, p remote.Pairing, name string) (remote.Library, error) {
+	device, err := os.Hostname()
+	if err != nil || device == "" {
+		device = "computer"
+	}
+	// Read first: a code is good once, and is not spent for nothing.
+	all, err := RemoteLibraries()
+	if err != nil {
+		return remote.Library{}, err
+	}
+	lib, err := remote.Pair(ctx, p, name, device)
+	if err != nil {
+		return lib, err
+	}
+	path, err := remotePath()
+	if err != nil {
+		return lib, err
+	}
+	all = slices.DeleteFunc(all, func(l remote.Library) bool { return strings.EqualFold(l.Name, lib.Name) })
+	return lib, writeJSONAs(path, append(all, lib), 0o600)
 }

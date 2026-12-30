@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,9 +24,9 @@ import (
 	"github.com/ruvido/homewend/internal/remote"
 )
 
-// openLibrary is a library whose Homewend listens, and a client of it with a
-// key of its own.
-func openLibrary(t *testing.T) (lib, server string, key remote.Key) {
+// openLibrary is a library whose Homewend listens, and the text a computer
+// pairs with, its addresses the loopback's alone.
+func openLibrary(t *testing.T) (lib, said string) {
 	t.Helper()
 	lib = newLibrary(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -36,19 +37,43 @@ func openLibrary(t *testing.T) (lib, server string, key remote.Key) {
 	}
 	go l.srv.Serve(l.ln)
 	t.Cleanup(func() { l.shutdown(context.Background()) })
-	made, err := engine.NewKey("nas", "ron")
+	return lib, computerText(t)
+}
+
+func computerText(t *testing.T) string {
+	t.Helper()
+	code, err := engine.StartComputerPairing("ron")
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := net.JoinHostPort("127.0.0.1", strconv.Itoa(l.port))
-	if server, key, err = remote.ReadAddress(remote.Address(host, made)); err != nil || server != host {
-		t.Fatal(server, err)
+	said, err := ComputerPairText(code)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return lib, server, key
+	p, err := engine.LoadPhones()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(said)
+	q := u.Query()
+	q.Set("h", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.Port)))
+	return "homewend://pair?" + q.Encode()
 }
 
-func client(t *testing.T, server string, key remote.Key) *remote.Client {
-	c := remote.New(server, key)
+func pairedWith(t *testing.T, said string) *remote.Client {
+	t.Helper()
+	p, err := remote.ReadPairing(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.PairWith(t.Context(), p, "home"); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := engine.RemoteLibrary("HOME")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := remote.New(lib)
 	t.Cleanup(c.Close)
 	return c
 }
@@ -86,8 +111,8 @@ func (a *asking) Put(ctx context.Context, f remote.File, body io.Reader) (bool, 
 // A folder goes to the library of another computer: what it lacks travels,
 // dated as its folder says, and a second run sends nothing.
 func TestAFolderIsSentOnce(t *testing.T) {
-	lib, server, key := openLibrary(t)
-	to := &asking{Destination: client(t, server, key)}
+	lib, said := openLibrary(t)
+	to := &asking{Destination: pairedWith(t, said)}
 	dir := t.TempDir()
 	files := map[string]string{
 		"2014-02-17/a.jpg": "a", "2014-02-17/copy of a.jpg": "a", "2009/b.jpg": "b", "IMG_20200102_030405.jpg": "c", "notes.txt": "x",
@@ -125,44 +150,45 @@ func TestAFolderIsSentOnce(t *testing.T) {
 	}
 }
 
-// A key is good until it is removed, and takes no seat of the license; only
-// its hash is kept. Another key, or another computer, is told apart.
-func TestAKeyIsGoodUntilRemoved(t *testing.T) {
-	_, server, key := openLibrary(t)
-	c := client(t, server, key)
-	for range 2 {
-		if _, whose, err := c.Hello(t.Context()); err != nil || whose != "ron" {
-			t.Fatalf("hello: %q, %v", whose, err)
-		}
-	}
-	phones, err := engine.LoadPhones()
-	if err != nil || len(phones.Phones) != 1 {
-		t.Fatalf("kept: %+v, %v", phones.Phones, err)
-	}
-	if ph := phones.Phones[0]; ph.Name != "nas" || ph.Kind != engine.Computer || ph.Seat || ph.Token == key.Token {
-		t.Errorf("kept: %+v", ph)
-	}
-	wrong := client(t, server, remote.Key{Token: "WRONG", Pin: key.Pin})
-	if _, _, err := wrong.Hello(t.Context()); !errors.Is(err, remote.ErrKeyRefused) {
-		t.Errorf("a wrong key: %v", err)
-	}
-	other := client(t, server, remote.Key{Token: key.Token, Pin: make([]byte, 32)})
-	if _, _, err := other.Hello(t.Context()); !errors.Is(err, remote.ErrOther) {
-		t.Errorf("another computer: %v", err)
-	}
-	if err := engine.Unpair(phones.Phones[0].ID, "computer"); err != nil {
+// A code pairs one computer, once, and no phone; a computer takes no seat.
+func TestAComputersCodeIsGoodOnce(t *testing.T) {
+	_, said := openLibrary(t)
+	p, err := remote.ReadPairing(said)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.Hello(t.Context()); !errors.Is(err, remote.ErrKeyRefused) {
-		t.Errorf("removed: %v", err)
+	if _, _, err := engine.Pair(p.Code, "Pixel", "", ""); err == nil {
+		t.Error("a phone paired with a computer's code")
 	}
+	said = computerText(t)
+	pairedWith(t, said)
+	p, _ = remote.ReadPairing(said)
+	if _, err := remote.Pair(t.Context(), p, "", "other"); !errors.Is(err, remote.ErrBadCode) {
+		t.Errorf("used twice: %v", err)
+	}
+	phones, err := engine.LoadPhones()
+	if err != nil || len(phones.Phones) != 1 || phones.Phones[0].Kind != engine.Computer || phones.Phones[0].Seat {
+		t.Errorf("paired: %+v, %v", phones.Phones, err)
+	}
+}
+
+// Another key at the library's address is not the library.
+func TestAnotherComputerIsNotTheLibrary(t *testing.T) {
+	_, said := openLibrary(t)
+	p, _ := remote.ReadPairing(said)
+	p.Key = strings.Repeat("A", 43)
+	if _, err := remote.Pair(t.Context(), p, "", "other"); !errors.As(err, new(remote.AwayError)) {
+		t.Errorf("paired with another key: %v", err)
+	}
+	// Nothing was said to it: the code still works.
+	pairedWith(t, said)
 }
 
 // A line that drops is waited for, a file changed is read again, and a run
 // stopped is taken up where it was.
 func TestSendingGoesOn(t *testing.T) {
-	_, server, key := openLibrary(t)
-	home := client(t, server, key)
+	_, said := openLibrary(t)
+	home := pairedWith(t, said)
 	dir := t.TempDir()
 	files := map[string]string{}
 	for i := range 20 {
@@ -207,14 +233,21 @@ func TestSendingGoesOn(t *testing.T) {
 	}
 }
 
-func TestAnAddressWithoutItsKeyIsRefused(t *testing.T) {
-	key := strings.Repeat("A", 43)
-	for _, said := range []string{"", "casa", "https://casa", "https://nokey@casa", "http://T." + key + "@casa", "https://." + key + "@casa"} {
-		if _, _, err := remote.ReadAddress(said); !errors.Is(err, remote.ErrBadAddress) {
-			t.Errorf("%q: %v", said, err)
-		}
+// Paired with one library and with none of its own, a computer sends there
+// unasked; with its own, it says where.
+func TestTheOnlyLibraryIsNotAsked(t *testing.T) {
+	lib, said := openLibrary(t)
+	pairedWith(t, said)
+	if to, err := engine.OnlyRemote(); err != nil || to != "" {
+		t.Errorf("with its own: %q, %v", to, err)
 	}
-	if host, _, err := remote.ReadAddress("https://T." + key + "@casa"); err != nil || host != "casa:"+remote.Port {
-		t.Errorf("no port: %q, %v", host, err)
+	if err := engine.SetDefaultLibrary(""); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := engine.OnlyRemote(); err != nil || to != "home" {
+		t.Errorf("with none: %q, %v", to, err)
+	}
+	if err := engine.SetDefaultLibrary(lib); err != nil {
+		t.Fatal(err)
 	}
 }

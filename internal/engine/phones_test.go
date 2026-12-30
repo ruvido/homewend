@@ -26,17 +26,17 @@ func TestACodePairsOnePhoneOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Pair("wrong", "Pixel", ""); !errors.Is(err, ErrBadCode) {
+	if _, _, err := Pair("wrong", "Pixel", "", ""); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("a wrong code: %v, want ErrBadCode", err)
 	}
-	phone, token, err := Pair(code, "Pixel", "")
+	phone, token, err := Pair(code, "Pixel", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if phone.Profile != "ron" {
 		t.Errorf("profile %q, want ron", phone.Profile)
 	}
-	if _, _, err := Pair(code, "Another", ""); !errors.Is(err, ErrBadCode) {
+	if _, _, err := Pair(code, "Another", "", ""); !errors.Is(err, ErrBadCode) {
 		t.Errorf("the code again: %v, want ErrBadCode", err)
 	}
 	if got, err := PhoneOf(token); err != nil || got.ID != phone.ID {
@@ -70,7 +70,7 @@ func TestTwoPhonesOfOnePersonHaveTwoNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		phone, _, err := Pair(code, c.name, "")
+		phone, _, err := Pair(code, c.name, "", "")
 		if err != nil || phone.Name != c.want {
 			t.Errorf("%s pairs %q: %q %v, want %q", c.profile, c.name, phone.Name, err, c.want)
 		}
@@ -90,7 +90,7 @@ func TestAPhonePairedAgainKeepsItsName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := Pair(code, "Pixel 8", install); err != nil {
+		if _, _, err := Pair(code, "Pixel 8", install, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -102,7 +102,7 @@ func TestAPhonePairedAgainKeepsItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _, err := Pair(code, "Pixel 8", "pixel-1"); err != nil || again.Name != "Pixel 8" {
+	if again, _, err := Pair(code, "Pixel 8", "pixel-1", ""); err != nil || again.Name != "Pixel 8" {
 		t.Errorf("paired again with a permit: %q %v, want Pixel 8", again.Name, err)
 	}
 	p, _ := LoadPhones()
@@ -123,7 +123,7 @@ func TestAnOldCodePairsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	pairing.until = time.Now().Add(-time.Second)
-	if _, _, err := Pair(code, "Pixel", ""); !errors.Is(err, ErrBadCode) {
+	if _, _, err := Pair(code, "Pixel", "", ""); !errors.Is(err, ErrBadCode) {
 		t.Errorf("%v, want ErrBadCode", err)
 	}
 }

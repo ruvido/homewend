@@ -21,64 +21,82 @@ import (
 	"github.com/ruvido/homewend/internal/web"
 )
 
-// makeKey makes a key another computer sends its photos to this one's
-// library with, and shows the command to type there.
-func makeKey(args []string) int {
-	flags := newFlags("key")
+// pair shows the text that pairs another computer with this one's library,
+// or, given that text, pairs this computer.
+func pair(args []string) int {
+	flags := newFlags("pair")
 	profile := flags.String("profile", "", "whose photos they will be")
-	name := flags.String("name", "server", "what to call the computer that sends")
-	flags.Parse(args)
-	if flags.NArg() > 0 {
-		return failed(fmt.Sprintf(text["key alone"], flags.Arg(0)), nil, text["key alone hint"])
+	name := flags.String("name", "", "what to call the library here")
+	host := flags.String("host", "", "HOST:PORT: where to reach it")
+	var words []string
+	for rest := args; ; rest = flags.Args()[1:] {
+		flags.Parse(rest)
+		if flags.NArg() == 0 {
+			break
+		}
+		words = append(words, flags.Arg(0))
+	}
+	if len(words) > 1 {
+		return failed(text["pair one"], nil, text["bad pairing hint"])
 	}
 	ctx, stop := interrupted()
 	defer stop()
-	if _, code := libraryFor(ctx, "", false, text["no library ask"]); code != exitOK {
-		return code
+	if len(words) == 0 {
+		if _, code := libraryFor(ctx, "", false, text["no library ask"]); code != exitOK {
+			return code
+		}
+		whose, err := pickProfile(ctx, *profile, false)
+		if err != nil {
+			return newPrinter(false).fail(err)
+		}
+		code, err := engine.StartComputerPairing(whose)
+		if err != nil {
+			return newPrinter(false).fail(err)
+		}
+		said, err := web.ComputerPairText(code)
+		if err != nil {
+			return newPrinter(false).fail(err)
+		}
+		fmt.Println(text["pair text"])
+		fmt.Println()
+		// On a line of its own, never cut: it is copied.
+		fmt.Println("homewend pair " + shellWord(said))
+		return exitOK
 	}
-	whose, err := pickProfile(ctx, *profile, false)
+	p, err := remote.ReadPairing(words[0])
 	if err != nil {
 		return newPrinter(false).fail(err)
 	}
-	hosts, open, err := web.Addresses()
-	if err != nil {
-		return newPrinter(false).fail(err)
+	if *host != "" {
+		p.Hosts = append([]string{*host}, p.Hosts...)
 	}
-	key, err := engine.NewKey(*name, whose)
+	lib, err := engine.PairWith(ctx, p, *name)
 	if err != nil {
 		return newPrinter(false).fail(err)
 	}
 	l := lookFor(os.Stdout)
-	fmt.Println(text["key said"])
+	fmt.Println(l.done(fmt.Sprintf(text["paired"], lib.Name, lib.Profile), ""))
 	fmt.Println()
-	// Each on a line of its own, never cut: one is copied.
-	for _, h := range hosts {
-		fmt.Println("homewend import DIR --server " + remote.Address(h, key))
+	after := fmt.Sprintf(text["after pair"], shellWord(lib.Name))
+	if only, _ := engine.OnlyRemote(); only != "" {
+		after = text["after pair only"]
 	}
-	fmt.Println()
-	if len(hosts) > 1 {
-		fmt.Println(l.hint(text["key hint"]))
-	}
-	if !open {
-		fmt.Println(l.hint(text["key open"]))
-	}
+	fmt.Println(l.hint(after))
 	return exitOK
 }
 
-// importTo sends the folder's photos to the library at w.server.
+// importTo sends the folder's photos to a library on another computer.
 func importTo(w importWords, args []string) int {
-	host, key, err := remote.ReadAddress(w.server)
+	lib, err := engine.RemoteLibrary(w.to)
 	if err != nil {
 		return newPrinter(w.json).fail(err)
 	}
 	ctx, stop := interrupted()
 	defer stop()
-	to := remote.New(host, key)
+	to := remote.New(lib)
 	defer to.Close()
-	// Asked once before the folder is read: an address or a key mistyped is
-	// said now.
-	computer, _, err := to.Hello(ctx)
-	if err != nil {
+	// Asked before the folder is read: a library not open is said now.
+	if err := to.Hello(ctx); err != nil {
 		return newPrinter(w.json).fail(err)
 	}
 	how := engine.SendOptions{Choice: w.choice(), DryRun: w.dryRun}
@@ -101,7 +119,7 @@ func importTo(w importWords, args []string) int {
 	if w.json {
 		out.line("sent", got, "")
 	} else {
-		last := fmt.Sprintf(w.words("result sent"), mediaCount(got.Sent-got.Videos, got.Videos), size(got.Bytes), computer)
+		last := fmt.Sprintf(w.words("result sent"), mediaCount(got.Sent-got.Videos, got.Videos), size(got.Bytes), lib.Name)
 		if n := len(got.Refused) + got.RefusedMore; n > 0 {
 			names := strings.Join(got.Refused, ", ")
 			if got.RefusedMore > 0 {
