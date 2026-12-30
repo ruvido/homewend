@@ -182,7 +182,7 @@ func readJSON[T any](path string) (T, error) {
 // readKept is the file at path, from the disk only when it changed since
 // the last read (atomicfile.Same): a request reads the settings and phones.json.
 func readKept(path string) ([]byte, error) {
-	info, statErr := os.Stat(path)
+	info, statErr := atomicfile.Stat(path)
 	if k, ok := readsKept.Load(path); ok && statErr == nil && atomicfile.Same(k.(keptFile).info, info) {
 		return k.(keptFile).data, nil
 	}

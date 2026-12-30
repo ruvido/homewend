@@ -27,4 +27,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       # Slow tests are to be made faster, not given longer.
+      # On Windows the system's disk, where temporary files go, is many times
+      # slower than the one of the runner's own folder.
       - run: go test -timeout 5m ./...
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
