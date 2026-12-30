@@ -9,6 +9,8 @@ on:
   push:
     tags:
       - "v*"
+  # From publish.yml, on the tag it made; on a branch it releases nothing.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,6 +26,7 @@ jobs:
   # unsigned, and its latest.yml checks no publisher (no publisherName); its
   # name has no spaces, so the name latest.yml gives is the name GitHub keeps.
   desktop:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

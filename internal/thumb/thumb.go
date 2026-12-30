@@ -210,6 +210,10 @@ func init() {
 // save writes img at dst as a JPEG of quality q, or a WebP where Path keeps
 // those, whole or not at all; durable also syncs it, for a picture costly to
 // make again.
+//
+// One not durable that is there already stays: it is the same picture, made
+// meanwhile for another who asked. On Windows a file being replaced is, for a
+// moment, not there for who opens it.
 func save(dst string, img image.Image, q int, durable bool) error {
 	var buf bytes.Buffer
 	var err error
@@ -224,8 +228,14 @@ func save(dst string, img image.Image, q int, durable bool) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	// Two may make the same one, the window and its background work: each
-	// writes its own file.
+	if !durable {
+		placing.Lock()
+		defer placing.Unlock()
+		if _, err := os.Stat(dst); err == nil {
+			return nil
+		}
+	}
+	// Two programs may make the same one: each writes its own file.
 	err = atomicfile.Write(dst, buf.Bytes(), 0o600, durable)
 	if err != nil {
 		// Windows refuses to replace a file another is reading: the one
@@ -236,6 +246,9 @@ func save(dst string, img image.Image, q int, durable bool) error {
 	}
 	return err
 }
+
+// placing is held while a picture is put in its place, never while it is made.
+var placing sync.Mutex
 
 // developedQuality is that of a raw file's developed picture, which every
 // other picture of it is made from: 8 bits, as an edit's input is (docs/edit.md).

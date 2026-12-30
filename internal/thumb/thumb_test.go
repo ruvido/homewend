@@ -67,6 +67,34 @@ func TestMakeFitsTheLongEdge(t *testing.T) {
 	}
 }
 
+// Two who ask for a picture not made yet both make it: the second leaves the
+// first's in place, which may be being read.
+func TestAPictureThereStays(t *testing.T) {
+	dir := t.TempDir()
+	src, dst, small := filepath.Join(dir, "a.png"), filepath.Join(dir, "made.jpg"), filepath.Join(dir, "small.webp")
+	writePNG(t, src, 30, 20)
+	stat := func() (files [2]os.FileInfo) {
+		if err := Make(context.Background(), src, dst, Size, edit.Edit{}, small); err != nil {
+			t.Fatal(err)
+		}
+		for i, path := range []string{dst, small} {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.SameFile(info, info) // on Windows, which file it is, asked now
+			files[i] = info
+		}
+		return files
+	}
+	was := stat()
+	for i, now := range stat() {
+		if !os.SameFile(was[i], now) {
+			t.Errorf("%s was replaced", now.Name())
+		}
+	}
+}
+
 // In a folder of a phone's copies the picture is a WebP, of the same size,
 // and found there as a JPEG is in the window's.
 func TestAPhonesCopyIsAWebP(t *testing.T) {
