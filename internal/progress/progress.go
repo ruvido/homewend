@@ -39,7 +39,8 @@ const (
 	Busy          = "busy"           // another run is placing photos in the library: this one waits for its turn
 	Hash          = "hash"           // a file is read to know its content, to ask another computer's library for it; N of Of, Done of Total the bytes of all
 	Found         = "found"          // that library answered: it lacks N of Of files, Total bytes
-	Sending       = "sending"        // a file, Name, starts on its way to that library
+	Count         = "count"          // of a folder sent to that library, N of what Name says: photos, videos, albums, app (Note its name), in-library, deleted, twins, left-out, unreadable; Total their bytes
+	Sending       = "sending"        // a file, Name, is on its way to that library, Done of its Total bytes gone
 	Sent          = "sent"           // it is there, or Note says why not; N of Of
 	Away          = "away"           // that library does not answer, and is tried again; Note says why
 	Update        = "update"         // a new homewend is arriving; Done and Total are bytes

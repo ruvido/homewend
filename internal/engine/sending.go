@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ruvido/homewend/internal/library"
@@ -62,9 +63,9 @@ type SendResult struct {
 	library.Counts
 }
 
-// senders is how many files travel at once: enough to fill a line with a
+// Senders is how many files travel at once: enough to fill a line with a
 // long way to go, few enough for the library, which places them one by one.
-const senders = 4
+const Senders = 4
 
 // awayFor is how long a library that does not answer is tried again before
 // the run ends, and awayFirst the first wait, doubled at each.
@@ -110,6 +111,39 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 	out := SendResult{Counts: going.Counts}
 	if err != nil {
 		return out, err
+	}
+	count := func(name string, n int, bytes int64) {
+		if n > 0 {
+			say.Emit(progress.Event{Stage: progress.Count, Name: name, N: n, Total: bytes})
+		}
+	}
+	var photos, videos int
+	var photoBytes, videoBytes int64
+	inAlbums := map[string]bool{}
+	for _, f := range going.Files {
+		if library.IsVideo(f.Path) {
+			videos, videoBytes = videos+1, videoBytes+f.Size
+		} else {
+			photos, photoBytes = photos+1, photoBytes+f.Size
+		}
+		for _, a := range f.Card.Albums {
+			inAlbums[a] = true
+		}
+	}
+	count("photos", photos, photoBytes)
+	count("videos", videos, videoBytes)
+	count("albums", len(inAlbums), 0)
+	apart := 0
+	for _, g := range going.LeftOut {
+		apart += g.Files
+	}
+	count("left-out", apart, 0)
+	count("unreadable", going.Unreadable, 0)
+	for _, app := range folder.Apps {
+		say.Emit(progress.Event{Stage: progress.Count, Name: "app", N: 1, Note: app.App})
+	}
+	for _, c := range folder.Catalogs {
+		say.Emit(progress.Event{Stage: progress.Count, Name: "app", N: 1, Note: c.App})
 	}
 	// The folder went away while it was read: its files are not unreadable,
 	// they are to come.
@@ -215,6 +249,9 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 			}
 		}
 	}
+	count("in-library", out.InLibrary, 0)
+	count("deleted", out.Deleted, 0)
+	count("twins", out.Twins, 0)
 	total = 0
 	for _, f := range lacking {
 		total += f.Size
@@ -261,13 +298,22 @@ func Send(ctx context.Context, dir string, to Destination, how SendOptions, emit
 	pool := func(batch []file) {
 		queue := make(chan file)
 		var working sync.WaitGroup
-		for range senders {
+		for range Senders {
 			working.Go(func() {
 				for f := range queue {
 					rel, _ := filepath.Rel(dir, f.Path)
 					rel = filepath.ToSlash(rel)
 					say.Emit(progress.Event{Stage: progress.Sending, Name: rel, Total: f.Size})
-					got, err := sendOne(run, to, f.ToSend, f.hash, kept, say, move)
+					// What is gone of this one, said as often as the whole is.
+					var gone atomic.Int64
+					var told atomic.Int64
+					got, err := sendOne(run, to, f.ToSend, f.hash, kept, say, func(n int64) {
+						at := gone.Add(n)
+						move(n)
+						if now, was := time.Now().UnixMilli(), told.Load(); now-was > 200 && told.CompareAndSwap(was, now) {
+							say.Emit(progress.Event{Stage: progress.Sending, Name: rel, Done: at, Total: f.Size})
+						}
+					})
 					if run.Err() != nil {
 						return
 					}

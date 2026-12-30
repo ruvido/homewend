@@ -1,0 +1,65 @@
+// homewend — Copyright (C) 2026 ruvido
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/ruvido/homewend/internal/progress"
+)
+
+// The screen fits its window at every moment of a run, whatever its size,
+// and says what became of the photos.
+func TestTheSendingScreenFitsItsWindow(t *testing.T) {
+	long := strings.Repeat("a long folder/", 20) + "IMG_0001.JPG"
+	run := []progress.Event{
+		{Stage: progress.Read, N: 3, Of: 40},
+		{Stage: progress.Count, Name: "photos", N: 12304, Total: 48 << 30}, {Stage: progress.Count, Name: "videos", N: 211, Total: 9 << 30},
+		{Stage: progress.Count, Name: "albums", N: 34}, {Stage: progress.Count, Name: "left-out", N: 7}, {Stage: progress.Count, Name: "unreadable", N: 1},
+		{Stage: progress.Count, Name: "app", N: 1, Note: "Aperture"},
+		{Stage: progress.Hash, N: 5, Of: 12515, Done: 1 << 20, Total: 57 << 30},
+		{Stage: progress.Hash, N: 12515, Of: 12515, Done: 57 << 30, Total: 57 << 30},
+		{Stage: progress.Count, Name: "in-library", N: 11020}, {Stage: progress.Count, Name: "twins", N: 12}, {Stage: progress.Count, Name: "deleted", N: 3},
+		{Stage: progress.Found, N: 1495, Of: 12515, Total: 8 << 30},
+		{Stage: progress.Sending, Name: long, Total: 5 << 20}, {Stage: progress.Sending, Name: "b.mov", Total: 1 << 30},
+		{Stage: progress.Sending, Name: long, Done: 2 << 20, Total: 5 << 20}, {Stage: progress.Moved, Done: 3 << 20, Total: 8 << 30},
+		{Stage: progress.Sent, N: 1, Of: 1495, Name: long, Done: 5 << 20, Total: 8 << 30},
+		{Stage: progress.Away},
+		{Stage: progress.Sent, N: 2, Of: 1495, Name: "b.mov", Done: 6 << 20, Total: 8 << 30, Note: "unreadable"},
+		{Stage: progress.Keep, N: 2, Of: 6},
+	}
+	for _, size := range [][2]int{{200, 60}, {120, 36}, {100, 24}, {84, 18}, {80, 24}, {60, 16}, {40, 14}} {
+		s := newSendScreen(look{on: true}, "homewend import /photos", "casa", func() {})
+		s.width, s.height = size[0], size[1]
+		for i := -1; i < len(run); i++ {
+			if i >= 0 {
+				s.seen.event(run[i])
+				s.seen.measure(s.seen.began.Add(time.Duration(i) * time.Second))
+			}
+			lines := s.lines(s.seen.began.Add(time.Duration(i) * time.Second))
+			if len(lines) > size[1] {
+				t.Errorf("%v after %d: %d lines", size, i, len(lines))
+			}
+			for _, line := range lines {
+				if w := ansi.StringWidth(line); w > size[0] {
+					t.Errorf("%v after %d: %d columns: %q", size, i, w, ansi.Strip(line))
+				}
+			}
+		}
+		all := ansi.Strip(strings.Join(s.lines(time.Now()), "\n"))
+		want := []string{"12,304", "11,020", "1,495", "Aperture"}
+		if size[0] >= 100 && size[1] >= 36 {
+			want = append(want, "b.mov", "unreadable", "IMG_0001.JPG")
+		}
+		for _, w := range want {
+			if size[0] >= 80 && !strings.Contains(all, w) {
+				t.Errorf("%v: no %q in\n%s", size, w, all)
+			}
+		}
+	}
+}
